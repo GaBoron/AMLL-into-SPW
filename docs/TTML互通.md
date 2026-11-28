@@ -1,12 +1,12 @@
-# 原始 TTML 接入指南
+# TTML 接入指南
 
 [← 返回 README](../README.md)
 
 AMLL into SPW 向歌词插件提供进程内 TTML 接口。发送端可提交原始 XML，保留演唱者、背景人声、翻译、音译和注音。
 
-接口通过 JVM 平台 MBeanServer 发现，跨 PF4J 类加载器工作，不需要依赖对方的 JAR，也不启动网络服务。仅在 AMLL into SPW 启用期间注册。
+接口通过 JVM 平台 MBeanServer 发现，跨 PF4J 类加载器工作。仅在 AMLL into SPW 启用期间注册。
 
-如需补充作者、匹配来源等 key/value 信息，可另外使用 [底部信息栏接口](底部信息栏接口.md)。该接口独立于 TTML 提交，统一生成 `From: …`；原始 TTML 协议及实际歌词来源的判定保持不变。
+如需补充作者、匹配来源等 key/value 信息，可另外使用 [底部信息栏接口](底部信息栏接口.md)。该接口独立于 TTML 提交，统一生成 `From: …`。
 
 ## 协议 1
 
@@ -24,11 +24,11 @@ ObjectName：`io.github.gaboron.amllspw:type=TtmlReceiver,version=1`
 
 `submitTtml` 的 `ttml` 必须是未经 SPL 转换的完整 XML。上限为 4,000,000 个字符，禁用 DTD 和外部实体。`offsetMs` 是发送端的额外单曲偏移：正数延后显示，负数提前显示，范围为 ±86,400,000 毫秒。XML 时间戳保持原值；不要先给 XML 加同一份偏移，也不要再次传入 SPW 全局歌词偏移。
 
-`submitTtml` 会读取当前歌曲并解析 XML，必须在后台线程调用。返回 `true` 表示原始 TTML 已被接受；本地 TTML 优先时不代表外部歌词会立即显示。返回 `false` 或发生 JMX 调用异常时，应继续既有的 SPL/普通歌词流程。接收器会拒收换歌后的迟到结果、无效 XML、空时间轴和超限输入。重复提交同一首歌是允许的。`clearTtml` 返回 `false` 也可能只是没有对应的外部歌词可撤回。
+`submitTtml` 会读取当前歌曲并解析 XML，必须在后台线程调用。返回 `true` 表示原始 TTML 已被接受。返回 `false` 或发生 JMX 调用异常时，应继续既有的 SPL/普通歌词流程。接收器会拒收换歌后的迟到结果、无效 XML、空时间轴和超限输入。重复提交同一首歌是允许的。
 
 `submitTtml` 的优先级为：**同名 `.ttml` → 音频标签中的 TTML → 同名 `.lrc` 中的 TTML → 本接口的 TTML → SPW 已解析的 SPL/LRC**。`offsetMs` 只应用于本接口提供的 TTML。
 
-控制宿主歌词来源的插件应使用 `selectLyrics` 同步同一选择。它覆盖本地 TTML 发现；`ttml` 为有效 XML 时显示该原文，为空字符串时跟随宿主 SPL/LRC（包括清空后的空歌词），偏移为 0。撤回时调用 `clearTtml`。该操作是协议 1 的可选扩展，发送端通过 MBeanInfo 检测；旧接收器可回退到 `submitTtml`，但无法保证覆盖其本地 TTML。
+控制宿主歌词来源的插件应使用 `selectLyrics` 同步同一选择。它覆盖本地 TTML 发现；`ttml` 为有效 XML 时显示该原文，为空字符串时跟随宿主 SPL/LRC（包括清空后的空歌词），偏移为 0。撤回时调用 `clearTtml`。该操作是协议 1 的可选扩展，发送端通过 MBeanInfo 检测。
 
 ## 通用调用模板
 
@@ -77,9 +77,3 @@ public final class TtmlClient {
 3. 传递未改写的 XML 和独立单曲偏移；偏移改变时重新提交。即使接收成功，也可以继续向宿主输出普通歌词时间轴，供其他歌词界面、插件停用后的回退等场景使用。
 4. 接收器后启用或重新注册时，重新提交当前选择；暂停时也允许提交。可监听 `MBeanServerDelegate` 的注册/注销通知并更新实例代号，或定期重新检测。仅缓存“存在”这一布尔值会漏掉两次检测之间的停用再启用。
 5. 用户撤回外部选择、切换到普通歌词或发送端停用时，调用 `clear`。接收器停用、卸载或权限撤销后继续普通歌词输出，清理监听器和后台任务；再次可用后重新协商。
-
-## 示例：SPW Lyrics
-
-[SPW Lyrics](https://github.com/GaBoron/SPW-Lyrics) 已实现协议 1，无需额外依赖对方的 JAR。双方启用后会自动协商原始 TTML 输出。
-
-接入示例可参考 [JMX 接收器适配](https://github.com/GaBoron/SPW-Lyrics/blob/main/src/main/kotlin/dev/gaboron/spwlyrics/integration/JmxTtmlReceiver.kt)和[歌词输出路由](https://github.com/GaBoron/SPW-Lyrics/blob/main/src/main/kotlin/dev/gaboron/spwlyrics/application/LyricsOutputRouter.kt)。
