@@ -180,7 +180,8 @@ private fun verifyImmersiveInk() {
     check(OklabColor.fromRgb(grayCover.ink.primary).chroma >= .024 && grayCover.backdropTone == null)
     check(contrast(grayCover.ink.primary, 0xffcccccc.toInt()) >= 4.5)
     val middle = intArrayOf(0xff777777.toInt())
-    check(immersivePagePalette(listOf(middle)).ink.primary == black)
+    val middleInk = immersivePagePalette(listOf(middle)).ink
+    check(middleInk.primary == black && contrast(middleInk.primary, middleInk.rail) >= 3.4)
     val medium = immersivePagePalette(listOf(middle), families)
     val mediumInk = medium.ink
     check(contrast(mediumInk.primary, middle.single()) >= 4.5 && medium.backdropTone == null)

@@ -44,7 +44,7 @@ internal class LyricRubyPainter : AutoCloseable {
                 if (!layout.line.hasWordTiming || highlight <= .001f) {
                     draw(if (adaptiveInk) .33f + .67f * highlight else .2f + .8f * highlight)
                 } else {
-                    draw(if (adaptiveInk) .33f + .33f * highlight else .2f + .2f * highlight)
+                    draw(if (adaptiveInk) immersiveUnsungOpacity(highlight) else .2f + .2f * highlight)
                     if (progress > 0 && highlight > 0) {
                         if (progress >= .999f) draw(highlight)
                         else {

@@ -148,7 +148,10 @@ internal fun immersivePagePalette(regions: List<IntArray>, families: List<OklabC
     }
     val bubbleText = if (inkContrast(inkLuminance(BLACK), inkLuminance(bubble)) >=
         inkContrast(inkLuminance(WHITE), inkLuminance(bubble))) BLACK else WHITE
-    return ImmersivePagePalette(ImmersiveInk(primary, secondary, mixInk(primary, average, .81), bubble, bubbleText), tone)
+    val primaryLevel = inkLuminance(primary)
+    val rail = (84..96 step 4).asSequence().map { mixInk(primary, average, it / 100.0) }
+        .firstOrNull { inkContrast(primaryLevel, inkLuminance(it)) >= 3.4 } ?: average
+    return ImmersivePagePalette(ImmersiveInk(primary, secondary, rail, bubble, bubbleText), tone)
 }
 
 /** Favor related cover and backdrop hues, with alternatives when one hue has little contrast headroom. */

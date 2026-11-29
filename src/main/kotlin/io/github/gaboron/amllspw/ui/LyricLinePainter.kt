@@ -6,6 +6,8 @@ import androidx.compose.ui.graphics.drawscope.*
 import androidx.compose.ui.text.*
 import org.jetbrains.skia.Rect as SkiaRect
 
+internal fun immersiveUnsungOpacity(highlight: Float) = .33f + .15f * highlight
+
 internal class LyricLinePainter(private val measurer: TextMeasurer) : AutoCloseable {
     private var closed = false
     private val textBlur = LyricTextBlur()
@@ -50,8 +52,8 @@ internal class LyricLinePainter(private val measurer: TextMeasurer) : AutoClosea
                 val wordOpacity = (highlight / .15f).coerceIn(0f, 1f)
                 if (wordOpacity < 1f)
                     drawText(layout.main, color = color, alpha = lineOpacity * (1f - wordOpacity))
+                val unsung = if (adaptiveInk) immersiveUnsungOpacity(highlight) else .2f + .2f * highlight
                 for (region in layout.words) {
-                    val unsung = if (adaptiveInk) baseline + .33f * highlight else .2f + .2f * highlight
                     with(words) { paint(layout, region, positionMs, highlight, options, color, wordOpacity, glowColor, unsung) }
                 }
             }
