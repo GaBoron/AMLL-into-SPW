@@ -107,7 +107,7 @@ internal fun PlayerPage(presentation: LyricsPresentation, options: RenderOptions
                 }
                 val coverSlot = Modifier.offset(cover.left.dp, cover.top.dp).size(cover.width.dp).zIndex(1f)
                 val mixRight = blend(
-                    if (style.vertical) shown.right + style.em * .5f else style.lyricContentLeft - style.em,
+                    if (style.vertical) shown.right else style.lyricContentLeft - style.em * 2.5f,
                     style.width - style.edge,
                 )
                 val toggleLabel = if (hiddenLyrics) "显示歌词" else "隐藏歌词"

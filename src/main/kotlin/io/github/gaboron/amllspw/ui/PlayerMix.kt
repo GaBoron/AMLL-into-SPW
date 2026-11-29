@@ -39,8 +39,8 @@ internal fun immersiveMixWeight(progress: Float): Float = when {
 
 internal const val MIX_SLEEVE_PREVIEW = .20f
 
-private val sleeveEntrance = spring(dampingRatio = .85f, stiffness = 320f, visibilityThreshold = .001f)
-private val sleeveReturn = spring(dampingRatio = 1f, stiffness = 288f, visibilityThreshold = .001f)
+private val sleeveEntrance = spring(dampingRatio = .93f, stiffness = 150f, visibilityThreshold = .001f)
+private val sleeveReturn = spring(dampingRatio = 1f, stiffness = 120f, visibilityThreshold = .001f)
 
 @Composable
 internal fun rememberMixSleeveProgress(mix: PlayerMix, ready: Boolean): State<Float> {

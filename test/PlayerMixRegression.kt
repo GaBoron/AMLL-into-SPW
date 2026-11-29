@@ -64,12 +64,12 @@ internal fun verifyPlayerMix() {
         state.value = state.value.copy(incomingArtwork = MixArtwork(incoming, blue))
         frame(16)
         frame(32)
-        val wideEdges = frame(410, 8, 138, 157, 243)
+        val wideEdges = frame(650, 8, 124, 142, 221)
         check(sameColors(wideEdges, leftEdge, rightEdge, leftEdge, rightEdge)) {
             "One of the two cover images lost its edges during the preview (${wideEdges.map { it.toUInt().toString(16) }})"
         }
         overflow.floatValue = 0f
-        val narrowEdges = frame(1_700, 5, 100, 114, 175)
+        val narrowEdges = frame(1_700, 5, 89, 103, 158)
         check(sameColors(narrowEdges, leftEdge, rightEdge, leftEdge, rightEdge)) {
             "Both full covers should fit a narrow layout (${narrowEdges.map { it.toUInt().toString(16) }})"
         }
@@ -77,16 +77,17 @@ internal fun verifyPlayerMix() {
         presentation.value = presentation.value.copy(trackKey = "B", artwork = incoming)
         state.value = state.value.copy(phase = MixPhase.Handoff)
         for (ms in listOf(1_716L, 1_732L, 1_950L, 1_966L, 2_600L)) {
-            check(frame(ms, 8, 138, 157, 243) == wideEdges) { "The covers moved at the track handoff ($ms ms)" }
+            check(frame(ms, 8, 124, 142, 221) == wideEdges) { "The covers moved at the track handoff ($ms ms)" }
         }
         state.value = state.value.copy(phase = MixPhase.Finished)
-        check(frame(2_616, 8, 138, 157, 243) == wideEdges) { "Finishing jumped away from the displayed frame" }
+        check(frame(2_616, 8, 124, 142, 221) == wideEdges) { "Finishing jumped away from the displayed frame" }
         frame(2_632)
-        val returning = frame(2_750, 125, 186)
+        check(frame(2_712, 90).single() == red) { "The beginning of the return accelerated too abruptly" }
+        val returning = frame(2_840, 125, 183)
         check(sameColors(returning, blue, blue) || sameColors(returning, blue, rightEdge)) {
             "The new cover did not pass through an intermediate position (${returning.map { it.toUInt().toString(16) }})"
         }
-        check(frame(3_400, 8, 90, 171) == listOf(leftEdge, blue, rightEdge)) {
+        check(frame(3_590, 8, 90, 171) == listOf(leftEdge, blue, rightEdge)) {
             "Incoming cover did not reach its final position"
         }
     } finally {
@@ -111,18 +112,26 @@ private fun verifyMixSleevePath() {
     val delta = .0001f
     for (overflow in listOf(0f, 70f)) {
         fun geometry(progress: Float) = mixingSleeves(180f, overflow, progress).let { sleeves ->
-            listOf(sleeves.outgoing, sleeves.outgoing + sleeves.gap, sleeves.incoming)
+            listOf(sleeves.outgoing, sleeves.outgoing + sleeves.gap, sleeves.incoming, sleeves.incomingLift)
         }
         val preview = geometry(MIX_SLEEVE_PREVIEW)
+        check(preview[1] + preview[2] <= (180f + overflow) * .92f) {
+            "The preview should leave breathing room beside the covers"
+        }
         for (nearby in listOf(geometry(MIX_SLEEVE_PREVIEW - delta), geometry(MIX_SLEEVE_PREVIEW + delta))) {
             check(nearby.zip(preview).all { (sample, rest) -> abs(sample - rest) / delta < 1f }) {
                 "Cover position or scale has a sharp tangent at the preview"
             }
         }
         check((0..100).all { step ->
-            val (outgoing, incomingLeft, incoming) = geometry(step / 100f)
-            outgoing in 0f..180f && incoming in 0f..180f && incomingLeft + incoming <= 180f + overflow + .001f
+            val (outgoing, incomingLeft, incoming, lift) = geometry(step / 100f)
+            outgoing in 0f..180f && incoming in 0f..180f &&
+                incomingLeft + incoming <= 180f + overflow + .001f && lift in 0f..(180f - incoming) / 2f
         }) { "The spring path leaves the available cover area" }
+        check(preview.last() == 0f && geometry(1f).last() == 0f &&
+            geometry(MIX_SLEEVE_PREVIEW / 2f).last() > 3f && geometry(.60f).last() > 3f) {
+            "The incoming cover should lift during both legs and rest level at their endpoints"
+        }
     }
 }
 

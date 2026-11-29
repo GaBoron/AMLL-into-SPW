@@ -79,6 +79,7 @@ internal fun PlayerArtwork(presentation: LyricsPresentation, modifier: Modifier,
                 if (incoming != null) ArtworkSleeve(incoming.image, shape, paused = false, null, Modifier.graphicsLayer {
                     val pair = mixingSleeves(size.width, mixOverflow.dp.toPx(), progress.value)
                     translationX = pair.outgoing + pair.gap
+                    translationY = -pair.incomingLift
                     scaleX = pair.incoming / size.width.coerceAtLeast(1f)
                     scaleY = scaleX
                     transformOrigin = TransformOrigin(0f, .5f)
@@ -98,23 +99,26 @@ internal fun PlayerArtwork(presentation: LyricsPresentation, modifier: Modifier,
     }
 }
 
-internal data class MixingSleeves(val outgoing: Float, val incoming: Float, val gap: Float)
+internal data class MixingSleeves(val outgoing: Float, val incoming: Float, val gap: Float, val incomingLift: Float)
 
 internal fun mixingSleeves(width: Float, overflow: Float, progress: Float): MixingSleeves {
     fun smooth(fraction: Float): Float {
         val t = fraction.coerceIn(0f, 1f)
-        return t * t * (3f - 2f * t)
+        return (t * t * t * (10f + t * (-15f + 6f * t))).coerceIn(0f, 1f)
     }
-    // Blend between the two full-size resting covers and the split layout with matching tangents at the preview.
+    // The curve flattens smoothly at the resting layouts. The incoming cover rises only in transit.
     val opened = smooth(progress / MIX_SLEEVE_PREVIEW)
     val settled = smooth((progress - MIX_SLEEVE_PREVIEW) / (1f - MIX_SLEEVE_PREVIEW))
     val preview = opened * (1f - settled)
     val previewGap = width * .035f
-    val previewWidth = width + minOf(overflow, width * .55f) - previewGap
+    val previewWidth = (width + minOf(overflow, width * .55f)) * .90f - previewGap
+    val incoming = previewWidth * .40f * preview + width * settled
+    val arch = opened * (1f - opened) + settled * (1f - settled)
     return MixingSleeves(
         outgoing = width * (1f - opened) + previewWidth * .60f * preview,
-        incoming = previewWidth * .40f * preview + width * settled,
+        incoming = incoming,
         gap = previewGap * preview,
+        incomingLift = (width - incoming) * .36f * arch,
     )
 }
 
