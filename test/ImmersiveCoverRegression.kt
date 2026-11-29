@@ -77,48 +77,50 @@ private fun verifyImmersiveMixReveal() {
     val bounds = Rect.makeLTRB(anchor.left, anchor.top, anchor.right, anchor.bottom)
     val width = 320f
     val height = 200f
-    val preview = ImmersiveRevealProgress(.33f, 0f)
-    val handoff = ImmersiveRevealProgress(.80f, .50f)
-    val finished = ImmersiveRevealProgress(1f, 1f)
     ImmersiveRevealRenderer().use { renderer ->
-        Shader.makeColor(-1).use { outgoing ->
-            Shader.makeColor(0xff121212.toInt()).use { incoming ->
-                Surface.makeRasterN32Premul(width.toInt(), height.toInt()).use { surface ->
-                    fun inspect(progress: ImmersiveRevealProgress, verify: (Bitmap) -> Unit) {
-                        renderer.draw(surface.canvas, width, height, bounds, progress, outgoing, incoming)
-                        surface.makeImageSnapshot().use { image -> Bitmap.makeFromImage(image).use(verify) }
-                    }
-                    inspect(preview) { frame ->
-                        check(frame.getColor(306, 10) == 0xff121212.toInt()) { "The new backdrop did not reach the outer edge" }
-                        check(frame.getColor(54, 95) == -1 && frame.getColor(111, 95) == -1) {
-                            "The cover detail changed before the playback handoff"
-                        }
-                    }
-                    inspect(handoff) { frame ->
-                        check(frame.getColor(54, 95) == -1 && frame.getColor(111, 95) == 0xff121212.toInt()) {
-                            "The handoff should retain distinct old and new cover regions"
-                        }
-                        val mask = ImmersiveRevealMask(width, height, anchor, handoff)
-                        var feather = 0
-                        for (y in 0 until height.toInt() step 5) {
-                            for (x in 0 until width.toInt() step 3) {
-                                val weight = mask.at(x + .5f, y + .5f)
-                                val expected = (255f + (18f - 255f) * weight).roundToInt()
-                                check(abs((frame.getColor(x, y) and 255) - expected) <= 2) {
-                                    "Foreground contrast sampling disagrees with the displayed reveal at $x,$y"
-                                }
-                                if (weight > .01f && weight < .99f) feather++
-                            }
-                        }
-                        check(feather in 1..180) { "The moving feather band covers too much of the scene: $feather samples" }
-                    }
-                    inspect(finished) { frame ->
-                        check(listOf(0 to 0, 54 to 95, 111 to 95, 319 to 199).all { (x, y) ->
-                            frame.getColor(x, y) == 0xff121212.toInt()
-                        }) { "The reveal left outgoing pixels on screen" }
+        val sources = listOf(255, 208, 18, 60).map { level ->
+            Shader.makeColor(0xff000000.toInt() or (level shl 16) or (level shl 8) or level)
+        }
+        try {
+            Surface.makeRasterN32Premul(width.toInt(), height.toInt()).use { surface ->
+                fun inspect(progress: ImmersiveRevealProgress, verify: (Bitmap) -> Unit) {
+                    renderer.draw(surface.canvas, width, height, bounds, progress, sources[0], sources[1], sources[2], sources[3])
+                    surface.makeImageSnapshot().use { image -> Bitmap.makeFromImage(image).use(verify) }
+                }
+                val preview = ImmersiveRevealProgress(.28f, 0f)
+                inspect(preview) { pixels ->
+                    check((pixels.getColor(81, 95) and 255) > 205) { "The cover detail left before handoff" }
+                    val row = (0 until width.toInt()).map { pixels.getColor(it, 12) and 255 }
+                    check(row.max() - row.min() > 8 && row.zipWithNext().all { (a, b) -> abs(a - b) <= 2 }) {
+                        "The background preview should develop at different speeds without a visible front"
                     }
                 }
+                for (detail in listOf(.25f, .50f, .78f)) {
+                    val progress = ImmersiveRevealProgress(.63f, detail)
+                    val mask = ImmersiveRevealMask(width, height, anchor, progress)
+                    inspect(progress) { pixels ->
+                        for (y in 0 until height.toInt() step 5) {
+                            for (x in 0 until width.toInt() step 3) {
+                                val ground = 208f - 148f * mask.ground(x + .5f, y + .5f)
+                                val amount = mask.detail(x + .5f, y + .5f)
+                                val contribution = if (mask.incomingDetail) -42f else 47f
+                                val expected = (ground + contribution * amount).roundToInt().coerceIn(0, 255)
+                                check(abs((pixels.getColor(x, y) and 255) - expected) <= 2) {
+                                    "Foreground contrast sampling disagrees with the cover at $x,$y"
+                                }
+                            }
+                        }
+                    }
+                }
+                check(ImmersiveRevealMask(width, height, anchor, ImmersiveRevealProgress(.63f, .50f)).detail(81f, 95f) == 0f)
+                inspect(ImmersiveRevealProgress(1f, 1f)) { frame ->
+                    check(listOf(0 to 0, 54 to 95, 111 to 95, 319 to 199).all { (x, y) ->
+                        frame.getColor(x, y) == 0xff121212.toInt()
+                    }) { "The reveal left outgoing pixels on screen" }
+                }
             }
+        } finally {
+            sources.forEach(Shader::close)
         }
     }
 }
@@ -384,8 +386,8 @@ private fun verifyImmersiveRendering() {
                 Surface.makeRasterN32Premul(width, height).use { surface ->
                     val x = if (width > height) 40 else 60
                     val y = if (width > height) 67 else 100
-                    renderer.draw(surface.canvas, width.toFloat(), height.toFloat(),
-                        Rect.makeXYWH(x.toFloat(), y.toFloat(), 384f, 384f))
+                    val anchor = Rect.makeXYWH(x.toFloat(), y.toFloat(), 384f, 384f)
+                    renderer.draw(surface.canvas, width.toFloat(), height.toFloat(), anchor)
                     Bitmap().use { result ->
                         check(result.allocPixels(surface.imageInfo))
                         check(surface.readPixels(result, 0, 0))
@@ -405,6 +407,13 @@ private fun verifyImmersiveRendering() {
                         }
                         val corner = result.getColor(width - 1, height - 1)
                         check(corner == 0xff8f8f8f.toInt()) { "The distant field changed uniform edge brightness" }
+                        renderer.draw(surface.canvas, width.toFloat(), height.toFloat(), anchor, materialOnly = true)
+                        check(surface.readPixels(result, 0, 0))
+                        val materialA = result.getColor(x + 191, y + 192) and 255
+                        val materialB = result.getColor(x + 192, y + 192) and 255
+                        check(abs(materialA - materialB) < 32 && result.getColor(width - 1, height - 1) == corner) {
+                            "Removing cover detail should retain the surrounding material and its color"
+                        }
                     }
                 }
             }

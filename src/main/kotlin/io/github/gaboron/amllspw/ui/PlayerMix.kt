@@ -56,12 +56,12 @@ internal fun rememberImmersiveMixProgress(mix: PlayerMix, ready: Boolean): Immer
     val ground by transition.animateFloat(transitionSpec = { spring(1f, 130f, .001f) }, label = "background") {
         when (it) {
             null -> 0f
-            MixPhase.Started -> .33f
+            MixPhase.Started -> .28f
             MixPhase.Handoff -> .80f
             MixPhase.Finished -> 1f
         }
     }
-    val detail by transition.animateFloat(transitionSpec = { spring(1f, 145f, .001f) }, label = "cover detail") {
+    val detail by transition.animateFloat(transitionSpec = { spring(1f, 110f, .001f) }, label = "cover detail") {
         if (it == MixPhase.Handoff || it == MixPhase.Finished) 1f else 0f
     }
     return ImmersiveRevealProgress(ground, detail)

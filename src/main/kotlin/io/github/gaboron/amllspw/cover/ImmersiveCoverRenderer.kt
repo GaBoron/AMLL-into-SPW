@@ -39,8 +39,9 @@ internal class ImmersiveCoverRenderer(effect: RuntimeEffect, cover: ImmersiveCov
         }
     }
 
-    fun draw(canvas: Canvas, width: Float, height: Float, anchor: Rect, tone: ImmersiveBackdropTone? = null) {
-        withShader(width, height, anchor, tone) { shader ->
+    fun draw(canvas: Canvas, width: Float, height: Float, anchor: Rect, tone: ImmersiveBackdropTone? = null,
+        materialOnly: Boolean = false) {
+        withShader(width, height, anchor, tone, materialOnly) { shader ->
             paint.shader = shader
             try {
                 canvas.drawRect(Rect.makeWH(width, height), paint)
@@ -50,11 +51,13 @@ internal class ImmersiveCoverRenderer(effect: RuntimeEffect, cover: ImmersiveCov
         }
     }
 
-    fun withShader(width: Float, height: Float, anchor: Rect, tone: ImmersiveBackdropTone?, draw: (Shader) -> Unit) {
+    fun withShader(width: Float, height: Float, anchor: Rect, tone: ImmersiveBackdropTone?,
+        materialOnly: Boolean = false, draw: (Shader) -> Unit) {
         // A narrow viewport can collapse the layout slot. Keep the background defined in that case.
         builder.uniform("anchor", (anchor.left + anchor.right) / 2f, (anchor.top + anchor.bottom) / 2f,
             anchor.width.coerceAtLeast(1f))
         builder.uniform("viewport", width, height)
+        builder.uniform("materialOnly", if (materialOnly) 1f else 0f)
         builder.uniform("backdropTone", if (tone?.darken == true) 1f else 0f,
             tone?.knee?.toFloat() ?: 0f, tone?.compression?.toFloat() ?: 0f)
         builder.makeShader().use(draw)
@@ -76,6 +79,7 @@ internal class ImmersiveCoverRenderer(effect: RuntimeEffect, cover: ImmersiveCov
             uniform float2 viewport;
             uniform float2 profile;
             uniform float3 backdropTone;
+            uniform float materialOnly;
             uniform float3 surrounding0;
             uniform float3 surrounding1;
             uniform float3 surrounding2;
@@ -160,7 +164,7 @@ internal class ImmersiveCoverRenderer(effect: RuntimeEffect, cover: ImmersiveCov
                 half2 matte = detailMask.eval(clamp(uv, 0.0, 1.0) * ${COVER_SAMPLE_SIZE}.0).rg;
                 half weight = 0.0;
                 half3 coverColor = half3(0.0);
-                if (radius < 0.5) {
+                if (materialOnly < 0.5 && radius < 0.5) {
                     weight = matte.r;
                     half4 cover = original.eval(crop.xy + uv * crop.zw);
                     coverColor = cover.rgb + half3(9.0 / 255.0) * (1.0 - cover.a);
