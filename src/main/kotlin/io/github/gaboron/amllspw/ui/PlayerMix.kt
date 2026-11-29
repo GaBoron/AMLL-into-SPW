@@ -54,12 +54,15 @@ internal fun rememberImmersiveMixProgress(mix: PlayerMix, ready: Boolean): Immer
     val target = when {
         !ready -> 0f
         finished -> 1f
-        else -> .30f
+        else -> .35f
     }
     val state = remember(mix.sequence) { MutableTransitionState(if (finished) target else 0f) }
     state.targetState = target
     val transition = rememberTransition(state, label = "immersive cover reveal")
-    val ground by transition.animateFloat(transitionSpec = { spring(1f, 130f, .001f) }, label = "background") { it }
+    val ground by transition.animateFloat(
+        transitionSpec = { spring(1f, if (targetState == 1f) 130f else 76f, .001f) },
+        label = "background",
+    ) { it }
     val detail by transition.animateFloat(transitionSpec = { spring(1f, 110f, .001f) }, label = "cover detail") {
         if (it == 1f) 1f else 0f
     }

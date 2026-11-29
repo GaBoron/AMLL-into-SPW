@@ -95,10 +95,11 @@ private fun verifyImmersiveMixTiming() {
         }
         frame(0)
         frame(16)
-        val preview = frame(900)
-        check(preview == ImmersiveRevealProgress(.30f, 0f)) { "Only the new backdrop should enter the preview" }
+        check(frame(192).ground in .10f..0.18f) { "The immersive preview moves too abruptly at the start" }
+        val preview = frame(1_200)
+        check(preview == ImmersiveRevealProgress(.35f, 0f)) { "Only the new backdrop should enter the preview" }
         mix.value = mix.value.copy(phase = MixPhase.Handoff)
-        for (ms in listOf(916L, 932L, 1_300L, 1_700L)) {
+        for (ms in listOf(1_216L, 1_232L, 1_300L, 1_700L)) {
             check(frame(ms) == preview) { "The music handoff changed the immersive preview" }
         }
         mix.value = mix.value.copy(phase = MixPhase.Finished)
@@ -131,7 +132,7 @@ private fun verifyImmersiveMixReveal() {
                     renderer.draw(surface.canvas, width, height, bounds, progress, old, sources[1], new, sources[3])
                     surface.makeImageSnapshot().use { image -> Bitmap.makeFromImage(image).use(verify) }
                 }
-                val preview = ImmersiveRevealProgress(.30f, 0f)
+                val preview = ImmersiveRevealProgress(.35f, 0f)
                 inspect(preview) { pixels ->
                     check((pixels.getColor(81, 95) and 255) == 255) { "The cover detail left before handoff" }
                     check((pixels.getColor(12, 12) and 255) == 208 && (pixels.getColor(310, 187) and 255) < 70) {
@@ -146,7 +147,7 @@ private fun verifyImmersiveMixReveal() {
                     check(bend.all { it >= 0 } && bend.max() - bend.min() >= 30) {
                         "The material front should bend across the viewport"
                     }
-                    check(rows.all { row -> row.zipWithNext().all { (a, b) -> abs(a - b) <= 4 } }) {
+                    check(rows.all { row -> row.zipWithNext().all { (a, b) -> abs(a - b) <= 3 } }) {
                         "The material front should not create a sharp edge"
                     }
                 }

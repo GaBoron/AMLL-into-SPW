@@ -8,7 +8,6 @@ import org.jetbrains.skia.RuntimeEffect
 import org.jetbrains.skia.RuntimeShaderBuilder
 import org.jetbrains.skia.Shader
 import kotlin.math.abs
-import kotlin.math.sin
 
 internal data class ImmersiveRevealProgress(val ground: Float, val detail: Float)
 
@@ -25,9 +24,9 @@ internal class ImmersiveRevealMask(
         val u = x / width.coerceAtLeast(1f)
         val v = y / height.coerceAtLeast(1f)
         val t = progress.ground.coerceIn(0f, 1f)
-        val wave = .78f * u + .22f * v + .092f * sin(4.7f * v + .35f + 1.45f * t) +
-            .047f * sin(8.5f * v - 2.1f * u - .9f * t)
-        return passingBand(t, wave, 1.18f, 1.40f, .105f)
+        val bend = v * (1f - v)
+        val wave = .74f * u + .26f * v + bend * (.46f - .30f * v + .20f * t)
+        return passingBand(t, wave, 1.18f, 1.40f, .118f + .18f * bend)
     }
 
     fun detail(x: Float, y: Float): Float? {
@@ -37,9 +36,9 @@ internal class ImmersiveRevealMask(
         val u = px + .5f
         val v = py + .5f
         val t = progress.detail.coerceIn(0f, 1f)
-        val wave = .88f * u + .12f * v + .080f * sin(5.1f * v + .64f * t) +
-            .035f * sin(9.3f * v - 2f * u)
-        return passingBand(t, wave, 1.24f, 1.48f, .12f)
+        val bend = v * (1f - v)
+        val wave = .86f * u + .14f * v + bend * (.30f - .45f * v + .12f * t)
+        return passingBand(t, wave, 1.24f, 1.48f, .13f + .12f * bend)
     }
 
     private fun passingBand(progress: Float, wave: Float, start: Float, travel: Float, feather: Float): Float {
@@ -103,19 +102,19 @@ internal class ImmersiveRevealRenderer : AutoCloseable {
                 if (progress.x >= 1.0 && progress.y >= 1.0) return incoming.eval(pixel);
                 float2 p = (pixel - anchor.xy) / anchor.z;
                 float2 uv = pixel / viewport;
-                float groundWave = 0.78 * uv.x + 0.22 * uv.y
-                    + 0.092 * sin(4.7 * uv.y + 0.35 + 1.45 * progress.x)
-                    + 0.047 * sin(8.5 * uv.y - 2.1 * uv.x - 0.9 * progress.x);
-                float g = passingBand(progress.x, groundWave, 1.18, 1.40, 0.105);
+                float groundBend = uv.y * (1.0 - uv.y);
+                float groundWave = 0.74 * uv.x + 0.26 * uv.y
+                    + groundBend * (0.46 - 0.30 * uv.y + 0.20 * progress.x);
+                float g = passingBand(progress.x, groundWave, 1.18, 1.40, 0.118 + 0.18 * groundBend);
                 half4 oldGround = outgoingMaterial.eval(pixel);
                 half4 newGround = incomingMaterial.eval(pixel);
                 half4 material = mix(oldGround, newGround, g);
                 if (max(abs(p.x), abs(p.y)) >= 0.5) return material;
                 float2 cover = p + 0.5;
-                float detailWave = 0.88 * cover.x + 0.12 * cover.y
-                    + 0.080 * sin(5.1 * cover.y + 0.64 * progress.y)
-                    + 0.035 * sin(9.3 * cover.y - 2.0 * cover.x);
-                float d = passingBand(progress.y, detailWave, 1.24, 1.48, 0.12);
+                float detailBend = cover.y * (1.0 - cover.y);
+                float detailWave = 0.86 * cover.x + 0.14 * cover.y
+                    + detailBend * (0.30 - 0.45 * cover.y + 0.12 * progress.y);
+                float d = passingBand(progress.y, detailWave, 1.24, 1.48, 0.13 + 0.12 * detailBend);
                 half3 detail;
                 if (d <= 0.0) detail = outgoing.eval(pixel).rgb - oldGround.rgb;
                 else if (d >= 1.0) detail = incoming.eval(pixel).rgb - newGround.rgb;
