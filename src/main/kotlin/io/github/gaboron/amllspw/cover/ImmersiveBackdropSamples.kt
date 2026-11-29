@@ -17,14 +17,30 @@ internal class ImmersiveBackdropSamples private constructor(
     private val width: Float,
     private val height: Float,
 ) {
-    fun colors(region: Rect): IntArray {
+    fun colors(region: Rect, incoming: ImmersiveBackdropSamples? = null, mask: ImmersiveRevealMask? = null): IntArray {
         val left = floor(region.left / width * columns).toInt().coerceIn(0, columns - 1)
         val top = floor(region.top / height * rows).toInt().coerceIn(0, rows - 1)
         val right = ceil(region.right / width * columns).toInt().coerceIn(left + 1, columns)
         val bottom = ceil(region.bottom / height * rows).toInt().coerceIn(top + 1, rows)
         val stride = right - left
         return IntArray(stride * (bottom - top)) { index ->
-            pixels[(top + index / stride) * columns + left + index % stride]
+            val column = left + index % stride
+            val row = top + index / stride
+            val sample = row * columns + column
+            val outgoing = pixels[sample]
+            if (incoming == null || mask == null) outgoing else {
+                val weight = mask.at((column + .5f) * width / columns, (row + .5f) * height / rows)
+                when {
+                    weight <= 0f -> outgoing
+                    weight >= 1f -> incoming.pixels[sample]
+                    else -> {
+                        val target = incoming.pixels[sample]
+                        fun channel(shift: Int, previous: Int = outgoing ushr shift and 255): Int =
+                            (previous + ((target ushr shift and 255) - previous) * weight).roundToInt() shl shift
+                        0xff000000.toInt() or channel(16) or channel(8) or channel(0)
+                    }
+                }
+            }
         }
     }
 

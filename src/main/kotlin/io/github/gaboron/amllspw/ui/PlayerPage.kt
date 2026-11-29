@@ -60,9 +60,9 @@ internal fun PlayerPage(presentation: LyricsPresentation, options: RenderOptions
     val lyricVisibility by animateFloatAsState(if (hiddenLyrics) 0f else 1f,
         if (options.reducedMotion) snap() else tween(560, easing = FastOutSlowInEasing))
     val activeMix = mix?.takeIf { !options.reducedMotion && it.contains(presentation.trackKey) }
-    val immersiveLayers = if (options.immersiveCover)
-        rememberPlayerImmersiveLayers(presentation, activeMix, options.reducedMotion) else emptyList()
-    val immersiveWeight = immersiveLayers.sumOf { it.weight.toDouble() }.toFloat().coerceIn(0f, 1f)
+    val immersive = if (options.immersiveCover)
+        rememberPlayerImmersiveArtwork(presentation, activeMix, options.reducedMotion) else PlayerImmersiveArtwork()
+    val immersiveLayers = immersive.layers
     val fadeTrackInfo = activeMix?.isIncoming(presentation.trackKey) == true
     val animatedColor by animateColorAsState(if (options.coloredLyrics) Color(presentation.lyricColor) else Color.White,
         tween(if (options.reducedMotion || !options.coloredLyrics) 0 else 650))
@@ -96,11 +96,16 @@ internal fun PlayerPage(presentation: LyricsPresentation, options: RenderOptions
                 val lyricTop = if (style.vertical) style.lyricTop else maxOf(30f, style.coverTop - style.height * .04f)
                 val palette = if (immersiveLayers.isNotEmpty()) {
                     rememberImmersivePlayerPalette(immersiveLayers, style, if (hiddenLyrics) hidden else shown,
-                        lyricTop, hiddenLyrics, options.coloredLyrics, hasCornerControls = cornerControls != null)
+                        lyricTop, hiddenLyrics, options.coloredLyrics, hasCornerControls = cornerControls != null,
+                        reveal = immersive.reveal)
                 } else null
                 val ink = palette?.ink
-                if (immersiveWeight < 1f) PlayerBackground(presentation, options.reducedMotion)
-                if (palette != null) ImmersivePlayerBackground(immersiveLayers, cover, palette.tones, immersiveWeight)
+                if (immersiveLayers.isEmpty() || immersive.reveal?.needsBackground == true)
+                    PlayerBackground(presentation, options.reducedMotion)
+                if (palette != null) {
+                    if (immersive.reveal != null) ImmersivePlayerReveal(immersive.reveal, cover, palette.tones)
+                    else ImmersivePlayerBackground(immersiveLayers, cover, palette.tones)
+                }
                 val menu: @Composable () -> Unit = {
                     if (pageMenu != null) pageMenu(style.menuSize)
                     else PlayerMediaButton("更多", "icon_more", style.menuSize, style.menuSize * .72f, onClick = onMore)

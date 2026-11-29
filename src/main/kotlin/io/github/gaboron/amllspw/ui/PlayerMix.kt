@@ -1,17 +1,15 @@
 package io.github.gaboron.amllspw.ui
 
-import androidx.compose.animation.core.Animatable
-import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.MutableTransitionState
 import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.rememberTransition
 import androidx.compose.animation.core.spring
-import androidx.compose.animation.core.tween
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.State
+import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.graphics.ImageBitmap
+import io.github.gaboron.amllspw.cover.ImmersiveRevealProgress
 
 internal enum class MixPhase { Started, Handoff, Finished }
 
@@ -29,13 +27,6 @@ internal data class PlayerMix(
     fun isIncoming(trackKey: String) = trackKey.substringBeforeLast('|') == incomingId
     fun contains(trackKey: String) = trackKey == outgoingKey || isIncoming(trackKey)
 }
-
-// A small color preview precedes the main immersive blend near the musical handoff.
-internal fun immersiveMixWeight(progress: Float): Float = when {
-    progress <= .20f -> progress * .6f
-    progress <= .56f -> .12f + (progress - .20f) * (.54f / .36f)
-    else -> .66f + (progress - .56f) * (.34f / .44f)
-}.coerceIn(0f, 1f)
 
 internal const val MIX_SLEEVE_PREVIEW = .20f
 
@@ -57,26 +48,21 @@ internal fun rememberMixSleeveProgress(mix: PlayerMix, ready: Boolean): State<Fl
 }
 
 @Composable
-internal fun rememberImmersiveMixProgress(mix: PlayerMix, ready: Boolean): State<Float> {
-    val phase = mix.phase
-    val progress = remember(mix.sequence) {
-        Animatable(when (phase) {
-            MixPhase.Started -> 0f
-            MixPhase.Handoff -> .5f
+internal fun rememberImmersiveMixProgress(mix: PlayerMix, ready: Boolean): ImmersiveRevealProgress {
+    val target = mix.phase.takeIf { ready }
+    val state = remember(mix.sequence) { MutableTransitionState(target.takeIf { it == MixPhase.Finished }) }
+    state.targetState = target
+    val transition = rememberTransition(state, label = "immersive cover reveal")
+    val ground by transition.animateFloat(transitionSpec = { spring(1f, 130f, .001f) }, label = "background") {
+        when (it) {
+            null -> 0f
+            MixPhase.Started -> .33f
+            MixPhase.Handoff -> .80f
             MixPhase.Finished -> 1f
-        })
-    }
-    LaunchedEffect(mix.sequence, phase, ready) {
-        if (!ready) return@LaunchedEffect
-        fun timing(ms: Int) = tween<Float>(ms, easing = FastOutSlowInEasing)
-        when (phase) {
-            MixPhase.Started -> progress.animateTo(.20f, timing(minOf(320L, mix.durationMs / 3).coerceAtLeast(1).toInt()))
-            MixPhase.Handoff -> {
-                progress.animateTo(.56f, timing(220))
-                progress.animateTo(.82f, timing(560))
-            }
-            MixPhase.Finished -> progress.animateTo(1f, timing(260))
         }
     }
-    return progress.asState()
+    val detail by transition.animateFloat(transitionSpec = { spring(1f, 145f, .001f) }, label = "cover detail") {
+        if (it == MixPhase.Handoff || it == MixPhase.Finished) 1f else 0f
+    }
+    return ImmersiveRevealProgress(ground, detail)
 }

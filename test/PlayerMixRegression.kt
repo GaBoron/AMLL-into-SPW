@@ -19,7 +19,6 @@ import io.github.gaboron.amllspw.ui.MixPhase
 import io.github.gaboron.amllspw.ui.PlayerArtwork
 import io.github.gaboron.amllspw.ui.PlayerMix
 import io.github.gaboron.amllspw.ui.RenderOptions
-import io.github.gaboron.amllspw.ui.immersiveMixWeight
 import io.github.gaboron.amllspw.ui.mixingSleeves
 import org.jetbrains.skia.Bitmap
 import java.awt.image.BufferedImage
@@ -94,8 +93,6 @@ internal fun verifyPlayerMix() {
         scene.close()
     }
     verifyMixSleevePath()
-    check(immersiveMixWeight(0f) == 0f && immersiveMixWeight(1f) == 1f)
-    check(immersiveMixWeight(.2f) in .10f..0.15f && immersiveMixWeight(.56f) in .60f..0.70f)
 
     val clock = PlaybackClock { 0L }
     clock.playing("B", true)

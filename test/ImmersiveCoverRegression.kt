@@ -11,6 +11,9 @@ import io.github.gaboron.amllspw.cover.COVER_SAMPLE_SIZE
 import io.github.gaboron.amllspw.cover.CoverColorField
 import io.github.gaboron.amllspw.cover.ImmersiveCoverRenderer
 import io.github.gaboron.amllspw.cover.ImmersiveBackdropSamples
+import io.github.gaboron.amllspw.cover.ImmersiveRevealMask
+import io.github.gaboron.amllspw.cover.ImmersiveRevealProgress
+import io.github.gaboron.amllspw.cover.ImmersiveRevealRenderer
 import io.github.gaboron.amllspw.cover.MATERIAL_COLUMNS
 import io.github.gaboron.amllspw.cover.MATERIAL_ROWS
 import io.github.gaboron.amllspw.cover.MATERIAL_TILE
@@ -33,9 +36,11 @@ import io.github.gaboron.amllspw.ui.rememberImmersiveArtworkLayers
 import io.github.gaboron.amllspw.ui.rememberImmersivePlayerPalette
 import org.jetbrains.skia.Bitmap
 import org.jetbrains.skia.Rect
+import org.jetbrains.skia.Shader
 import org.jetbrains.skia.Surface
 import java.awt.image.BufferedImage
 import kotlin.math.abs
+import kotlin.math.roundToInt
 
 internal fun verifyImmersiveCover() {
     val edge = COVER_SAMPLE_SIZE
@@ -63,7 +68,59 @@ internal fun verifyImmersiveCover() {
     verifyImmersiveRendering()
     verifyImmersiveInk()
     verifyImmersiveTransition()
-    println("Immersive cover: edge matting, adaptive texture, artwork crossfade and shared foreground contrast passed")
+    verifyImmersiveMixReveal()
+    println("Immersive cover: edge matting, adaptive texture, spatial mix reveal and shared foreground contrast passed")
+}
+
+private fun verifyImmersiveMixReveal() {
+    val anchor = ComposeRect(26f, 40f, 136f, 150f)
+    val bounds = Rect.makeLTRB(anchor.left, anchor.top, anchor.right, anchor.bottom)
+    val width = 320f
+    val height = 200f
+    val preview = ImmersiveRevealProgress(.33f, 0f)
+    val handoff = ImmersiveRevealProgress(.80f, .50f)
+    val finished = ImmersiveRevealProgress(1f, 1f)
+    ImmersiveRevealRenderer().use { renderer ->
+        Shader.makeColor(-1).use { outgoing ->
+            Shader.makeColor(0xff121212.toInt()).use { incoming ->
+                Surface.makeRasterN32Premul(width.toInt(), height.toInt()).use { surface ->
+                    fun inspect(progress: ImmersiveRevealProgress, verify: (Bitmap) -> Unit) {
+                        renderer.draw(surface.canvas, width, height, bounds, progress, outgoing, incoming)
+                        surface.makeImageSnapshot().use { image -> Bitmap.makeFromImage(image).use(verify) }
+                    }
+                    inspect(preview) { frame ->
+                        check(frame.getColor(306, 10) == 0xff121212.toInt()) { "The new backdrop did not reach the outer edge" }
+                        check(frame.getColor(54, 95) == -1 && frame.getColor(111, 95) == -1) {
+                            "The cover detail changed before the playback handoff"
+                        }
+                    }
+                    inspect(handoff) { frame ->
+                        check(frame.getColor(54, 95) == -1 && frame.getColor(111, 95) == 0xff121212.toInt()) {
+                            "The handoff should retain distinct old and new cover regions"
+                        }
+                        val mask = ImmersiveRevealMask(width, height, anchor, handoff)
+                        var feather = 0
+                        for (y in 0 until height.toInt() step 5) {
+                            for (x in 0 until width.toInt() step 3) {
+                                val weight = mask.at(x + .5f, y + .5f)
+                                val expected = (255f + (18f - 255f) * weight).roundToInt()
+                                check(abs((frame.getColor(x, y) and 255) - expected) <= 2) {
+                                    "Foreground contrast sampling disagrees with the displayed reveal at $x,$y"
+                                }
+                                if (weight > .01f && weight < .99f) feather++
+                            }
+                        }
+                        check(feather in 1..180) { "The moving feather band covers too much of the scene: $feather samples" }
+                    }
+                    inspect(finished) { frame ->
+                        check(listOf(0 to 0, 54 to 95, 111 to 95, 319 to 199).all { (x, y) ->
+                            frame.getColor(x, y) == 0xff121212.toInt()
+                        }) { "The reveal left outgoing pixels on screen" }
+                    }
+                }
+            }
+        }
+    }
 }
 
 private fun verifyCoverEdgeMatte() {

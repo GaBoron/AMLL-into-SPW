@@ -10,6 +10,7 @@ import org.jetbrains.skia.Rect
 import org.jetbrains.skia.RuntimeEffect
 import org.jetbrains.skia.RuntimeShaderBuilder
 import org.jetbrains.skia.SamplingMode
+import org.jetbrains.skia.Shader
 
 /** Draws the cover and its extension in one coordinate system as the layout moves or resizes. */
 internal class ImmersiveCoverRenderer(effect: RuntimeEffect, cover: ImmersiveCover) : AutoCloseable {
@@ -39,13 +40,7 @@ internal class ImmersiveCoverRenderer(effect: RuntimeEffect, cover: ImmersiveCov
     }
 
     fun draw(canvas: Canvas, width: Float, height: Float, anchor: Rect, tone: ImmersiveBackdropTone? = null) {
-        // A narrow viewport can collapse the layout slot. Keep the background defined in that case.
-        builder.uniform("anchor", (anchor.left + anchor.right) / 2f, (anchor.top + anchor.bottom) / 2f,
-            anchor.width.coerceAtLeast(1f))
-        builder.uniform("viewport", width, height)
-        builder.uniform("backdropTone", if (tone?.darken == true) 1f else 0f,
-            tone?.knee?.toFloat() ?: 0f, tone?.compression?.toFloat() ?: 0f)
-        builder.makeShader().use { shader ->
+        withShader(width, height, anchor, tone) { shader ->
             paint.shader = shader
             try {
                 canvas.drawRect(Rect.makeWH(width, height), paint)
@@ -53,6 +48,16 @@ internal class ImmersiveCoverRenderer(effect: RuntimeEffect, cover: ImmersiveCov
                 paint.shader = null
             }
         }
+    }
+
+    fun withShader(width: Float, height: Float, anchor: Rect, tone: ImmersiveBackdropTone?, draw: (Shader) -> Unit) {
+        // A narrow viewport can collapse the layout slot. Keep the background defined in that case.
+        builder.uniform("anchor", (anchor.left + anchor.right) / 2f, (anchor.top + anchor.bottom) / 2f,
+            anchor.width.coerceAtLeast(1f))
+        builder.uniform("viewport", width, height)
+        builder.uniform("backdropTone", if (tone?.darken == true) 1f else 0f,
+            tone?.knee?.toFloat() ?: 0f, tone?.compression?.toFloat() ?: 0f)
+        builder.makeShader().use(draw)
     }
 
     override fun close() {
