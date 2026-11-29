@@ -13,12 +13,14 @@ import androidx.compose.ui.unit.dp
 import io.github.gaboron.amllspw.timeline.PlaybackClock
 import io.github.gaboron.amllspw.ui.LyricsPresentation
 import io.github.gaboron.amllspw.ui.LyricsScene
+import io.github.gaboron.amllspw.ui.MIX_SLEEVE_PREVIEW
 import io.github.gaboron.amllspw.ui.MixArtwork
 import io.github.gaboron.amllspw.ui.MixPhase
 import io.github.gaboron.amllspw.ui.PlayerArtwork
 import io.github.gaboron.amllspw.ui.PlayerMix
 import io.github.gaboron.amllspw.ui.RenderOptions
 import io.github.gaboron.amllspw.ui.immersiveMixWeight
+import io.github.gaboron.amllspw.ui.mixingSleeves
 import org.jetbrains.skia.Bitmap
 import java.awt.image.BufferedImage
 import kotlin.math.abs
@@ -80,13 +82,17 @@ internal fun verifyPlayerMix() {
         state.value = state.value.copy(phase = MixPhase.Finished)
         check(frame(2_616, 8, 138, 157, 243) == wideEdges) { "Finishing jumped away from the displayed frame" }
         frame(2_632)
-        check(frame(2_800, 125, 222) == listOf(blue, blue)) { "The new cover did not slide into place after the mix" }
-        check(frame(3_020, 8, 90, 171) == listOf(leftEdge, blue, rightEdge)) {
+        val returning = frame(2_750, 125, 186)
+        check(sameColors(returning, blue, blue) || sameColors(returning, blue, rightEdge)) {
+            "The new cover did not pass through an intermediate position (${returning.map { it.toUInt().toString(16) }})"
+        }
+        check(frame(3_400, 8, 90, 171) == listOf(leftEdge, blue, rightEdge)) {
             "Incoming cover did not reach its final position"
         }
     } finally {
         scene.close()
     }
+    verifyMixSleevePath()
     check(immersiveMixWeight(0f) == 0f && immersiveMixWeight(1f) == 1f)
     check(immersiveMixWeight(.2f) in .10f..0.15f && immersiveMixWeight(.56f) in .60f..0.70f)
 
@@ -98,7 +104,26 @@ internal fun verifyPlayerMix() {
     clock.seed("B", 12_300, true)
     check(clock.sample("B").positionMs == 12_500L)
     verifyMixLyricsHold()
-    println("Player mix: complete covers, held overlap through handoff, paused overlap, continuous finish and lyric handoff passed")
+    println("Player mix: complete covers, smooth sleeve path, held overlap, spring return and lyric handoff passed")
+}
+
+private fun verifyMixSleevePath() {
+    val delta = .0001f
+    for (overflow in listOf(0f, 70f)) {
+        fun geometry(progress: Float) = mixingSleeves(180f, overflow, progress).let { sleeves ->
+            listOf(sleeves.outgoing, sleeves.outgoing + sleeves.gap, sleeves.incoming)
+        }
+        val preview = geometry(MIX_SLEEVE_PREVIEW)
+        for (nearby in listOf(geometry(MIX_SLEEVE_PREVIEW - delta), geometry(MIX_SLEEVE_PREVIEW + delta))) {
+            check(nearby.zip(preview).all { (sample, rest) -> abs(sample - rest) / delta < 1f }) {
+                "Cover position or scale has a sharp tangent at the preview"
+            }
+        }
+        check((0..100).all { step ->
+            val (outgoing, incomingLeft, incoming) = geometry(step / 100f)
+            outgoing in 0f..180f && incoming in 0f..180f && incomingLeft + incoming <= 180f + overflow + .001f
+        }) { "The spring path leaves the available cover area" }
+    }
 }
 
 @OptIn(ExperimentalComposeUiApi::class)

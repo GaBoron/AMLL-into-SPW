@@ -2,6 +2,10 @@ package io.github.gaboron.amllspw.ui
 
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.MutableTransitionState
+import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.core.rememberTransition
+import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -33,10 +37,28 @@ internal fun immersiveMixWeight(progress: Float): Float = when {
     else -> .66f + (progress - .56f) * (.34f / .44f)
 }.coerceIn(0f, 1f)
 
-/** Ordinary sleeves can hold the preview while the immersive backdrop advances at handoff. */
+internal const val MIX_SLEEVE_PREVIEW = .20f
+
+private val sleeveEntrance = spring(dampingRatio = .85f, stiffness = 320f, visibilityThreshold = .001f)
+private val sleeveReturn = spring(dampingRatio = 1f, stiffness = 288f, visibilityThreshold = .001f)
+
 @Composable
-internal fun rememberPlayerMixProgress(mix: PlayerMix, ready: Boolean, animateHandoff: Boolean): State<Float> {
-    val phase = if (!animateHandoff && mix.phase == MixPhase.Handoff) MixPhase.Started else mix.phase
+internal fun rememberMixSleeveProgress(mix: PlayerMix, ready: Boolean): State<Float> {
+    val finished = mix.phase == MixPhase.Finished
+    val target = when {
+        !ready -> 0f
+        finished -> 1f
+        else -> MIX_SLEEVE_PREVIEW
+    }
+    val motion = remember(mix.sequence) { MutableTransitionState(if (finished) target else 0f) }
+    motion.targetState = target
+    return rememberTransition(motion, label = "mixed album sleeves")
+        .animateFloat(transitionSpec = { if (targetState == 1f) sleeveReturn else sleeveEntrance }) { it }
+}
+
+@Composable
+internal fun rememberImmersiveMixProgress(mix: PlayerMix, ready: Boolean): State<Float> {
+    val phase = mix.phase
     val progress = remember(mix.sequence) {
         Animatable(when (phase) {
             MixPhase.Started -> 0f
@@ -53,7 +75,7 @@ internal fun rememberPlayerMixProgress(mix: PlayerMix, ready: Boolean, animateHa
                 progress.animateTo(.56f, timing(220))
                 progress.animateTo(.82f, timing(560))
             }
-            MixPhase.Finished -> progress.animateTo(1f, timing(if (animateHandoff) 260 else 340))
+            MixPhase.Finished -> progress.animateTo(1f, timing(260))
         }
     }
     return progress.asState()

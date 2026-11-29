@@ -67,7 +67,7 @@ internal fun PlayerArtwork(presentation: LyricsPresentation, modifier: Modifier,
         }
         if (mix != null) {
             val incoming = mix.incomingArtwork
-            val progress = rememberPlayerMixProgress(mix, incoming != null, animateHandoff = false)
+            val progress = rememberMixSleeveProgress(mix, incoming != null)
             Box(Modifier.fillMaxSize()) {
                 ArtworkSleeve(mix.outgoingArtwork.image, shape, paused = false, null, Modifier.graphicsLayer {
                     val pair = mixingSleeves(size.width, mixOverflow.dp.toPx(), progress.value)
@@ -98,20 +98,24 @@ internal fun PlayerArtwork(presentation: LyricsPresentation, modifier: Modifier,
     }
 }
 
-private data class MixingSleeves(val outgoing: Float, val incoming: Float, val gap: Float)
+internal data class MixingSleeves(val outgoing: Float, val incoming: Float, val gap: Float)
 
-private fun mixingSleeves(width: Float, overflow: Float, progress: Float): MixingSleeves {
-    // Open room for the full square covers during the overlap, then return to the single-cover bounds.
-    val overlap = minOf(progress / .20f, (1f - progress) / .18f).coerceIn(0f, 1f)
-    val gap = width * .035f * overlap
-    val pairWidth = width + minOf(overflow, width * .55f) * overlap - gap
-    val incomingShare = when {
-        progress <= .20f -> .40f * progress / .20f
-        progress >= .82f -> 1f - .40f * (1f - progress) / .18f
-        else -> .40f + .20f * (progress - .20f) / .62f
+internal fun mixingSleeves(width: Float, overflow: Float, progress: Float): MixingSleeves {
+    fun smooth(fraction: Float): Float {
+        val t = fraction.coerceIn(0f, 1f)
+        return t * t * (3f - 2f * t)
     }
-    return MixingSleeves((pairWidth * (1f - incomingShare)).coerceAtMost(width),
-        (pairWidth * incomingShare).coerceAtMost(width), gap)
+    // Blend between the two full-size resting covers and the split layout with matching tangents at the preview.
+    val opened = smooth(progress / MIX_SLEEVE_PREVIEW)
+    val settled = smooth((progress - MIX_SLEEVE_PREVIEW) / (1f - MIX_SLEEVE_PREVIEW))
+    val preview = opened * (1f - settled)
+    val previewGap = width * .035f
+    val previewWidth = width + minOf(overflow, width * .55f) - previewGap
+    return MixingSleeves(
+        outgoing = width * (1f - opened) + previewWidth * .60f * preview,
+        incoming = previewWidth * .40f * preview + width * settled,
+        gap = previewGap * preview,
+    )
 }
 
 @Composable
