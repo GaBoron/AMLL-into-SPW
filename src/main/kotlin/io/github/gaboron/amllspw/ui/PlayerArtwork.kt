@@ -14,7 +14,6 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.*
 import androidx.compose.ui.graphics.drawscope.Stroke
@@ -25,19 +24,17 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import io.github.gaboron.amllspw.timeline.PlaybackClock
 import kotlinx.coroutines.delay
-import kotlin.math.PI
-import kotlin.math.sin
 
 private data class ArtworkFrame(val track: String, val image: ImageBitmap?)
 
 @Composable
 internal fun PlayerArtwork(presentation: LyricsPresentation, modifier: Modifier, viewportHeight: Float, coverSize: Float,
     onPlayback: () -> PlaybackClock.Sample, reducedMotion: Boolean, direction: Int,
-    toggleLabel: String, onToggleLyrics: () -> Unit, mix: PlayerMix? = null) {
+    toggleLabel: String, onToggleLyrics: () -> Unit, mix: PlayerMix? = null, mixOverflow: Float = 0f) {
     val read by rememberUpdatedState(onPlayback)
     var paused by remember { mutableStateOf(read().playing == false) }
     LaunchedEffect(Unit) { while (true) { paused = read().playing == false; delay(100) } }
-    val pause by animateFloatAsState(if (paused) 1f else 0f,
+    val pause by animateFloatAsState(if (mix == null && paused) 1f else 0f,
         if (reducedMotion) snap() else tween(650, easing = CubicBezierEasing(.22f, .8f, .2f, 1f)))
     var frame by remember { mutableStateOf(ArtworkFrame(presentation.trackKey, presentation.artwork)) }
     LaunchedEffect(presentation.trackKey, presentation.artwork, presentation.artworkLoading) {
@@ -47,12 +44,12 @@ internal fun PlayerArtwork(presentation: LyricsPresentation, modifier: Modifier,
     val shape = RoundedCornerShape(maxOf(viewportHeight * .007f, coverSize * .02f).dp)
     val tint = LocalPlayerColor.current
     Box(modifier.graphicsLayer {
-        scaleX = 1f - .18f * pause
+        scaleX = if (mix == null) 1f - .18f * pause else 1f
         scaleY = scaleX
         transformOrigin = TransformOrigin(0f, .5f)
     }.clickable(role = Role.Button, onClickLabel = toggleLabel, onClick = onToggleLyrics)
         .semantics { contentDescription = toggleLabel }) {
-        if (pause > .001f && coverSize > 100f) Canvas(Modifier.fillMaxSize().graphicsLayer {
+        if (mix == null && pause > .001f && coverSize > 100f) Canvas(Modifier.fillMaxSize().graphicsLayer {
             translationX = coverSize.dp.toPx() * .3f * pause
             alpha = pause
             rotationZ = -12f * (1f - pause)
@@ -71,12 +68,21 @@ internal fun PlayerArtwork(presentation: LyricsPresentation, modifier: Modifier,
         if (mix != null) {
             val incoming = mix.incomingArtwork
             val progress = rememberPlayerMixProgress(mix, incoming != null)
-            Box(Modifier.fillMaxSize().clipToBounds()) {
-                ArtworkSleeve(mix.outgoingArtwork.image, shape, paused, null, Modifier.graphicsLayer {
-                    translationX = -size.width * progress.value - sleeveHalfGap(size.width, progress.value)
+            Box(Modifier.fillMaxSize()) {
+                ArtworkSleeve(mix.outgoingArtwork.image, shape, paused = false, null, Modifier.graphicsLayer {
+                    val pair = mixingSleeves(size.width, mixOverflow.dp.toPx(), progress.value)
+                    scaleX = pair.outgoing / size.width.coerceAtLeast(1f)
+                    scaleY = scaleX
+                    transformOrigin = TransformOrigin(0f, .5f)
+                    alpha = if (pair.outgoing > 0f) 1f else 0f
                 })
-                if (incoming != null) ArtworkSleeve(incoming.image, shape, paused, null, Modifier.graphicsLayer {
-                    translationX = size.width * (1f - progress.value) + sleeveHalfGap(size.width, progress.value)
+                if (incoming != null) ArtworkSleeve(incoming.image, shape, paused = false, null, Modifier.graphicsLayer {
+                    val pair = mixingSleeves(size.width, mixOverflow.dp.toPx(), progress.value)
+                    translationX = pair.outgoing + pair.gap
+                    scaleX = pair.incoming / size.width.coerceAtLeast(1f)
+                    scaleY = scaleX
+                    transformOrigin = TransformOrigin(0f, .5f)
+                    alpha = if (pair.incoming > 0f) 1f else 0f
                 })
             }
         } else AnimatedContent(frame, Modifier.fillMaxSize(), contentKey = { it.track }, transitionSpec = {
@@ -92,8 +98,21 @@ internal fun PlayerArtwork(presentation: LyricsPresentation, modifier: Modifier,
     }
 }
 
-private fun sleeveHalfGap(width: Float, progress: Float): Float =
-    width * .015f * sin(progress * PI).toFloat()
+private data class MixingSleeves(val outgoing: Float, val incoming: Float, val gap: Float)
+
+private fun mixingSleeves(width: Float, overflow: Float, progress: Float): MixingSleeves {
+    // Open room for the full square covers during the overlap, then return to the single-cover bounds.
+    val overlap = minOf(progress / .20f, (1f - progress) / .18f).coerceIn(0f, 1f)
+    val gap = width * .035f * overlap
+    val pairWidth = width + minOf(overflow, width * .55f) * overlap - gap
+    val incomingShare = when {
+        progress <= .20f -> .40f * progress / .20f
+        progress >= .82f -> 1f - .40f * (1f - progress) / .18f
+        else -> .40f + .20f * (progress - .20f) / .62f
+    }
+    return MixingSleeves((pairWidth * (1f - incomingShare)).coerceAtMost(width),
+        (pairWidth * incomingShare).coerceAtMost(width), gap)
+}
 
 @Composable
 private fun ArtworkSleeve(image: ImageBitmap?, shape: RoundedCornerShape, paused: Boolean, label: String?,

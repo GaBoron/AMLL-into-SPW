@@ -106,12 +106,17 @@ internal fun PlayerPage(presentation: LyricsPresentation, options: RenderOptions
                     else PlayerMediaButton("更多", "icon_more", style.menuSize, style.menuSize * .72f, onClick = onMore)
                 }
                 val coverSlot = Modifier.offset(cover.left.dp, cover.top.dp).size(cover.width.dp).zIndex(1f)
+                val mixRight = blend(
+                    if (style.vertical) shown.right + style.em * .5f else style.lyricContentLeft - style.em,
+                    style.width - style.edge,
+                )
                 val toggleLabel = if (hiddenLyrics) "显示歌词" else "隐藏歌词"
                 val toggleLyrics = { hiddenLyrics = !hiddenLyrics }
                 if (immersiveLayers.isNotEmpty()) ImmersiveCoverButton(coverSlot, toggleLabel, toggleLyrics)
                 else PlayerArtwork(presentation, coverSlot, viewportHeight = style.height, coverSize = cover.width,
                     onPlayback = readPlayback, reducedMotion = options.reducedMotion, direction = coverDirection,
-                    toggleLabel = toggleLabel, onToggleLyrics = toggleLyrics, mix = activeMix.takeUnless { options.immersiveCover })
+                    toggleLabel = toggleLabel, onToggleLyrics = toggleLyrics, mix = activeMix.takeUnless { options.immersiveCover },
+                    mixOverflow = (mixRight - cover.right).coerceAtLeast(0f))
                 if (!style.vertical || movement > .001f) {
                     val controlsWidth = if (style.vertical) style.width - style.edge * 2f else style.coverSize
                     val controlsHeight = if (style.vertical) (style.height - controlsTop - 24f).coerceAtLeast(style.verticalControlsHeight)

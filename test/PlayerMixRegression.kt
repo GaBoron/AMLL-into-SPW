@@ -1,12 +1,15 @@
 package io.github.gaboron.amllspw.verify
 
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.size
 import androidx.compose.runtime.SideEffect
+import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.ui.ExperimentalComposeUiApi
 import androidx.compose.ui.ImageComposeScene
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.toComposeImageBitmap
+import androidx.compose.ui.unit.dp
 import io.github.gaboron.amllspw.timeline.PlaybackClock
 import io.github.gaboron.amllspw.ui.LyricsPresentation
 import io.github.gaboron.amllspw.ui.LyricsScene
@@ -18,43 +21,70 @@ import io.github.gaboron.amllspw.ui.RenderOptions
 import io.github.gaboron.amllspw.ui.immersiveMixWeight
 import org.jetbrains.skia.Bitmap
 import java.awt.image.BufferedImage
+import kotlin.math.abs
 
 @OptIn(ExperimentalComposeUiApi::class)
 internal fun verifyPlayerMix() {
     val red = 0xffc43336.toInt()
     val blue = 0xff2369bb.toInt()
+    val leftEdge = 0xfff4a032.toInt()
+    val rightEdge = 0xff52dc7f.toInt()
     fun cover(color: Int) = BufferedImage(48, 48, BufferedImage.TYPE_INT_RGB).apply {
-        setRGB(0, 0, width, height, IntArray(width * height) { color }, 0, width)
+        val pixels = IntArray(width * height) { i ->
+            when (i % width) {
+                in 0..3 -> leftEdge
+                in 44..47 -> rightEdge
+                else -> color
+            }
+        }
+        setRGB(0, 0, width, height, pixels, 0, width)
     }.toComposeImageBitmap()
     val outgoing = cover(red)
     val incoming = cover(blue)
     val presentation = mutableStateOf(LyricsPresentation(trackKey = "A", artwork = outgoing))
     val state = mutableStateOf(PlayerMix(1, "A", "B", MixArtwork(outgoing, red), 4_000))
-    val scene = ImageComposeScene(width = 180, height = 180) {
-        PlayerArtwork(presentation.value, Modifier.fillMaxSize(), 180f, 180f,
-            { PlaybackClock.Sample(0L, true, 0L, 1f) }, false, 1, "歌词", {}, state.value)
+    val overflow = mutableFloatStateOf(70f)
+    val scene = ImageComposeScene(width = 260, height = 180) {
+        PlayerArtwork(presentation.value, Modifier.size(180.dp), 180f, 180f,
+            { PlaybackClock.Sample(0L, false, 0L, 1f) }, false, 1, "歌词", {}, state.value, overflow.floatValue)
     }
     try {
         fun frame(ms: Long, vararg xs: Int): List<Int> = scene.render(ms * 1_000_000).use { image ->
             Bitmap.makeFromImage(image).use { bitmap -> xs.map { x -> bitmap.getColor(x, 90) } }
         }
-        check(frame(0, 20, 155) == listOf(red, red)) { "Artwork flashed before the incoming cover was ready" }
+        fun sameColors(actual: List<Int>, vararg expected: Int) = actual.zip(expected.toList()).all { (a, b) ->
+            listOf(0, 8, 16, 24).all { channel -> abs((a ushr channel and 255) - (b ushr channel and 255)) <= 3 }
+        }
+        check(frame(0, 20, 155, 171) == listOf(red, red, rightEdge)) {
+            "The simulated record or paused scale changed the cover during the mix"
+        }
+        check(frame(1, 212).single().ushr(24) <= 10) { "The simulated record was drawn behind the paused mix" }
         state.value = state.value.copy(incomingArtwork = MixArtwork(incoming, blue))
         frame(16)
         frame(32)
-        check(frame(410, 20, 165) == listOf(red, blue)) { "Both covers should be visible during the mix" }
-        check(frame(1_700, 20, 165) == listOf(red, blue)) { "The preview did not wait for handoff" }
+        val wideEdges = frame(410, 8, 138, 157, 243)
+        check(sameColors(wideEdges, leftEdge, rightEdge, leftEdge, rightEdge)) {
+            "One of the two cover images lost its edges during the preview (${wideEdges.map { it.toUInt().toString(16) }})"
+        }
+        overflow.floatValue = 0f
+        val narrowEdges = frame(1_700, 5, 100, 114, 175)
+        check(sameColors(narrowEdges, leftEdge, rightEdge, leftEdge, rightEdge)) {
+            "Both full covers should fit a narrow layout (${narrowEdges.map { it.toUInt().toString(16) }})"
+        }
+        overflow.floatValue = 70f
         presentation.value = presentation.value.copy(trackKey = "B", artwork = incoming)
         state.value = state.value.copy(phase = MixPhase.Handoff)
         frame(1_716)
         frame(1_732)
         frame(1_950)
         frame(1_966)
-        check(frame(2_600, 12, 90) == listOf(red, blue)) { "The outgoing cover left before the mix finished" }
+        check(frame(2_600, 12, 160) == listOf(red, blue)) { "The outgoing cover left before the mix finished" }
         state.value = state.value.copy(phase = MixPhase.Finished)
-        check(frame(2_616, 12, 90) == listOf(red, blue)) { "Finishing jumped away from the displayed frame" }
+        check(frame(2_616, 12, 160) == listOf(red, blue)) { "Finishing jumped away from the displayed frame" }
         frame(2_632)
-        check(frame(2_940, 12, 90, 165) == listOf(blue, blue, blue)) { "Incoming cover did not reach its final position" }
+        check(frame(2_940, 8, 90, 171) == listOf(leftEdge, blue, rightEdge)) {
+            "Incoming cover did not reach its final position"
+        }
     } finally {
         scene.close()
     }
@@ -69,7 +99,7 @@ internal fun verifyPlayerMix() {
     clock.seed("B", 12_300, true)
     check(clock.sample("B").positionMs == 12_500L)
     verifyMixLyricsHold()
-    println("Player mix: two visible covers, continuous finish, lyric loading hold and incoming playback position passed")
+    println("Player mix: complete covers in wide and narrow layouts, paused overlap, continuous finish and lyric handoff passed")
 }
 
 @OptIn(ExperimentalComposeUiApi::class)
