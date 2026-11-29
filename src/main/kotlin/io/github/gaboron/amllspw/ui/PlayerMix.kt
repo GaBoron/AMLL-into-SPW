@@ -49,20 +49,19 @@ internal fun rememberMixSleeveProgress(mix: PlayerMix, ready: Boolean): State<Fl
 
 @Composable
 internal fun rememberImmersiveMixProgress(mix: PlayerMix, ready: Boolean): ImmersiveRevealProgress {
-    val target = mix.phase.takeIf { ready }
-    val state = remember(mix.sequence) { MutableTransitionState(target.takeIf { it == MixPhase.Finished }) }
+    val finished = mix.phase == MixPhase.Finished
+    // Keep the preview target across the musical handoff, just as the ordinary sleeves do.
+    val target = when {
+        !ready -> 0f
+        finished -> 1f
+        else -> .30f
+    }
+    val state = remember(mix.sequence) { MutableTransitionState(if (finished) target else 0f) }
     state.targetState = target
     val transition = rememberTransition(state, label = "immersive cover reveal")
-    val ground by transition.animateFloat(transitionSpec = { spring(1f, 130f, .001f) }, label = "background") {
-        when (it) {
-            null -> 0f
-            MixPhase.Started -> .30f
-            MixPhase.Handoff -> .72f
-            MixPhase.Finished -> 1f
-        }
-    }
+    val ground by transition.animateFloat(transitionSpec = { spring(1f, 130f, .001f) }, label = "background") { it }
     val detail by transition.animateFloat(transitionSpec = { spring(1f, 110f, .001f) }, label = "cover detail") {
-        if (it == MixPhase.Handoff || it == MixPhase.Finished) 1f else 0f
+        if (it == 1f) 1f else 0f
     }
     return ImmersiveRevealProgress(ground, detail)
 }

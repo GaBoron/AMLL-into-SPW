@@ -35,7 +35,11 @@ import io.github.gaboron.amllspw.ui.AmllPlayerStyle
 import io.github.gaboron.amllspw.ui.ImmersiveArtwork
 import io.github.gaboron.amllspw.ui.ImmersivePlayerBackground
 import io.github.gaboron.amllspw.ui.ImmersivePlayerPalette
+import io.github.gaboron.amllspw.ui.MixArtwork
+import io.github.gaboron.amllspw.ui.MixPhase
+import io.github.gaboron.amllspw.ui.PlayerMix
 import io.github.gaboron.amllspw.ui.rememberImmersiveArtworkLayers
+import io.github.gaboron.amllspw.ui.rememberImmersiveMixProgress
 import io.github.gaboron.amllspw.ui.rememberImmersivePlayerPalette
 import org.jetbrains.skia.Bitmap
 import org.jetbrains.skia.Rect
@@ -72,7 +76,42 @@ internal fun verifyImmersiveCover() {
     verifyImmersiveInk()
     verifyImmersiveTransition()
     verifyImmersiveMixReveal()
+    verifyImmersiveMixTiming()
     println("Immersive cover: edge matting, adaptive texture, spatial mix reveal and shared foreground contrast passed")
+}
+
+@OptIn(ExperimentalComposeUiApi::class)
+private fun verifyImmersiveMixTiming() {
+    val mix = mutableStateOf(PlayerMix(1, "old", "new", MixArtwork(null, null), 4_000))
+    var displayed = ImmersiveRevealProgress(0f, 0f)
+    val scene = ImageComposeScene(width = 32, height = 32) {
+        val progress = rememberImmersiveMixProgress(mix.value, ready = true)
+        SideEffect { displayed = progress }
+    }
+    try {
+        fun frame(ms: Long): ImmersiveRevealProgress {
+            scene.render(ms * 1_000_000).close()
+            return displayed
+        }
+        frame(0)
+        frame(16)
+        val preview = frame(900)
+        check(preview == ImmersiveRevealProgress(.30f, 0f)) { "Only the new backdrop should enter the preview" }
+        mix.value = mix.value.copy(phase = MixPhase.Handoff)
+        for (ms in listOf(916L, 932L, 1_300L, 1_700L)) {
+            check(frame(ms) == preview) { "The music handoff changed the immersive preview" }
+        }
+        mix.value = mix.value.copy(phase = MixPhase.Finished)
+        check(frame(1_716) == preview) { "The closing spring should continue from the held preview" }
+        frame(1_732)
+        val moving = frame(1_960)
+        check(moving.ground > preview.ground && moving.ground < 1f && moving.detail > 0f && moving.detail < 1f) {
+            "The backdrop and cover should continue the reveal after the mix ends"
+        }
+        check(frame(2_700) == ImmersiveRevealProgress(1f, 1f))
+    } finally {
+        scene.close()
+    }
 }
 
 private fun verifyImmersiveMixReveal() {
