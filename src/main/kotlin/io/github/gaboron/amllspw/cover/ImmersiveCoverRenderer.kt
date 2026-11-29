@@ -139,6 +139,14 @@ internal class ImmersiveCoverRenderer(effect: RuntimeEffect, cover: ImmersiveCov
                 return darken ? color * (mapped / value) : mix(color, float3(1.0), (value - mapped) / value);
             }
 
+            float3 decodeSrgb(float3 color) {
+                return mix(color / 12.92, pow((color + 0.055) / 1.055, float3(2.4)), step(0.04045, color));
+            }
+
+            float3 encodeSrgb(float3 color) {
+                return mix(color * 12.92, 1.055 * pow(color, float3(1.0 / 2.4)) - 0.055, step(0.0031308, color));
+            }
+
             half4 main(float2 pixel) {
                 float2 cropRatio = crop.zw / max(crop.z, crop.w);
                 float2 p = (pixel - anchor.xy) / (anchor.z * cropRatio);
@@ -159,11 +167,11 @@ internal class ImmersiveCoverRenderer(effect: RuntimeEffect, cover: ImmersiveCov
                 float joinTexture = mix(0.22, 1.0, matte.g);
                 textureAmount *= mix(joinTexture, 1.0, smoothstep(0.50, 0.76, radius));
                 half3 background = clamp(broadColor(pixel, p) + surfaceDetail(pixel) * textureAmount, 0.0, 1.0);
-                if (weight <= 0.0 && backdropTone.z <= 0.0) return half4(background, 1.0);
-                float3 linearBackground = toLinearSrgb(background);
-                if (backdropTone.z > 0.0) linearBackground = adjustBackdrop(linearBackground);
+                // Untagged Skia surfaces can make the working-space transfer functions no-ops.
+                if (backdropTone.z > 0.0) background = half3(encodeSrgb(adjustBackdrop(decodeSrgb(background))));
+                if (weight <= 0.0) return half4(background, 1.0);
                 // Blending in linear light avoids a dark fringe on light artwork.
-                half3 mixed = fromLinearSrgb(mix(linearBackground, toLinearSrgb(coverColor), weight));
+                half3 mixed = fromLinearSrgb(mix(toLinearSrgb(background), toLinearSrgb(coverColor), weight));
                 return half4(mixed, 1.0);
             }
         """.trimIndent())

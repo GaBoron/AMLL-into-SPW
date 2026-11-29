@@ -1,14 +1,19 @@
 package io.github.gaboron.amllspw.cover
 
-import kotlin.math.pow
-import kotlin.math.cbrt
 import kotlin.math.abs
+import kotlin.math.cbrt
+import kotlin.math.cos
+import kotlin.math.pow
 import kotlin.math.roundToInt
+import kotlin.math.sin
 
 private const val BLACK = 0xff000000.toInt()
 private const val WHITE = -1
 private const val READABLE = 4.5
+private const val READABLE_WITH_MARGIN = 4.55
 private const val COMFORTABLE = 5.5
+private const val DISTINCT_CHROMA = .024
+private const val SOFT_CHROMA = .012
 private val linearSrgb = DoubleArray(256) { channel ->
     val value = channel / 255.0
     if (value <= .04045) value / 12.92 else ((value + .055) / 1.055).pow(2.4)
@@ -47,13 +52,9 @@ internal data class ImmersiveBackdropTone(val darken: Boolean, val knee: Double,
 
 internal data class ImmersivePagePalette(val ink: ImmersiveInk, val backdropTone: ImmersiveBackdropTone?)
 
-/** Keep one ink across all visible regions, even when the artwork spans both polarities. */
-internal fun immersivePagePalette(regions: List<IntArray>, family: OklabColor?,
-    adjustBackdrop: Boolean = true): ImmersivePagePalette {
-    val regionalLevels = regions.map { colors -> DoubleArray(colors.size) { inkLuminance(colors[it]) }.apply { sort() } }
-    // Trim isolated texture peaks per region so a small player component still counts.
-    val darkest = regionalLevels.minOf { it[(it.lastIndex * .025).toInt()] }
-    val lightest = regionalLevels.maxOf { it[it.lastIndex - (it.lastIndex * .025).toInt()] }
+private data class InkBackdropRange(val darkest: Double, val lightest: Double) {
+    val prefersDark: Boolean get() = inkContrast(0.0, darkest) >= inkContrast(1.0, lightest)
+
     fun contrast(ink: Int): Double {
         val level = inkLuminance(ink)
         return when {
@@ -62,24 +63,65 @@ internal fun immersivePagePalette(regions: List<IntArray>, family: OklabColor?,
             else -> 1.0
         }
     }
-    val prefersDark = contrast(BLACK) >= contrast(WHITE)
-    val neutral = if (prefersDark) BLACK else WHITE
-    val selected = if (family != null && contrast(neutral) >= READABLE) {
-        // Preserve the hue as tone is adjusted. The Oklab converter reduces chroma
-        // when the selected tone falls outside the sRGB gamut.
-        fun candidates(dark: Boolean, threshold: Double): Int? {
-            if (contrast(if (dark) BLACK else WHITE) < threshold) return null
-            return (0..26).asSequence().map { step ->
-                family.toRgb(if (dark) .32 - step * .013 else .85 + step * .006)
-            }.firstOrNull { contrast(it) >= threshold && OklabColor.fromRgb(it).chroma >= .014 }
+
+    fun accent(families: List<OklabColor>, dark: Boolean, ratio: Double, minimumChroma: Double): Int? {
+        if (contrast(if (dark) BLACK else WHITE) < ratio) return null
+        for (family in families) {
+            // Give a hue room to move in both lightness and chroma within the sRGB gamut.
+            val chromas = listOf(family.chroma, family.chroma * .65, maxOf(minimumChroma, family.chroma * .35))
+            for (step in 0..36) {
+                val lightness = if (dark) .42 - step * .012 else .82 + step * .005
+                for (chroma in chromas) {
+                    val color = family.toRgb(lightness, chroma)
+                    if (contrast(color) >= ratio && OklabColor.fromRgb(color).chroma >= minimumChroma) return color
+                }
+            }
         }
-        candidates(prefersDark, COMFORTABLE) ?: candidates(!prefersDark, COMFORTABLE)
-            ?: candidates(prefersDark, READABLE) ?: candidates(!prefersDark, READABLE)
-    } else null
-    val tone = if (adjustBackdrop && contrast(neutral) < READABLE) {
+        return null
+    }
+
+    fun foreground(families: List<OklabColor>): Int {
+        val dark = prefersDark
+        for (family in families) {
+            val hue = listOf(family)
+            accent(hue, dark, COMFORTABLE, DISTINCT_CHROMA)?.let { return it }
+            accent(hue, !dark, COMFORTABLE, DISTINCT_CHROMA)?.let { return it }
+            accent(hue, dark, READABLE_WITH_MARGIN, DISTINCT_CHROMA)?.let { return it }
+            accent(hue, !dark, READABLE_WITH_MARGIN, DISTINCT_CHROMA)?.let { return it }
+        }
+        if (families.isNotEmpty()) {
+            accent(families, dark, READABLE, DISTINCT_CHROMA)?.let { return it }
+            accent(families, !dark, READABLE, DISTINCT_CHROMA)?.let { return it }
+            accent(families, dark, READABLE, SOFT_CHROMA)?.let { return it }
+            accent(families, !dark, READABLE, SOFT_CHROMA)?.let { return it }
+        }
+        return if (dark) BLACK else WHITE
+    }
+}
+
+/** Keep one ink across all visible regions, even when the artwork spans both polarities. */
+internal fun immersivePagePalette(regions: List<IntArray>, families: List<OklabColor> = emptyList(),
+    adjustBackdrop: Boolean = true): ImmersivePagePalette {
+    val regionalLevels = regions.map { colors -> DoubleArray(colors.size) { inkLuminance(colors[it]) }.apply { sort() } }
+    // Trim isolated texture peaks per region so a small player component still counts.
+    val darkest = regionalLevels.minOf { it[(it.lastIndex * .025).toInt()] }
+    val lightest = regionalLevels.maxOf { it[it.lastIndex - (it.lastIndex * .025).toInt()] }
+    val rawRange = InkBackdropRange(darkest, lightest)
+    val neutral = rawRange.foreground(emptyList())
+    val tone = if (adjustBackdrop && rawRange.contrast(neutral) < READABLE) {
+        val safeRatio = 4.58
         fun correction(darken: Boolean): ImmersiveBackdropTone {
-            // Leave headroom for rounding and the artwork beneath an antialiased pixel.
-            val limit = if (darken) 1.05 / 4.58 - .05 else 1 - (4.58 * .05 - .05)
+            val neutralBoundary = if (darken) 1.05 / safeRatio - .05 else safeRatio * .05 - .05
+            // When correction is already necessary, reserve a narrow luminance margin for color.
+            val ink = if (families.isEmpty()) null else {
+                val headroom = if (darken) neutralBoundary - .018 else neutralBoundary + .024
+                InkBackdropRange(headroom, headroom).accent(families, !darken, safeRatio, DISTINCT_CHROMA)
+            }
+            val boundary = ink?.let {
+                val level = inkLuminance(it)
+                if (darken) (level + .05) / safeRatio - .05 else (level + .05) * safeRatio - .05
+            } ?: neutralBoundary
+            val limit = if (darken) boundary else 1 - boundary
             val knee = limit - .045
             val peak = if (darken) lightest else 1 - darkest
             return ImmersiveBackdropTone(darken, knee, 1 / (limit - knee) - 1 / (peak - knee))
@@ -91,40 +133,48 @@ internal fun immersivePagePalette(regions: List<IntArray>, family: OklabColor?,
         val lift = correction(false)
         if (cost(shade) <= cost(lift)) shade else lift
     } else null
-    val primary = if (tone != null) {
-        if (tone.darken) WHITE else BLACK
-    } else selected ?: neutral
+    val range = if (tone == null) rawRange else InkBackdropRange(tone.luminance(darkest), tone.luminance(lightest))
+    val primary = range.foreground(families)
     val dark = inkLuminance(primary) < .5
     val rawAverage = averageInkColor(regions.reduce { combined, region -> combined + region })
     val average = tone?.color(rawAverage) ?: rawAverage
     val secondary = (7 downTo 1).asSequence().map { mixInk(primary, average, it * .04) }
-        .firstOrNull {
-            val base = if (dark) darkest else lightest
-            inkContrast(inkLuminance(it), tone?.luminance(base) ?: base) >= READABLE
-        } ?: primary
+        .firstOrNull { range.contrast(it) >= READABLE } ?: primary
+    val family = OklabColor.fromRgb(primary).takeIf { it.chroma >= SOFT_CHROMA } ?: families.firstOrNull()
     val bubble = if (dark) {
-        family?.toRgb(.24) ?: 0xff252525.toInt()
+        family?.toRgb(.24, minOf(family.chroma, .045)) ?: 0xff252525.toInt()
     } else {
-        family?.toRgb(.94) ?: 0xffededed.toInt()
+        family?.toRgb(.94, minOf(family.chroma, .045)) ?: 0xffededed.toInt()
     }
     val bubbleText = if (inkContrast(inkLuminance(BLACK), inkLuminance(bubble)) >=
         inkContrast(inkLuminance(WHITE), inkLuminance(bubble))) BLACK else WHITE
     return ImmersivePagePalette(ImmersiveInk(primary, secondary, mixInk(primary, average, .81), bubble, bubbleText), tone)
 }
 
-/** Share an analogous, restrained hue across the lyrics and controls. */
-internal fun immersiveInkFamily(coverAccent: Int, background: IntArray): OklabColor? {
+/** Favor related cover and backdrop hues, with alternatives when one hue has little contrast headroom. */
+internal fun immersiveInkFamilies(coverAccent: Int, background: IntArray): List<OklabColor> {
     val accent = OklabColor.fromRgb(coverAccent)
     val surface = OklabColor.fromRgb(averageInkColor(background))
-    val base = when {
-        surface.chroma < .022 -> accent
-        accent.chroma < .022 -> surface
-        else -> OklabColor(.5, .4 * accent.a + .6 * surface.a, .4 * accent.b + .6 * surface.b)
+    val direction = background.map(OklabColor::fromRgb).maxBy { it.chroma }
+    val blend = if (accent.a * surface.a + accent.b * surface.b > .5 * accent.chroma * surface.chroma)
+        OklabColor(.5, .45 * accent.a + .55 * surface.a, .45 * accent.b + .55 * surface.b) else null
+    val palette = mutableListOf<OklabColor>()
+    fun addHue(hue: OklabColor) {
+        if (hue.chroma < .018 || palette.any { it.a * hue.a + it.b * hue.b > .99 * it.chroma * hue.chroma }) return
+        val scale = hue.chroma.coerceIn(.06, .125) / hue.chroma
+        palette.add(hue.copy(a = hue.a * scale, b = hue.b * scale))
     }
-    val chroma = base.chroma
-    if (chroma < .018) return null
-    val amount = chroma.coerceIn(.044, .105) / chroma
-    return base.copy(a = base.a * amount, b = base.b * amount)
+    listOfNotNull(blend, accent, surface, direction).forEach(::addHue)
+    val base = palette.firstOrNull() ?: OklabColor.fromRgb(0xff496b83.toInt())
+    addHue(base)
+    // Keep a relationship to the artwork when its own hues cannot hold readable color.
+    val scale = minOf(base.chroma, .075) / base.chroma
+    for (rotation in listOf(-30.0, 30.0, 150.0, -150.0)) {
+        val radians = Math.toRadians(rotation)
+        addHue(base.copy(a = (base.a * cos(radians) - base.b * sin(radians)) * scale,
+            b = (base.a * sin(radians) + base.b * cos(radians)) * scale))
+    }
+    return palette
 }
 
 private fun averageInkColor(colors: IntArray): Int {

@@ -29,15 +29,15 @@ internal class ImmersiveBackdropSamples private constructor(
     }
 
     companion object {
-        fun render(effect: RuntimeEffect, cover: ImmersiveCover, width: Float, height: Float, anchor: Rect):
-            ImmersiveBackdropSamples {
+        fun render(effect: RuntimeEffect, cover: ImmersiveCover, width: Float, height: Float, anchor: Rect,
+            tone: ImmersiveBackdropTone? = null): ImmersiveBackdropSamples {
             val extent = maxOf(width, height)
             val columns = (72 * width / extent).roundToInt().coerceAtLeast(24)
             val rows = (72 * height / extent).roundToInt().coerceAtLeast(24)
             return Surface.makeRasterN32Premul(columns, rows).use { surface ->
                 surface.canvas.scale(columns / width, rows / height)
                 ImmersiveCoverRenderer(effect, cover).use {
-                    it.draw(surface.canvas, width, height, SkiaRect.makeLTRB(anchor.left, anchor.top, anchor.right, anchor.bottom))
+                    it.draw(surface.canvas, width, height, SkiaRect.makeLTRB(anchor.left, anchor.top, anchor.right, anchor.bottom), tone)
                 }
                 Bitmap().use { bitmap ->
                     check(bitmap.allocPixels(surface.imageInfo) && surface.readPixels(bitmap, 0, 0))

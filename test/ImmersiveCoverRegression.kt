@@ -19,7 +19,7 @@ import io.github.gaboron.amllspw.cover.coverDetailMask
 import io.github.gaboron.amllspw.cover.coverEdgeMatte
 import io.github.gaboron.amllspw.cover.extractCoverMaterial
 import io.github.gaboron.amllspw.cover.immersivePagePalette
-import io.github.gaboron.amllspw.cover.immersiveInkFamily
+import io.github.gaboron.amllspw.cover.immersiveInkFamilies
 import io.github.gaboron.amllspw.cover.inkContrast
 import io.github.gaboron.amllspw.cover.inkLuminance
 import io.github.gaboron.amllspw.cover.OklabColor
@@ -159,39 +159,51 @@ private fun verifyImmersiveInk() {
     val accent = 0xffda8150.toInt()
     val lightColors = IntArray(80) { if (it == 0) white else light }
     val darkColors = IntArray(80) { dark }
-    val family = immersiveInkFamily(accent, darkColors)
+    val families = immersiveInkFamilies(accent, darkColors)
     fun contrast(a: Int, b: Int) = inkContrast(inkLuminance(a), inkLuminance(b))
-    check(immersivePagePalette(listOf(lightColors, intArrayOf(0xffd3e2ee.toInt())), null).let {
+    check(immersivePagePalette(listOf(lightColors, intArrayOf(0xffd3e2ee.toInt()))).let {
         it.ink.primary == black && it.backdropTone == null
     })
-    check(immersivePagePalette(listOf(darkColors, intArrayOf(0xff43332d.toInt())), null).let {
+    check(immersivePagePalette(listOf(darkColors, intArrayOf(0xff43332d.toInt()))).let {
         it.ink.primary == white && it.backdropTone == null
     })
     for ((colors, base) in listOf(lightColors to light, darkColors to dark)) {
-        val palette = immersivePagePalette(listOf(colors), family)
+        val palette = immersivePagePalette(listOf(colors), families)
         val ink = palette.ink
         check(palette.backdropTone == null && contrast(ink.primary, base) >= 4.5 && contrast(ink.secondary, base) >= 4.5)
         check(OklabColor.fromRgb(ink.primary).chroma > .02)
         check(contrast(ink.bubbleText, ink.bubble) >= 7.0)
         check(contrast(ink.primary, ink.rail) >= 3.0)
     }
-    check(immersiveInkFamily(white, IntArray(20) { white }) == null)
+    val grayFamilies = immersiveInkFamilies(white, intArrayOf(white, 0xffcccccc.toInt()))
+    val grayCover = immersivePagePalette(listOf(intArrayOf(white, 0xffcccccc.toInt())), grayFamilies)
+    check(OklabColor.fromRgb(grayCover.ink.primary).chroma >= .024 && grayCover.backdropTone == null)
+    check(contrast(grayCover.ink.primary, 0xffcccccc.toInt()) >= 4.5)
     val middle = intArrayOf(0xff777777.toInt())
-    check(immersivePagePalette(listOf(middle), null).ink.primary == black)
-    val medium = immersivePagePalette(listOf(middle), family)
+    check(immersivePagePalette(listOf(middle)).ink.primary == black)
+    val medium = immersivePagePalette(listOf(middle), families)
     val mediumInk = medium.ink
     check(contrast(mediumInk.primary, middle.single()) >= 4.5 && medium.backdropTone == null)
     check(mediumInk.primary != black && mediumInk.primary != white) { "An eligible chromatic ink was ignored" }
 
     val orange = 0xffb8753e.toInt()
-    val warm = immersivePagePalette(listOf(intArrayOf(orange), darkColors), family)
+    val warm = immersivePagePalette(listOf(intArrayOf(orange), darkColors), families)
     val shade = checkNotNull(warm.backdropTone)
-    check(warm.ink.primary == white && shade.darken && shade.color(dark) == dark)
-    check(contrast(warm.ink.primary, shade.color(orange)) >= 4.5)
-    val bright = immersivePagePalette(listOf(intArrayOf(white), darkColors), null)
+    check(OklabColor.fromRgb(warm.ink.primary).chroma >= .024 && shade.darken && shade.color(dark) == dark) {
+        "Warm mixed backdrop selected ${OklabColor.fromRgb(warm.ink.primary)} with $shade"
+    }
+    check(contrast(warm.ink.primary, shade.color(orange)) >= 4.5 && contrast(warm.ink.primary, dark) >= 4.5)
+    val bright = immersivePagePalette(listOf(intArrayOf(white), darkColors))
     val lift = checkNotNull(bright.backdropTone)
     check(bright.ink.primary == black && !lift.darken && lift.color(white) == white)
     check(contrast(bright.ink.primary, lift.color(dark)) >= 4.5)
+    val mixedGrays = listOf(intArrayOf(0xff282828.toInt()), intArrayOf(0xff707070.toInt()))
+    val alternatives = immersiveInkFamilies(0xff4553ae.toInt(), intArrayOf(0xffaaaaaa.toInt()))
+    val coverHueOnly = immersivePagePalette(mixedGrays, alternatives.take(1), adjustBackdrop = false)
+    val coordinated = immersivePagePalette(mixedGrays, alternatives, adjustBackdrop = false)
+    check(OklabColor.fromRgb(coverHueOnly.ink.primary).chroma < .024)
+    check(OklabColor.fromRgb(coordinated.ink.primary).chroma >= .024 && coordinated.backdropTone == null)
+    check(mixedGrays.all { contrast(coordinated.ink.primary, it.single()) >= 4.5 })
     check(blendImmersiveColors(listOf(intArrayOf(black), intArrayOf(white)), listOf(.75f, .25f)).single() ==
         0xff404040.toInt())
 
@@ -202,9 +214,9 @@ private fun verifyImmersiveInk() {
         val sample = ImmersiveBackdropSamples.render(effect, cover, 960f, 560f, ComposeRect(220f, 56f, 650f, 486f))
         val left = sample.colors(ComposeRect(270f, 170f, 380f, 400f))
         val right = sample.colors(ComposeRect(485f, 170f, 590f, 400f))
-        check(immersivePagePalette(listOf(left), null).ink.primary == white)
-        check(immersivePagePalette(listOf(right), null).ink.primary == black)
-        val tone = checkNotNull(immersivePagePalette(listOf(left, right), null).backdropTone)
+        check(immersivePagePalette(listOf(left)).ink.primary == white)
+        check(immersivePagePalette(listOf(right)).ink.primary == black)
+        val tone = checkNotNull(immersivePagePalette(listOf(left, right)).backdropTone)
         ImmersiveCoverRenderer(effect, cover).use { renderer ->
             Surface.makeRasterN32Premul(960, 560).use { surface ->
                 renderer.draw(surface.canvas, 960f, 560f, Rect.makeXYWH(220f, 56f, 430f, 430f), tone)
@@ -219,6 +231,18 @@ private fun verifyImmersiveInk() {
                         contrast(foreground, it.getColor(930, 250)) >= 4.5)
                 }
             }
+        }
+    }
+
+    ImmersiveCoverRenderer.makeEffect().use { effect ->
+        val flat = BufferedImage(128, 128, BufferedImage.TYPE_INT_RGB).apply {
+            setRGB(0, 0, 128, 128, IntArray(128 * 128) { dark }, 0, 128)
+        }
+        val backdrop = prepareImmersiveCover(flat.toComposeImageBitmap()) {}
+        val rendered = ImmersiveBackdropSamples.render(effect, backdrop, 640f, 400f,
+            ComposeRect(80f, 60f, 240f, 220f), lift).colors(ComposeRect(400f, 200f, 560f, 300f))
+        check(rendered.all { contrast(black, it) >= 4.5 && abs(inkLuminance(it) - lift.luminance(inkLuminance(dark))) < .003 }) {
+            "The rasterized shadow lift disagreed with the sampled contrast"
         }
     }
 }

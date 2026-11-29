@@ -34,7 +34,7 @@ import io.github.gaboron.amllspw.cover.ImmersiveBackdropTone
 import io.github.gaboron.amllspw.cover.ImmersiveCoverRenderer
 import io.github.gaboron.amllspw.cover.ImmersiveInk
 import io.github.gaboron.amllspw.cover.blendImmersiveColors
-import io.github.gaboron.amllspw.cover.immersiveInkFamily
+import io.github.gaboron.amllspw.cover.immersiveInkFamilies
 import io.github.gaboron.amllspw.cover.immersivePagePalette
 import io.github.gaboron.amllspw.cover.prepareImmersiveCover
 import kotlinx.coroutines.CancellationException
@@ -86,22 +86,23 @@ internal fun rememberImmersivePlayerPalette(layers: List<ImmersiveArtworkLayer>,
     val samples = layers.map { layer ->
         val artwork = layer.artwork
         key(artwork) {
-            remember(artwork, regions, style.width, style.height, targetCover, density) {
+            remember(artwork, regions, style.width, style.height, targetCover, density, colored) {
                 val pageAnchor = Rect(targetCover.left * density, targetCover.top * density,
                     targetCover.right * density, targetCover.bottom * density)
-                val sampled = if (style.width > 0f && style.height > 0f) runCatching {
+                fun sample(tone: ImmersiveBackdropTone? = null) = if (style.width > 0f && style.height > 0f) runCatching {
                     val samples = ImmersiveBackdropSamples.render(artwork.effect, artwork.cover, style.width * density,
-                        style.height * density, pageAnchor)
+                        style.height * density, pageAnchor, tone)
                     regions.map(samples::colors)
                 }.getOrNull() else null
+                val sampled = sample()
                 val surroundings = artwork.cover.surroundings.toIntArray()
+                val families = if (colored) immersiveInkFamilies(artwork.accent, surroundings) else emptyList()
                 // Fade each finished backdrop as a unit. Recalculating its correction on every
                 // frame could switch between lifting shadows and dimming highlights mid-transition.
-                val tone = immersivePagePalette(sampled ?: listOf(surroundings), null).backdropTone
-                fun corrected(colors: IntArray): IntArray {
-                    return if (tone == null) colors else IntArray(colors.size) { tone.color(colors[it]) }
-                }
-                ImmersiveArtworkColors(sampled?.map(::corrected), corrected(surroundings), tone)
+                val tone = immersivePagePalette(sampled ?: listOf(surroundings), families).backdropTone
+                val displayed = if (tone == null) sampled else sample(tone)
+                val corrected = if (tone == null) surroundings else IntArray(surroundings.size) { tone.color(surroundings[it]) }
+                ImmersiveArtworkColors(displayed, corrected, tone)
             }
         }
     }
@@ -112,8 +113,8 @@ internal fun rememberImmersivePlayerPalette(layers: List<ImmersiveArtworkLayer>,
             List(regions.size) { region -> blendImmersiveColors(samples.map { checkNotNull(it.regions)[region] }, weights) }
         } else listOf(blendImmersiveColors(samples.map { it.surroundings }, weights))
         val accent = blendImmersiveColors(layers.map { intArrayOf(it.artwork.accent) }, weights).single()
-        val family = if (colored) immersiveInkFamily(accent, blendImmersiveColors(surroundings, weights)) else null
-        val page = immersivePagePalette(blended, family, adjustBackdrop = false)
+        val families = if (colored) immersiveInkFamilies(accent, blendImmersiveColors(surroundings, weights)) else emptyList()
+        val page = immersivePagePalette(blended, families, adjustBackdrop = false)
         ImmersivePlayerPalette(page.ink, samples.map { it.tone })
     }
 }
