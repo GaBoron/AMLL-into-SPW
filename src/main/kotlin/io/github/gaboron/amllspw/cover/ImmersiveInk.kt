@@ -101,14 +101,16 @@ private data class InkBackdropRange(val darkest: Double, val lightest: Double) {
 
 /** Keep one ink across all visible regions, even when the artwork spans both polarities. */
 internal fun immersivePagePalette(regions: List<IntArray>, families: List<OklabColor> = emptyList(),
-    adjustBackdrop: Boolean = true): ImmersivePagePalette {
+    adjustBackdrop: Boolean = true, preserveAccent: Boolean = false): ImmersivePagePalette {
     val regionalLevels = regions.map { colors -> DoubleArray(colors.size) { inkLuminance(colors[it]) }.apply { sort() } }
     // Trim isolated texture peaks per region so a small player component still counts.
     val darkest = regionalLevels.minOf { it[(it.lastIndex * .025).toInt()] }
     val lightest = regionalLevels.maxOf { it[it.lastIndex - (it.lastIndex * .025).toInt()] }
     val rawRange = InkBackdropRange(darkest, lightest)
     val neutral = rawRange.foreground(emptyList())
-    val tone = if (adjustBackdrop && rawRange.contrast(neutral) < READABLE) {
+    val rawAccent = if (preserveAccent && families.isNotEmpty()) rawRange.foreground(families) else null
+    val accentNeedsRoom = rawAccent != null && OklabColor.fromRgb(rawAccent).chroma < DISTINCT_CHROMA
+    val tone = if (adjustBackdrop && (rawRange.contrast(neutral) < READABLE || accentNeedsRoom)) {
         val safeRatio = 4.58
         fun correction(darken: Boolean): ImmersiveBackdropTone {
             val neutralBoundary = if (darken) 1.05 / safeRatio - .05 else safeRatio * .05 - .05
@@ -124,7 +126,8 @@ internal fun immersivePagePalette(regions: List<IntArray>, families: List<OklabC
             val limit = if (darken) boundary else 1 - boundary
             val knee = limit - .045
             val peak = if (darken) lightest else 1 - darkest
-            return ImmersiveBackdropTone(darken, knee, 1 / (limit - knee) - 1 / (peak - knee))
+            val compression = if (peak > limit) 1 / (limit - knee) - 1 / (peak - knee) else 0.0
+            return ImmersiveBackdropTone(darken, knee, compression)
         }
         fun cost(candidate: ImmersiveBackdropTone) = regionalLevels.sumOf { levels ->
             levels.sumOf { abs(cbrt(candidate.luminance(it)) - cbrt(it)) } / levels.size
@@ -134,7 +137,7 @@ internal fun immersivePagePalette(regions: List<IntArray>, families: List<OklabC
         if (cost(shade) <= cost(lift)) shade else lift
     } else null
     val range = if (tone == null) rawRange else InkBackdropRange(tone.luminance(darkest), tone.luminance(lightest))
-    val primary = range.foreground(families)
+    val primary = if (tone == null && rawAccent != null) rawAccent else range.foreground(families)
     val dark = inkLuminance(primary) < .5
     val rawAverage = averageInkColor(regions.reduce { combined, region -> combined + region })
     val average = tone?.color(rawAverage) ?: rawAverage

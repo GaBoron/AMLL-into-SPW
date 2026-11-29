@@ -10,6 +10,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
@@ -34,6 +35,7 @@ import io.github.gaboron.amllspw.cover.ImmersiveBackdropTone
 import io.github.gaboron.amllspw.cover.ImmersiveCoverRenderer
 import io.github.gaboron.amllspw.cover.ImmersiveInk
 import io.github.gaboron.amllspw.cover.ImmersiveRevealMask
+import io.github.gaboron.amllspw.cover.ImmersiveRevealInkTone
 import io.github.gaboron.amllspw.cover.ImmersiveRevealProgress
 import io.github.gaboron.amllspw.cover.ImmersiveRevealRenderer
 import io.github.gaboron.amllspw.cover.ImmersiveRevealTextures
@@ -55,10 +57,18 @@ import kotlin.math.roundToInt
 
 internal data class ImmersiveArtwork(val effect: RuntimeEffect, val cover: ImmersiveCover, val accent: Int)
 internal data class ImmersiveArtworkLayer(val artwork: ImmersiveArtwork, val weight: Float)
-internal data class ImmersivePlayerPalette(val ink: ImmersiveInk, val tones: List<ImmersiveBackdropTone?>)
+internal data class ImmersivePlayerPalette(val ink: ImmersiveInk, val tones: List<ImmersiveBackdropTone?>,
+    val revealInkTone: ImmersiveRevealInkTone? = null)
 internal data class ImmersiveArtworkReveal(val outgoing: ImmersiveArtwork?, val incoming: ImmersiveArtwork?,
-    val progress: ImmersiveRevealProgress) {
+    val progress: ImmersiveRevealProgress, val textures: ImmersiveRevealReadiness) {
     val needsBackground: Boolean get() = outgoing == null || incoming == null
+}
+
+internal class ImmersiveRevealReadiness {
+    var ready by mutableStateOf(false)
+        private set
+
+    fun prepared() { ready = true }
 }
 
 internal data class PlayerImmersiveArtwork(val layers: List<ImmersiveArtworkLayer> = emptyList(),
@@ -132,7 +142,8 @@ internal fun rememberImmersivePlayerPalette(layers: List<ImmersiveArtworkLayer>,
     val contrastProgress = reveal?.progress?.let {
         ImmersiveRevealProgress((it.ground * 20f).roundToInt() / 20f, (it.detail * 20f).roundToInt() / 20f)
     }
-    return remember(layers, samples, colored, contrastProgress) {
+    val tintReady = reveal?.textures?.ready == true
+    return remember(layers, samples, colored, contrastProgress, tintReady) {
         val mask = contrastProgress?.let { ImmersiveRevealMask(style.width * density, style.height * density, pageAnchor, it) }
         val spatial = mask != null && samples.size == 2 && samples.all { it.raster != null && it.material != null }
         val weights = if (spatial) {
@@ -151,8 +162,10 @@ internal fun rememberImmersivePlayerPalette(layers: List<ImmersiveArtworkLayer>,
         } else listOf(blendImmersiveColors(samples.map { it.surroundings }, weights))
         val accent = blendImmersiveColors(layers.map { intArrayOf(it.artwork.accent) }, weights).single()
         val families = if (colored) immersiveInkFamilies(accent, blendImmersiveColors(surroundings, weights)) else emptyList()
-        val page = immersivePagePalette(blended, families, adjustBackdrop = false)
-        ImmersivePlayerPalette(page.ink, samples.map { it.tone })
+        val preserveAccent = spatial && tintReady && colored
+        val page = immersivePagePalette(blended, families, adjustBackdrop = preserveAccent, preserveAccent = preserveAccent)
+        ImmersivePlayerPalette(page.ink, samples.map { it.tone },
+            page.backdropTone?.let { ImmersiveRevealInkTone(it, regions) })
     }
 }
 
@@ -172,16 +185,22 @@ internal fun rememberPlayerImmersiveArtwork(presentation: LyricsPresentation, mi
         val outgoing = rememberPreparedArtwork(mix.outgoingArtwork, effect, cache)?.artwork
         val incoming = rememberPreparedArtwork(mix.incomingArtwork, effect, cache)
         val ready = incoming != null && incoming.input == mix.incomingArtwork
-        val progress = rememberImmersiveMixProgress(mix, ready)
         val old = outgoing ?: current.takeIf { presentation.trackKey == mix.outgoingKey }
         val new = incoming?.artwork
+        val textures = remember(old, new) { ImmersiveRevealReadiness() }
+        val progress = rememberImmersiveMixProgress(mix, ready && textures.ready)
         when {
-            !ready -> PlayerImmersiveArtwork(listOfNotNull(old?.let { ImmersiveArtworkLayer(it, 1f) }))
+            !ready -> {
+                val visible = if (mix.phase == MixPhase.Finished) current else old
+                PlayerImmersiveArtwork(listOfNotNull(visible?.let { ImmersiveArtworkLayer(it, 1f) }))
+            }
+            mix.phase == MixPhase.Finished && !textures.ready ->
+                PlayerImmersiveArtwork(listOfNotNull(new?.let { ImmersiveArtworkLayer(it, 1f) }))
             progress.ground >= 1f && progress.detail >= 1f ->
                 PlayerImmersiveArtwork(listOfNotNull(new?.let { ImmersiveArtworkLayer(it, 1f) }))
             old == null && new == null -> PlayerImmersiveArtwork()
             else -> PlayerImmersiveArtwork(
-                listOfNotNull(old, new).map { ImmersiveArtworkLayer(it, 1f) }, ImmersiveArtworkReveal(old, new, progress),
+                listOfNotNull(old, new).map { ImmersiveArtworkLayer(it, 1f) }, ImmersiveArtworkReveal(old, new, progress, textures),
             )
         }
     }
@@ -189,7 +208,7 @@ internal fun rememberPlayerImmersiveArtwork(presentation: LyricsPresentation, mi
 
 @Composable
 internal fun ImmersivePlayerReveal(reveal: ImmersiveArtworkReveal, anchor: Rect, settledAnchor: Rect,
-    style: AmllPlayerStyle, layoutSettled: Boolean, tones: List<ImmersiveBackdropTone?>) {
+    style: AmllPlayerStyle, layoutSettled: Boolean, tones: List<ImmersiveBackdropTone?>, ink: ImmersiveRevealInkTone?) {
     val density = LocalDensity.current.density
     val width = style.width * density
     val height = style.height * density
@@ -234,10 +253,11 @@ internal fun ImmersivePlayerReveal(reveal: ImmersiveArtworkReveal, anchor: Rect,
             anchor, listOf(if (switched) newTone else oldTone))
         return
     }
+    SideEffect { reveal.textures.prepared() }
     Canvas(Modifier.fillMaxSize()) {
         drawIntoCanvas {
             transition.draw(it.skiaCanvas, size.width, size.height, bounds, reveal.progress,
-                shaders.oldArtwork, shaders.oldMaterial, shaders.newArtwork, shaders.newMaterial)
+                shaders.oldArtwork, shaders.oldMaterial, shaders.newArtwork, shaders.newMaterial, ink)
         }
     }
 }

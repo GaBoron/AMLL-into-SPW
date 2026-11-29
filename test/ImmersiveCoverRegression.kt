@@ -13,6 +13,7 @@ import io.github.gaboron.amllspw.cover.ImmersiveCoverRenderer
 import io.github.gaboron.amllspw.cover.ImmersiveCover
 import io.github.gaboron.amllspw.cover.ImmersiveBackdropSamples
 import io.github.gaboron.amllspw.cover.ImmersiveRevealMask
+import io.github.gaboron.amllspw.cover.ImmersiveRevealInkTone
 import io.github.gaboron.amllspw.cover.ImmersiveRevealProgress
 import io.github.gaboron.amllspw.cover.ImmersiveRevealRenderer
 import io.github.gaboron.amllspw.cover.MATERIAL_COLUMNS
@@ -35,6 +36,7 @@ import io.github.gaboron.amllspw.ui.AmllPlayerStyle
 import io.github.gaboron.amllspw.ui.ImmersiveArtwork
 import io.github.gaboron.amllspw.ui.ImmersivePlayerBackground
 import io.github.gaboron.amllspw.ui.ImmersivePlayerPalette
+import io.github.gaboron.amllspw.ui.ImmersiveRevealReadiness
 import io.github.gaboron.amllspw.ui.MixArtwork
 import io.github.gaboron.amllspw.ui.MixPhase
 import io.github.gaboron.amllspw.ui.PlayerMix
@@ -83,9 +85,10 @@ internal fun verifyImmersiveCover() {
 @OptIn(ExperimentalComposeUiApi::class)
 private fun verifyImmersiveMixTiming() {
     val mix = mutableStateOf(PlayerMix(1, "old", "new", MixArtwork(null, null), 4_000))
+    val textures = ImmersiveRevealReadiness()
     var displayed = ImmersiveRevealProgress(0f, 0f)
     val scene = ImageComposeScene(width = 32, height = 32) {
-        val progress = rememberImmersiveMixProgress(mix.value, ready = true)
+        val progress = rememberImmersiveMixProgress(mix.value, ready = textures.ready)
         SideEffect { displayed = progress }
     }
     try {
@@ -95,21 +98,25 @@ private fun verifyImmersiveMixTiming() {
         }
         frame(0)
         frame(16)
-        check(frame(192).ground in .10f..0.18f) { "The immersive preview moves too abruptly at the start" }
-        val preview = frame(1_200)
+        check(frame(650) == ImmersiveRevealProgress(0f, 0f)) { "The preview ran while its textures were still loading" }
+        textures.prepared()
+        check(frame(666) == ImmersiveRevealProgress(0f, 0f)) { "The ready frame should start from the outgoing cover" }
+        frame(682)
+        check(frame(858).ground in .10f..0.18f) { "The immersive preview moves too abruptly at the start" }
+        val preview = frame(1_900)
         check(preview == ImmersiveRevealProgress(.35f, 0f)) { "Only the new backdrop should enter the preview" }
         mix.value = mix.value.copy(phase = MixPhase.Handoff)
-        for (ms in listOf(1_216L, 1_232L, 1_300L, 1_700L)) {
+        for (ms in listOf(1_916L, 1_932L, 2_000L, 2_400L)) {
             check(frame(ms) == preview) { "The music handoff changed the immersive preview" }
         }
         mix.value = mix.value.copy(phase = MixPhase.Finished)
-        check(frame(1_716) == preview) { "The closing spring should continue from the held preview" }
-        frame(1_732)
-        val moving = frame(1_960)
+        check(frame(2_416) == preview) { "The closing spring should continue from the held preview" }
+        frame(2_432)
+        val moving = frame(2_660)
         check(moving.ground > preview.ground && moving.ground < 1f && moving.detail > 0f && moving.detail < 1f) {
             "The backdrop and cover should continue the reveal after the mix ends"
         }
-        check(frame(2_700) == ImmersiveRevealProgress(1f, 1f))
+        check(frame(3_400) == ImmersiveRevealProgress(1f, 1f))
     } finally {
         scene.close()
     }
@@ -126,10 +133,11 @@ private fun verifyImmersiveMixReveal() {
         }
         try {
             Surface.makeRasterN32Premul(width.toInt(), height.toInt()).use { surface ->
-                fun inspect(progress: ImmersiveRevealProgress, materialOnly: Boolean = false, verify: (Bitmap) -> Unit) {
+                fun inspect(progress: ImmersiveRevealProgress, materialOnly: Boolean = false,
+                    ink: ImmersiveRevealInkTone? = null, verify: (Bitmap) -> Unit) {
                     val old = if (materialOnly) sources[1] else sources[0]
                     val new = if (materialOnly) sources[3] else sources[2]
-                    renderer.draw(surface.canvas, width, height, bounds, progress, old, sources[1], new, sources[3])
+                    renderer.draw(surface.canvas, width, height, bounds, progress, old, sources[1], new, sources[3], ink)
                     surface.makeImageSnapshot().use { image -> Bitmap.makeFromImage(image).use(verify) }
                 }
                 val preview = ImmersiveRevealProgress(.35f, 0f)
@@ -171,6 +179,22 @@ private fun verifyImmersiveMixReveal() {
                 val handoff = ImmersiveRevealMask(width, height, anchor, ImmersiveRevealProgress(.63f, .50f))
                 check(handoff.detail(54f, 95f) == 0f && handoff.detail(111f, 95f) == 1f) {
                     "The cover should reveal distinct outgoing and incoming areas during handoff"
+                }
+                val light = 0xffd0d0d0.toInt()
+                val dark = 0xff3c3c3c.toInt()
+                val families = immersiveInkFamilies(0xffd96f4a.toInt(), intArrayOf(light, dark))
+                val palette = immersivePagePalette(listOf(intArrayOf(light, dark)), families, preserveAccent = true)
+                val tone = checkNotNull(palette.backdropTone)
+                check(OklabColor.fromRgb(palette.ink.primary).chroma >= .024)
+                val inkTone = ImmersiveRevealInkTone(tone, listOf(ComposeRect(0f, 8f, width, 32f)))
+                inspect(ImmersiveRevealProgress(.55f, 0f), materialOnly = true, ink = inkTone) { pixels ->
+                    val inkLevel = inkLuminance(palette.ink.primary)
+                    for (x in listOf(8, 309)) {
+                        check(inkContrast(inkLevel, inkLuminance(pixels.getColor(x, 20))) >= 4.48) {
+                            "The mixed artwork lost legible colored ink under the title and lyrics"
+                        }
+                    }
+                    check(pixels.getColor(309, 190) == dark) { "Contrast correction spread beyond the text region" }
                 }
                 inspect(ImmersiveRevealProgress(1f, 1f)) { frame ->
                     check(listOf(0 to 0, 54 to 95, 111 to 95, 319 to 199).all { (x, y) ->

@@ -105,7 +105,7 @@ internal fun PlayerPage(presentation: LyricsPresentation, options: RenderOptions
                     PlayerBackground(presentation, options.reducedMotion)
                 if (palette != null) {
                     if (immersive.reveal != null) ImmersivePlayerReveal(immersive.reveal, cover, settledCover, style,
-                        lyricVisibility <= .001f || lyricVisibility >= .999f, palette.tones)
+                        lyricVisibility <= .001f || lyricVisibility >= .999f, palette.tones, palette.revealInkTone)
                     else ImmersivePlayerBackground(immersiveLayers, cover, palette.tones)
                 }
                 val menu: @Composable () -> Unit = {
