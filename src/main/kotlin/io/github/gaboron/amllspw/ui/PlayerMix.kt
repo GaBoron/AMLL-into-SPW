@@ -33,26 +33,27 @@ internal fun immersiveMixWeight(progress: Float): Float = when {
     else -> .66f + (progress - .56f) * (.34f / .44f)
 }.coerceIn(0f, 1f)
 
-/** Each stage has a short motion and then holds until the next mixer event. */
+/** Ordinary sleeves can hold the preview while the immersive backdrop advances at handoff. */
 @Composable
-internal fun rememberPlayerMixProgress(mix: PlayerMix, ready: Boolean): State<Float> {
+internal fun rememberPlayerMixProgress(mix: PlayerMix, ready: Boolean, animateHandoff: Boolean): State<Float> {
+    val phase = if (!animateHandoff && mix.phase == MixPhase.Handoff) MixPhase.Started else mix.phase
     val progress = remember(mix.sequence) {
-        Animatable(when (mix.phase) {
+        Animatable(when (phase) {
             MixPhase.Started -> 0f
             MixPhase.Handoff -> .5f
             MixPhase.Finished -> 1f
         })
     }
-    LaunchedEffect(mix.sequence, mix.phase, ready) {
+    LaunchedEffect(mix.sequence, phase, ready) {
         if (!ready) return@LaunchedEffect
         fun timing(ms: Int) = tween<Float>(ms, easing = FastOutSlowInEasing)
-        when (mix.phase) {
+        when (phase) {
             MixPhase.Started -> progress.animateTo(.20f, timing(minOf(320L, mix.durationMs / 3).coerceAtLeast(1).toInt()))
             MixPhase.Handoff -> {
                 progress.animateTo(.56f, timing(220))
                 progress.animateTo(.82f, timing(560))
             }
-            MixPhase.Finished -> progress.animateTo(1f, timing(260))
+            MixPhase.Finished -> progress.animateTo(1f, timing(if (animateHandoff) 260 else 340))
         }
     }
     return progress.asState()

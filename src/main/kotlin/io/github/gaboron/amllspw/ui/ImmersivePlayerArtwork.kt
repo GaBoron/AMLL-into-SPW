@@ -132,7 +132,7 @@ internal fun rememberPlayerImmersiveLayers(presentation: LyricsPresentation, mix
         val outgoing = rememberPreparedArtwork(mix.outgoingArtwork, effect, cache)?.artwork
         val incoming = rememberPreparedArtwork(mix.incomingArtwork, effect, cache)
         val ready = incoming != null && incoming.input == mix.incomingArtwork
-        val progress by rememberPlayerMixProgress(mix, ready)
+        val progress by rememberPlayerMixProgress(mix, ready, animateHandoff = true)
         val old = outgoing ?: current.takeIf { presentation.trackKey == mix.outgoingKey }
         val blend = if (ready) immersiveMixWeight(progress) else 0f
         buildList {

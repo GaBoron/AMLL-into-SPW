@@ -74,15 +74,14 @@ internal fun verifyPlayerMix() {
         overflow.floatValue = 70f
         presentation.value = presentation.value.copy(trackKey = "B", artwork = incoming)
         state.value = state.value.copy(phase = MixPhase.Handoff)
-        frame(1_716)
-        frame(1_732)
-        frame(1_950)
-        frame(1_966)
-        check(frame(2_600, 12, 160) == listOf(red, blue)) { "The outgoing cover left before the mix finished" }
+        for (ms in listOf(1_716L, 1_732L, 1_950L, 1_966L, 2_600L)) {
+            check(frame(ms, 8, 138, 157, 243) == wideEdges) { "The covers moved at the track handoff ($ms ms)" }
+        }
         state.value = state.value.copy(phase = MixPhase.Finished)
-        check(frame(2_616, 12, 160) == listOf(red, blue)) { "Finishing jumped away from the displayed frame" }
+        check(frame(2_616, 8, 138, 157, 243) == wideEdges) { "Finishing jumped away from the displayed frame" }
         frame(2_632)
-        check(frame(2_940, 8, 90, 171) == listOf(leftEdge, blue, rightEdge)) {
+        check(frame(2_800, 125, 222) == listOf(blue, blue)) { "The new cover did not slide into place after the mix" }
+        check(frame(3_020, 8, 90, 171) == listOf(leftEdge, blue, rightEdge)) {
             "Incoming cover did not reach its final position"
         }
     } finally {
@@ -99,7 +98,7 @@ internal fun verifyPlayerMix() {
     clock.seed("B", 12_300, true)
     check(clock.sample("B").positionMs == 12_500L)
     verifyMixLyricsHold()
-    println("Player mix: complete covers in wide and narrow layouts, paused overlap, continuous finish and lyric handoff passed")
+    println("Player mix: complete covers, held overlap through handoff, paused overlap, continuous finish and lyric handoff passed")
 }
 
 @OptIn(ExperimentalComposeUiApi::class)

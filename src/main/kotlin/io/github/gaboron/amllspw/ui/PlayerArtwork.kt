@@ -67,7 +67,7 @@ internal fun PlayerArtwork(presentation: LyricsPresentation, modifier: Modifier,
         }
         if (mix != null) {
             val incoming = mix.incomingArtwork
-            val progress = rememberPlayerMixProgress(mix, incoming != null)
+            val progress = rememberPlayerMixProgress(mix, incoming != null, animateHandoff = false)
             Box(Modifier.fillMaxSize()) {
                 ArtworkSleeve(mix.outgoingArtwork.image, shape, paused = false, null, Modifier.graphicsLayer {
                     val pair = mixingSleeves(size.width, mixOverflow.dp.toPx(), progress.value)
