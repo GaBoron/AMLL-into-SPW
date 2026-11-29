@@ -86,16 +86,29 @@ private fun verifyImmersiveMixReveal() {
         }
         try {
             Surface.makeRasterN32Premul(width.toInt(), height.toInt()).use { surface ->
-                fun inspect(progress: ImmersiveRevealProgress, verify: (Bitmap) -> Unit) {
-                    renderer.draw(surface.canvas, width, height, bounds, progress, sources[0], sources[1], sources[2], sources[3])
+                fun inspect(progress: ImmersiveRevealProgress, materialOnly: Boolean = false, verify: (Bitmap) -> Unit) {
+                    val old = if (materialOnly) sources[1] else sources[0]
+                    val new = if (materialOnly) sources[3] else sources[2]
+                    renderer.draw(surface.canvas, width, height, bounds, progress, old, sources[1], new, sources[3])
                     surface.makeImageSnapshot().use { image -> Bitmap.makeFromImage(image).use(verify) }
                 }
-                val preview = ImmersiveRevealProgress(.28f, 0f)
+                val preview = ImmersiveRevealProgress(.30f, 0f)
                 inspect(preview) { pixels ->
-                    check((pixels.getColor(81, 95) and 255) > 205) { "The cover detail left before handoff" }
-                    val row = (0 until width.toInt()).map { pixels.getColor(it, 12) and 255 }
-                    check(row.max() - row.min() > 8 && row.zipWithNext().all { (a, b) -> abs(a - b) <= 2 }) {
-                        "The background preview should develop at different speeds without a visible front"
+                    check((pixels.getColor(81, 95) and 255) == 255) { "The cover detail left before handoff" }
+                    check((pixels.getColor(12, 12) and 255) == 208 && (pixels.getColor(310, 187) and 255) < 70) {
+                        "The next material should enter from the right before reaching the opposite side"
+                    }
+                }
+                inspect(ImmersiveRevealProgress(.55f, 0f), materialOnly = true) { pixels ->
+                    val rows = listOf(12, 52, 150, 187).map { y ->
+                        (0 until width.toInt()).map { x -> pixels.getColor(x, y) and 255 }
+                    }
+                    val bend = rows.map { row -> row.indexOfFirst { it < 134 } }
+                    check(bend.all { it >= 0 } && bend.max() - bend.min() >= 30) {
+                        "The material front should bend across the viewport"
+                    }
+                    check(rows.all { row -> row.zipWithNext().all { (a, b) -> abs(a - b) <= 4 } }) {
+                        "The material front should not create a sharp edge"
                     }
                 }
                 for (detail in listOf(.25f, .50f, .78f)) {
@@ -105,9 +118,9 @@ private fun verifyImmersiveMixReveal() {
                         for (y in 0 until height.toInt() step 5) {
                             for (x in 0 until width.toInt() step 3) {
                                 val ground = 208f - 148f * mask.ground(x + .5f, y + .5f)
-                                val amount = mask.detail(x + .5f, y + .5f)
-                                val contribution = if (mask.incomingDetail) -42f else 47f
-                                val expected = (ground + contribution * amount).roundToInt().coerceIn(0, 255)
+                                val detailWeight = mask.detail(x + .5f, y + .5f)
+                                val detailColor = if (detailWeight == null) 0f else 47f - 89f * detailWeight
+                                val expected = (ground + detailColor).roundToInt().coerceIn(0, 255)
                                 check(abs((pixels.getColor(x, y) and 255) - expected) <= 2) {
                                     "Foreground contrast sampling disagrees with the cover at $x,$y"
                                 }
@@ -115,7 +128,10 @@ private fun verifyImmersiveMixReveal() {
                         }
                     }
                 }
-                check(ImmersiveRevealMask(width, height, anchor, ImmersiveRevealProgress(.63f, .50f)).detail(81f, 95f) == 0f)
+                val handoff = ImmersiveRevealMask(width, height, anchor, ImmersiveRevealProgress(.63f, .50f))
+                check(handoff.detail(54f, 95f) == 0f && handoff.detail(111f, 95f) == 1f) {
+                    "The cover should reveal distinct outgoing and incoming areas during handoff"
+                }
                 inspect(ImmersiveRevealProgress(1f, 1f)) { frame ->
                     check(listOf(0 to 0, 54 to 95, 111 to 95, 319 to 199).all { (x, y) ->
                         frame.getColor(x, y) == 0xff121212.toInt()

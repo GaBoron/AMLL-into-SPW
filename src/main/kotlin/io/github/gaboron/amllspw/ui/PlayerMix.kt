@@ -56,8 +56,8 @@ internal fun rememberImmersiveMixProgress(mix: PlayerMix, ready: Boolean): Immer
     val ground by transition.animateFloat(transitionSpec = { spring(1f, 130f, .001f) }, label = "background") {
         when (it) {
             null -> 0f
-            MixPhase.Started -> .28f
-            MixPhase.Handoff -> .80f
+            MixPhase.Started -> .30f
+            MixPhase.Handoff -> .72f
             MixPhase.Finished -> 1f
         }
     }

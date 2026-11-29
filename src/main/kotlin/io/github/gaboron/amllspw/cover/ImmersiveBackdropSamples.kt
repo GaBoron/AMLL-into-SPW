@@ -24,16 +24,18 @@ internal class ImmersiveBackdropSamples private constructor(
         sampleRegion(region) { index, x, y ->
             val oldGround = outgoingMaterial.pixels[index]
             val newGround = incomingMaterial.pixels[index]
-            val detail = if (mask.incomingDetail) incoming.pixels[index] else pixels[index]
-            val detailGround = if (mask.incomingDetail) newGround else oldGround
             val groundWeight = mask.ground(x, y)
             val detailWeight = mask.detail(x, y)
             fun channel(shift: Int): Int {
                 fun component(color: Int) = color ushr shift and 255
                 val old = component(oldGround)
                 val ground = old + (component(newGround) - old) * groundWeight
-                val difference = component(detail) - component(detailGround)
-                return (ground + difference * detailWeight).roundToInt().coerceIn(0, 255) shl shift
+                val detail = if (detailWeight == null) 0f else {
+                    val earlier = component(pixels[index]) - old
+                    val later = component(incoming.pixels[index]) - component(newGround)
+                    earlier + (later - earlier) * detailWeight
+                }
+                return (ground + detail).roundToInt().coerceIn(0, 255) shl shift
             }
             0xff000000.toInt() or channel(16) or channel(8) or channel(0)
         }

@@ -20,33 +20,36 @@ internal class ImmersiveRevealMask(
     private val progress: ImmersiveRevealProgress,
 ) {
     private val size = anchor.width.coerceAtLeast(1f)
-    val incomingDetail: Boolean get() = progress.detail >= .5f
 
     fun ground(x: Float, y: Float): Float {
         val u = x / width.coerceAtLeast(1f)
         val v = y / height.coerceAtLeast(1f)
-        val px = (x - anchor.center.x) / size
-        val py = (y - anchor.center.y) / size
-        val nearCover = 1f / (1f + px * px + py * py)
-        val drift = .62f * (u - .5f) + .15f * sin(5f * u + 3f * v) +
-            .13f * sin(4f * v - 2f * u) - .28f * nearCover
         val t = progress.ground.coerceIn(0f, 1f)
-        return t + t * (1f - t) * drift
+        val wave = .78f * u + .22f * v + .092f * sin(4.7f * v + .35f + 1.45f * t) +
+            .047f * sin(8.5f * v - 2.1f * u - .9f * t)
+        return passingBand(t, wave, 1.18f, 1.40f, .105f)
     }
 
-    fun detail(x: Float, y: Float): Float {
+    fun detail(x: Float, y: Float): Float? {
         val px = (x - anchor.center.x) / size
         val py = (y - anchor.center.y) / size
-        if (maxOf(abs(px), abs(py)) >= .5f) return 0f
-        val drift = .26f * sin(4f * px + 2.4f * py) + .22f * sin(3.5f * py - 2f * px)
-        val visibility = (if (incomingDetail) progress.detail * 2f - 1f else 1f - progress.detail * 2f)
-            .coerceIn(0f, 1f)
-        val t = visibility + visibility * (1f - visibility) * drift
+        if (maxOf(abs(px), abs(py)) >= .5f) return null
+        val u = px + .5f
+        val v = py + .5f
+        val t = progress.detail.coerceIn(0f, 1f)
+        val wave = .88f * u + .12f * v + .080f * sin(5.1f * v + .64f * t) +
+            .035f * sin(9.3f * v - 2f * u)
+        return passingBand(t, wave, 1.24f, 1.48f, .12f)
+    }
+
+    private fun passingBand(progress: Float, wave: Float, start: Float, travel: Float, feather: Float): Float {
+        if (progress <= 0f || progress >= 1f) return progress
+        val t = ((wave - (start - travel * progress) + feather) / (2f * feather)).coerceIn(0f, 1f)
         return t * t * (3f - 2f * t)
     }
 }
 
-/** Changes the surrounding material continuously and carries at most one cover's detail at a time. */
+/** Sweeps separate soft bands across the material and the anchored cover using cached textures. */
 internal class ImmersiveRevealRenderer : AutoCloseable {
     private val effect = RuntimeEffect.makeForShader(SOURCE)
     private val builder = RuntimeShaderBuilder(effect)
@@ -89,29 +92,36 @@ internal class ImmersiveRevealRenderer : AutoCloseable {
             uniform float2 viewport;
             uniform float2 progress;
 
+            float passingBand(float t, float wave, float start, float travel, float feather) {
+                if (t <= 0.0 || t >= 1.0) return clamp(t, 0.0, 1.0);
+                float front = start - travel * t;
+                return smoothstep(front - feather, front + feather, wave);
+            }
+
             half4 main(float2 pixel) {
                 if (progress.x <= 0.0 && progress.y <= 0.0) return outgoing.eval(pixel);
                 if (progress.x >= 1.0 && progress.y >= 1.0) return incoming.eval(pixel);
                 float2 p = (pixel - anchor.xy) / anchor.z;
                 float2 uv = pixel / viewport;
-                float nearCover = 1.0 / (1.0 + dot(p, p));
-                float drift = 0.62 * (uv.x - 0.5) + 0.15 * sin(5.0 * uv.x + 3.0 * uv.y)
-                    + 0.13 * sin(4.0 * uv.y - 2.0 * uv.x) - 0.28 * nearCover;
-                float g = clamp(progress.x, 0.0, 1.0);
-                g += g * (1.0 - g) * drift;
+                float groundWave = 0.78 * uv.x + 0.22 * uv.y
+                    + 0.092 * sin(4.7 * uv.y + 0.35 + 1.45 * progress.x)
+                    + 0.047 * sin(8.5 * uv.y - 2.1 * uv.x - 0.9 * progress.x);
+                float g = passingBand(progress.x, groundWave, 1.18, 1.40, 0.105);
                 half4 oldGround = outgoingMaterial.eval(pixel);
                 half4 newGround = incomingMaterial.eval(pixel);
                 half4 material = mix(oldGround, newGround, g);
                 if (max(abs(p.x), abs(p.y)) >= 0.5) return material;
-                float detailDrift = 0.26 * sin(4.0 * p.x + 2.4 * p.y) + 0.22 * sin(3.5 * p.y - 2.0 * p.x);
-                bool next = progress.y >= 0.5;
-                float d = clamp(next ? progress.y * 2.0 - 1.0 : 1.0 - progress.y * 2.0, 0.0, 1.0);
-                d += d * (1.0 - d) * detailDrift;
-                d = d * d * (3.0 - 2.0 * d);
-                if (d <= 0.0) return material;
-                // Retain only the selected cover's contribution above its own material.
-                half4 detail = next ? incoming.eval(pixel) - newGround : outgoing.eval(pixel) - oldGround;
-                return half4(clamp(material.rgb + detail.rgb * d, 0.0, material.a), material.a);
+                float2 cover = p + 0.5;
+                float detailWave = 0.88 * cover.x + 0.12 * cover.y
+                    + 0.080 * sin(5.1 * cover.y + 0.64 * progress.y)
+                    + 0.035 * sin(9.3 * cover.y - 2.0 * cover.x);
+                float d = passingBand(progress.y, detailWave, 1.24, 1.48, 0.12);
+                half3 detail;
+                if (d <= 0.0) detail = outgoing.eval(pixel).rgb - oldGround.rgb;
+                else if (d >= 1.0) detail = incoming.eval(pixel).rgb - newGround.rgb;
+                else detail = mix(outgoing.eval(pixel).rgb - oldGround.rgb,
+                    incoming.eval(pixel).rgb - newGround.rgb, d);
+                return half4(clamp(material.rgb + detail, 0.0, material.a), material.a);
             }
         """
     }
