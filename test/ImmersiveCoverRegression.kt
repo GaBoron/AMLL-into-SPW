@@ -10,6 +10,7 @@ import io.github.gaboron.amllspw.cover.blendImmersiveColors
 import io.github.gaboron.amllspw.cover.COVER_SAMPLE_SIZE
 import io.github.gaboron.amllspw.cover.CoverColorField
 import io.github.gaboron.amllspw.cover.ImmersiveCoverRenderer
+import io.github.gaboron.amllspw.cover.ImmersiveCover
 import io.github.gaboron.amllspw.cover.ImmersiveBackdropSamples
 import io.github.gaboron.amllspw.cover.ImmersiveRevealMask
 import io.github.gaboron.amllspw.cover.ImmersiveRevealProgress
@@ -22,11 +23,13 @@ import io.github.gaboron.amllspw.cover.coverDetailMask
 import io.github.gaboron.amllspw.cover.coverEdgeMatte
 import io.github.gaboron.amllspw.cover.extractCoverMaterial
 import io.github.gaboron.amllspw.cover.immersivePagePalette
+import io.github.gaboron.amllspw.cover.immersiveRevealTextureShader
 import io.github.gaboron.amllspw.cover.immersiveInkFamilies
 import io.github.gaboron.amllspw.cover.inkContrast
 import io.github.gaboron.amllspw.cover.inkLuminance
 import io.github.gaboron.amllspw.cover.OklabColor
 import io.github.gaboron.amllspw.cover.prepareImmersiveCover
+import io.github.gaboron.amllspw.cover.rasterizeImmersiveReveal
 import io.github.gaboron.amllspw.cover.trimCoverMatte
 import io.github.gaboron.amllspw.ui.AmllPlayerStyle
 import io.github.gaboron.amllspw.ui.ImmersiveArtwork
@@ -380,6 +383,7 @@ private fun verifyImmersiveRendering() {
         source.setRGB(x, y, color)
     }
     val cover = prepareImmersiveCover(source.toComposeImageBitmap()) {}
+    verifyImmersiveRevealTextures(cover)
     ImmersiveCoverRenderer.makeEffect().use { effect ->
         ImmersiveCoverRenderer(effect, cover).use { renderer ->
             for ((width, height) in listOf(960 to 560, 560 to 960)) {
@@ -419,4 +423,39 @@ private fun verifyImmersiveRendering() {
             }
         }
     }
+}
+
+private fun verifyImmersiveRevealTextures(cover: ImmersiveCover) {
+    val width = 3840f
+    val height = 2160f
+    val anchor = Rect.makeXYWH(180f, 240f, 1200f, 1200f)
+    var rasterPasses = 0
+    val (first, second) = rasterizeImmersiveReveal(cover, null, width, height, anchor, null, null) { rasterPasses++ }
+    val plate = checkNotNull(first)
+    check(second == null && rasterPasses == 2)
+    check(listOf(plate.artwork, plate.material).all { it.width == 960 && it.height == 540 }) {
+        "A 4K mix exceeded the bounded texture size"
+    }
+    ImmersiveRevealRenderer().use { renderer ->
+        immersiveRevealTextureShader(plate.artwork, width, height).use { artwork ->
+            immersiveRevealTextureShader(plate.material, width, height).use { material ->
+                Surface.makeRasterN32Premul(960, 540).use { surface ->
+                    surface.canvas.scale(.25f, .25f)
+                    for (step in 0..12) {
+                        val amount = step / 12f
+                        renderer.draw(surface.canvas, width, height, anchor, ImmersiveRevealProgress(amount, amount),
+                            artwork, material, artwork, material)
+                    }
+                    surface.makeImageSnapshot().use { image ->
+                        Bitmap.makeFromImage(image).use { bitmap ->
+                            check(bitmap.getColor(959, 539) == 0xff8f8f8f.toInt()) {
+                                "The cached texture did not map to the full viewport"
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+    check(rasterPasses == 2) { "Drawing the mix should reuse the prepared textures" }
 }

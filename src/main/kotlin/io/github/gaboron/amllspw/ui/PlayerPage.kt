@@ -94,8 +94,9 @@ internal fun PlayerPage(presentation: LyricsPresentation, options: RenderOptions
                     blend(shown.right, hidden.right), blend(shown.bottom, hidden.bottom))
                 val controlsTop = if (style.vertical) cover.bottom + style.em else style.controlsTop
                 val lyricTop = if (style.vertical) style.lyricTop else maxOf(30f, style.coverTop - style.height * .04f)
+                val settledCover = if (hiddenLyrics) hidden else shown
                 val palette = if (immersiveLayers.isNotEmpty()) {
-                    rememberImmersivePlayerPalette(immersiveLayers, style, if (hiddenLyrics) hidden else shown,
+                    rememberImmersivePlayerPalette(immersiveLayers, style, settledCover,
                         lyricTop, hiddenLyrics, options.coloredLyrics, hasCornerControls = cornerControls != null,
                         reveal = immersive.reveal)
                 } else null
@@ -103,7 +104,8 @@ internal fun PlayerPage(presentation: LyricsPresentation, options: RenderOptions
                 if (immersiveLayers.isEmpty() || immersive.reveal?.needsBackground == true)
                     PlayerBackground(presentation, options.reducedMotion)
                 if (palette != null) {
-                    if (immersive.reveal != null) ImmersivePlayerReveal(immersive.reveal, cover, palette.tones)
+                    if (immersive.reveal != null) ImmersivePlayerReveal(immersive.reveal, cover, settledCover, style,
+                        lyricVisibility <= .001f || lyricVisibility >= .999f, palette.tones)
                     else ImmersivePlayerBackground(immersiveLayers, cover, palette.tones)
                 }
                 val menu: @Composable () -> Unit = {

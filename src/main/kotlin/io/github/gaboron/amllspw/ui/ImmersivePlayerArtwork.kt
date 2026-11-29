@@ -36,17 +36,22 @@ import io.github.gaboron.amllspw.cover.ImmersiveInk
 import io.github.gaboron.amllspw.cover.ImmersiveRevealMask
 import io.github.gaboron.amllspw.cover.ImmersiveRevealProgress
 import io.github.gaboron.amllspw.cover.ImmersiveRevealRenderer
+import io.github.gaboron.amllspw.cover.ImmersiveRevealTextures
 import io.github.gaboron.amllspw.cover.blendImmersiveColors
 import io.github.gaboron.amllspw.cover.immersiveInkFamilies
 import io.github.gaboron.amllspw.cover.immersivePagePalette
+import io.github.gaboron.amllspw.cover.immersiveRevealTextureShader
 import io.github.gaboron.amllspw.cover.prepareImmersiveCover
+import io.github.gaboron.amllspw.cover.rasterizeImmersiveReveal
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.withContext
 import org.jetbrains.skia.Rect as SkiaRect
 import org.jetbrains.skia.RuntimeEffect
 import org.jetbrains.skia.Shader
+import kotlin.math.roundToInt
 
 internal data class ImmersiveArtwork(val effect: RuntimeEffect, val cover: ImmersiveCover, val accent: Int)
 internal data class ImmersiveArtworkLayer(val artwork: ImmersiveArtwork, val weight: Float)
@@ -123,8 +128,12 @@ internal fun rememberImmersivePlayerPalette(layers: List<ImmersiveArtworkLayer>,
             }
         }
     }
-    return remember(layers, samples, colored, reveal) {
-        val mask = reveal?.let { ImmersiveRevealMask(style.width * density, style.height * density, pageAnchor, it.progress) }
+    // Re-evaluate contrast at sampled progress steps while the GPU animates independent frames.
+    val contrastProgress = reveal?.progress?.let {
+        ImmersiveRevealProgress((it.ground * 20f).roundToInt() / 20f, (it.detail * 20f).roundToInt() / 20f)
+    }
+    return remember(layers, samples, colored, contrastProgress) {
+        val mask = contrastProgress?.let { ImmersiveRevealMask(style.width * density, style.height * density, pageAnchor, it) }
         val spatial = mask != null && samples.size == 2 && samples.all { it.raster != null && it.material != null }
         val weights = if (spatial) {
             val exposed = regions.map { mask.ground(it.center.x, it.center.y) }.average().toFloat()
@@ -179,36 +188,72 @@ internal fun rememberPlayerImmersiveArtwork(presentation: LyricsPresentation, mi
 }
 
 @Composable
-internal fun ImmersivePlayerReveal(reveal: ImmersiveArtworkReveal, anchor: Rect, tones: List<ImmersiveBackdropTone?>) {
-    val transition = remember { ImmersiveRevealRenderer() }
-    val transparent = remember { Shader.makeColor(0) }
-    val old = remember(reveal.outgoing) { reveal.outgoing?.let { ImmersiveCoverRenderer(it.effect, it.cover) } }
-    val new = remember(reveal.incoming) { reveal.incoming?.let { ImmersiveCoverRenderer(it.effect, it.cover) } }
-    DisposableEffect(transition) { onDispose { transition.close(); transparent.close() } }
-    DisposableEffect(old) { onDispose { old?.close() } }
-    DisposableEffect(new) { onDispose { new?.close() } }
-    Canvas(Modifier.fillMaxSize()) {
-        val bounds = SkiaRect.makeLTRB(anchor.left.dp.toPx(), anchor.top.dp.toPx(),
-            anchor.right.dp.toPx(), anchor.bottom.dp.toPx())
-        val width = size.width
-        val height = size.height
-        fun source(renderer: ImmersiveCoverRenderer?, tone: ImmersiveBackdropTone?, draw: (Shader, Shader) -> Unit) {
-            if (renderer == null) draw(transparent, transparent)
-            else renderer.withShader(width, height, bounds, tone) { full ->
-                renderer.withShader(width, height, bounds, tone, materialOnly = true) { material ->
-                    draw(full, material)
-                }
+internal fun ImmersivePlayerReveal(reveal: ImmersiveArtworkReveal, anchor: Rect, settledAnchor: Rect,
+    style: AmllPlayerStyle, layoutSettled: Boolean, tones: List<ImmersiveBackdropTone?>) {
+    val density = LocalDensity.current.density
+    val width = style.width * density
+    val height = style.height * density
+    val bounds = remember(settledAnchor, density) {
+        SkiaRect.makeLTRB(settledAnchor.left * density, settledAnchor.top * density,
+            settledAnchor.right * density, settledAnchor.bottom * density)
+    }
+    val old = reveal.outgoing
+    val new = reveal.incoming
+    val oldTone = old?.let { tones.firstOrNull() }
+    val newTone = new?.let { tones.lastOrNull() }
+    val transition = remember { runCatching { ImmersiveRevealRenderer() }.getOrNull() }
+    DisposableEffect(transition) { onDispose { transition?.close() } }
+    var textures by remember(old, new, width, height, bounds, oldTone, newTone) {
+        mutableStateOf<Pair<ImmersiveRevealTextures?, ImmersiveRevealTextures?>?>(null)
+    }
+    LaunchedEffect(old, new, width, height, bounds, oldTone, newTone) {
+        if (transition == null || width <= 0f || height <= 0f) return@LaunchedEffect
+        delay(48) // Coalesce viewport changes before allocating the plates.
+        textures = try {
+            withContext(Dispatchers.Default) {
+                rasterizeImmersiveReveal(old?.cover, new?.cover, width, height, bounds, oldTone, newTone) { ensureActive() }
             }
-        }
-        source(old, tones.firstOrNull()) { outgoing, oldMaterial ->
-            source(new, tones.lastOrNull()) { incoming, newMaterial ->
-                drawIntoCanvas {
-                    transition.draw(it.skiaCanvas, width, height, bounds, reveal.progress,
-                        outgoing, oldMaterial, incoming, newMaterial)
-                }
-            }
+        } catch (cancelled: CancellationException) {
+            throw cancelled
+        } catch (failure: Exception) {
+            System.err.println("AMLL: 沉浸封面过渡预渲染失败：${failure.message}")
+            null
         }
     }
+    val ready = textures
+    val shaders = if (transition != null && ready != null && layoutSettled) remember(ready, width, height) {
+        runCatching { ImmersiveRevealShaders(ready.first, ready.second, width, height) }.onFailure {
+            System.err.println("AMLL: 沉浸封面过渡贴图不可用：${it.message}")
+        }.getOrNull()
+    } else null
+    DisposableEffect(shaders) { onDispose { shaders?.close() } }
+    if (transition == null || shaders == null) {
+        val switched = reveal.progress.detail >= .5f
+        val visible = if (switched) new else old
+        if (visible != null) ImmersivePlayerBackground(listOf(ImmersiveArtworkLayer(visible, 1f)),
+            anchor, listOf(if (switched) newTone else oldTone))
+        return
+    }
+    Canvas(Modifier.fillMaxSize()) {
+        drawIntoCanvas {
+            transition.draw(it.skiaCanvas, size.width, size.height, bounds, reveal.progress,
+                shaders.oldArtwork, shaders.oldMaterial, shaders.newArtwork, shaders.newMaterial)
+        }
+    }
+}
+
+private class ImmersiveRevealShaders(old: ImmersiveRevealTextures?, new: ImmersiveRevealTextures?, width: Float, height: Float) :
+    AutoCloseable {
+    private val shaders = mutableListOf<Shader>()
+    val oldArtwork = make(old?.artwork, width, height)
+    val oldMaterial = make(old?.material, width, height)
+    val newArtwork = make(new?.artwork, width, height)
+    val newMaterial = make(new?.material, width, height)
+
+    private fun make(bitmap: ImageBitmap?, width: Float, height: Float): Shader =
+        (if (bitmap == null) Shader.makeColor(0) else immersiveRevealTextureShader(bitmap, width, height)).also(shaders::add)
+
+    override fun close() = shaders.forEach(Shader::close)
 }
 
 private data class PreparedArtwork(val input: MixArtwork, val artwork: ImmersiveArtwork?)
