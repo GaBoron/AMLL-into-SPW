@@ -6,6 +6,8 @@ package io.github.gaboron.amllspw.ui
 import androidx.compose.animation.core.*
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.hoverable
 import androidx.compose.foundation.interaction.*
 import androidx.compose.foundation.layout.*
@@ -14,13 +16,18 @@ import androidx.compose.foundation.text.BasicText
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.input.pointer.PointerEventPass
+import androidx.compose.ui.input.pointer.PointerType
+import androidx.compose.ui.input.pointer.isPrimaryPressed
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.ui.zIndex
 import io.github.gaboron.amllspw.timeline.PlaybackClock
 import kotlinx.coroutines.delay
 import kotlin.math.roundToInt
@@ -159,12 +166,54 @@ internal fun PlayerMediaButtonContent(label: String, side: Float, iconSize: Floa
     val interactions = remember { MutableInteractionSource() }
     val hovered by interactions.collectIsHoveredAsState()
     val pressed by interactions.collectIsPressedAsState()
-    val scale by animateFloatAsState(if (pressed) .85f else 1f, if (reducedMotion) snap() else spring(.45f, 300f))
+    var pull by remember { mutableStateOf<Offset?>(null) }
+    val held = pull != null
+    val scale by animateFloatAsState(if (pressed || held) .85f else 1f, if (reducedMotion) snap() else spring(.45f, 300f))
+    val displacement by animateOffsetAsState(if (reducedMotion) Offset.Zero else pull ?: Offset.Zero,
+        if (held || reducedMotion) snap() else spring(dampingRatio = .56f, stiffness = 360f))
     val color = LocalPlayerColor.current
-    Box(Modifier.size(side.dp).clip(CircleShape)
-        .background(if (hovered || pressed) color.copy(alpha = .133f) else Color.Transparent)
+    Box(Modifier.size(side.dp).zIndex(if (held) 1f else 0f)
+        .mediaButtonPull(enabled) { pull = it }
         .hoverable(interactions, enabled).clickable(interactionSource = interactions, indication = null,
-            enabled = enabled, role = Role.Button, onClickLabel = label, onClick = onClick), contentAlignment = Alignment.Center) {
-        icon(Modifier.size(iconSize.dp).graphicsLayer { scaleX = scale; scaleY = scale }, if (enabled) 1f else .25f)
+            enabled = enabled, role = Role.Button, onClickLabel = label, onClick = onClick)) {
+        // The visual can move beyond the button's original slot while its hit target stays put.
+        Box(Modifier.matchParentSize().graphicsLayer {
+            translationX = displacement.x
+            translationY = displacement.y
+        }.background(if (hovered || pressed || held) color.copy(alpha = .133f) else Color.Transparent, CircleShape),
+            contentAlignment = Alignment.Center) {
+            icon(Modifier.size(iconSize.dp).graphicsLayer { scaleX = scale; scaleY = scale }, if (enabled) 1f else .25f)
+        }
+    }
+}
+
+private fun Modifier.mediaButtonPull(enabled: Boolean, onPull: (Offset?) -> Unit): Modifier = pointerInput(enabled) {
+    if (!enabled) return@pointerInput
+    awaitEachGesture {
+        val down = awaitFirstDown(pass = PointerEventPass.Initial)
+        if (down.type == PointerType.Mouse && !currentEvent.buttons.isPrimaryPressed) return@awaitEachGesture
+        val tapSlop = if (down.type == PointerType.Mouse) 5.dp.toPx() else viewConfiguration.touchSlop
+        val limit = minOf(size.width, size.height) * .44f
+        val reach = limit.coerceAtMost(28.dp.toPx())
+        var dragging = false
+        onPull(Offset.Zero)
+        try {
+            while (true) {
+                val event = awaitPointerEvent(PointerEventPass.Initial)
+                val change = event.changes.singleOrNull { it.id == down.id } ?: break
+                if (change.isConsumed || event.changes.any { it.id != down.id && it.pressed }) break
+                val delta = change.position - down.position
+                val distance = delta.getDistance()
+                // Own a deliberate drag before clickable sees the move or release.
+                dragging = dragging || distance > tapSlop
+                if (dragging) change.consume()
+                if (!change.pressed) break
+                // The remaining travel shrinks with distance, continuously approaching the limit.
+                onPull(delta * (reach / (reach + distance)))
+                if (!dragging && awaitPointerEvent(PointerEventPass.Final).changes.any { it.id == down.id && it.isConsumed }) break
+            }
+        } finally {
+            onPull(null)
+        }
     }
 }

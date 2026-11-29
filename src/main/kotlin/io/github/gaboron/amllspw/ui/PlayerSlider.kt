@@ -37,12 +37,10 @@ import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.zIndex
-import kotlin.math.abs
 import kotlin.math.tanh
 
 internal const val PLAYER_SPECTRUM_HEIGHT_DP = 60f
 internal const val PLAYER_SPECTRUM_PEAK_DP = 47.4f
-private const val SLIDER_SETTLE_THRESHOLD = .001f
 
 /** Eight-pixel resting rail, twenty-pixel hover rail, no separate thumb, and a soft twelve-pixel edge bounce. */
 @Composable
@@ -55,18 +53,12 @@ internal fun PlayerSlider(value: Float, enabled: Boolean, label: String, reduced
     val interactions = remember { MutableInteractionSource() }
     val hovered by interactions.collectIsHoveredAsState()
     var dragging by remember { mutableStateOf(false) }
-    var settling by remember { mutableStateOf(false) }
     var overshoot by remember { mutableFloatStateOf(0f) }
     val preview by rememberUpdatedState(onPreview)
     val commit by rememberUpdatedState(onCommit)
     val height by animateFloatAsState(if (dragging || hovered) 20f else 8f,
         if (reducedMotion) snap() else if (dragging || hovered) tween(280) else spring(.42f, 200f))
-    val fill by animateFloatAsState(displayedValue.coerceIn(0f, 1f),
-        if (reducedMotion || !(dragging || settling)) snap()
-        else spring(dampingRatio = .88f, stiffness = 2500f, visibilityThreshold = SLIDER_SETTLE_THRESHOLD),
-        finishedListener = { settling = false })
-    val bounce by animateFloatAsState(if (reducedMotion) 0f else overshoot,
-        if (reducedMotion) snap() else spring(.72f, 420f))
+    val bounce by animateFloatAsState(overshoot, if (reducedMotion) snap() else spring(.35f, 300f))
     val color = LocalPlayerColor.current
     val ink = LocalImmersiveControlInk.current
     val density = LocalDensity.current
@@ -74,7 +66,8 @@ internal fun PlayerSlider(value: Float, enabled: Boolean, label: String, reduced
     var bubbleWidth by remember { mutableIntStateOf(0) }
     Box(modifier.fillMaxWidth().height(if (spectrum != null) PLAYER_SPECTRUM_HEIGHT_DP.dp else 24.dp)
         .zIndex(if (dragging) 1f else 0f).onSizeChanged { width = it.width }) {
-        Canvas(Modifier.fillMaxSize().hoverable(interactions, enabled).pointerInput(enabled, gestureKey, reducedMotion) {
+        Canvas(Modifier.fillMaxSize().graphicsLayer { translationX = bounce.dp.toPx() }
+            .hoverable(interactions, enabled).pointerInput(enabled, gestureKey) {
                 if (!enabled) return@pointerInput
                 awaitEachGesture {
                     val down = awaitFirstDown()
@@ -82,8 +75,8 @@ internal fun PlayerSlider(value: Float, enabled: Boolean, label: String, reduced
                     dragging = true
                     var position = (down.position.x / size.width).coerceIn(0f, 1f)
                     preview(position)
-                    var released = false
                     try {
+                        var released = false
                         while (true) {
                             val event = awaitPointerEvent()
                             val change = event.changes.firstOrNull { it.id == down.id } ?: break
@@ -100,8 +93,6 @@ internal fun PlayerSlider(value: Float, enabled: Boolean, label: String, reduced
                         }
                         if (released) commit(position)
                     } finally {
-                        // Keep the visual spring alive on release without feeding its lag back into playback.
-                        settling = released && !reducedMotion && abs(fill - position) > SLIDER_SETTLE_THRESHOLD
                         dragging = false
                         overshoot = 0f
                         preview(null)
@@ -119,15 +110,14 @@ internal fun PlayerSlider(value: Float, enabled: Boolean, label: String, reduced
                 progressBarRangeInfo = ProgressBarRangeInfo(value.coerceIn(0f, 1f), 0f..1f)
                 if (!enabled) disabled()
                 setProgress { if (enabled) { commit(it.coerceIn(0f, 1f)); true } else false }
-            }.graphicsLayer { translationX = bounce.dp.toPx() }) {
-            val visualFill = fill.coerceIn(0f, 1f)
+            }) {
             if (spectrum != null) {
                 val step = size.width / spectrum.bands
                 val barWidth = (step * .62f).coerceAtMost(5.dp.toPx())
                 for (band in 0 until spectrum.bands) {
                     val level = spectrum.level(band)
                     val barHeight = (3f + level * (PLAYER_SPECTRUM_PEAK_DP - 3f)).dp.toPx()
-                    val lit = (visualFill * spectrum.bands - band).coerceIn(0f, 1f)
+                    val lit = (value * spectrum.bands - band).coerceIn(0f, 1f)
                     val tint = if (ink != null && enabled) lerp(Color(ink.rail), color, lit)
                     else color.copy(alpha = if (enabled) .30f + .62f * lit else .16f)
                     drawRoundRect(tint,
@@ -143,12 +133,11 @@ internal fun PlayerSlider(value: Float, enabled: Boolean, label: String, reduced
             clipPath(path) {
                 drawRect(if (ink != null && enabled) Color(ink.rail) else color.copy(alpha = if (enabled) .149f else .08f))
                 drawRect(if (ink != null && enabled) color else color.copy(alpha = if (enabled) .65f else .1f),
-                    size = Size(size.width * visualFill, size.height))
+                    size = Size(size.width * displayedValue.coerceIn(0f, 1f), size.height))
             }
         }
         AnimatedVisibility(dragging, modifier = Modifier.align(Alignment.TopStart).requiredHeight(34.dp).offset {
-            IntOffset((width * fill.coerceIn(0f, 1f) + bounce.dp.toPx() - bubbleWidth / 2f).toInt()
-                .coerceIn(0, (width - bubbleWidth).coerceAtLeast(0)),
+            IntOffset((width * displayedValue - bubbleWidth / 2f).toInt().coerceIn(0, (width - bubbleWidth).coerceAtLeast(0)),
                 with(density) { (-40).dp.roundToPx() })
         }, enter = fadeIn(tween(if (reducedMotion) 0 else 100)), exit = fadeOut(tween(if (reducedMotion) 0 else 180))) {
             BasicText(formatValue(displayedValue), Modifier.onSizeChanged { bubbleWidth = it.width }

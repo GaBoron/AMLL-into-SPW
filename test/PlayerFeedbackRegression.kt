@@ -5,9 +5,7 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.offset
-import androidx.compose.foundation.layout.width
 import androidx.compose.runtime.DisposableEffect
-import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.ui.ExperimentalComposeUiApi
 import androidx.compose.ui.ImageComposeScene
@@ -19,16 +17,14 @@ import androidx.compose.ui.input.pointer.PointerButtons
 import androidx.compose.ui.input.pointer.PointerEventType
 import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.unit.dp
-import io.github.gaboron.amllspw.cover.immersivePagePalette
 import io.github.gaboron.amllspw.cover.inkContrast
 import io.github.gaboron.amllspw.cover.inkLuminance
 import io.github.gaboron.amllspw.lyrics.LyricDocument
 import io.github.gaboron.amllspw.lyrics.LyricLine
 import io.github.gaboron.amllspw.lyrics.LyricWord
-import io.github.gaboron.amllspw.ui.ImmersiveControlInk
 import io.github.gaboron.amllspw.ui.LineLayout
 import io.github.gaboron.amllspw.ui.LyricLinePainter
-import io.github.gaboron.amllspw.ui.PlayerSlider
+import io.github.gaboron.amllspw.ui.PlayerMediaButtonContent
 import io.github.gaboron.amllspw.ui.RenderOptions
 import io.github.gaboron.amllspw.ui.layoutLyrics
 import org.jetbrains.skia.Bitmap
@@ -37,9 +33,9 @@ import kotlin.math.abs
 internal fun verifyPlayerFeedback() {
     verifyWordContrast(0xffc8d4ca.toInt(), 0xff22090f.toInt())
     verifyWordContrast(0xff38302d.toInt(), 0xfff8d8b0.toInt())
-    verifySliderDrag(reducedMotion = false)
-    verifySliderDrag(reducedMotion = true)
-    println("Player feedback: timed lyric contrast, spring tracking, exact release and reduced motion passed")
+    verifyMediaButtonPull(reducedMotion = false)
+    verifyMediaButtonPull(reducedMotion = true)
+    println("Player feedback: timed lyric contrast, button resistance, spring return and click isolation passed")
 }
 
 @OptIn(ExperimentalComposeUiApi::class)
@@ -85,57 +81,89 @@ private fun verifyWordContrast(background: Int, ink: Int) {
 }
 
 @OptIn(ExperimentalComposeUiApi::class)
-private fun verifySliderDrag(reducedMotion: Boolean) {
-    val backdrop = 0xffaaaaaa.toInt()
-    val ink = immersivePagePalette(listOf(intArrayOf(backdrop))).ink
-    val value = mutableStateOf(.2f)
-    val preview = mutableStateOf<Float?>(null)
-    val committed = mutableListOf<Float>()
-    val scene = ImageComposeScene(width = 340, height = 140) {
-        Box(Modifier.fillMaxSize().background(Color(backdrop))) {
-            ImmersiveControlInk(ink) {
-                PlayerSlider(value.value, true, "Seek", reducedMotion, Modifier.offset(20.dp, 80.dp).width(300.dp),
-                    displayedValue = preview.value ?: value.value, onPreview = { preview.value = it }, onCommit = {
-                        value.value = it
-                        committed.add(it)
-                    })
+private fun verifyMediaButtonPull(reducedMotion: Boolean) {
+    val marker = 0xff16cb75.toInt()
+    val center = Offset(90f, 90f)
+    var playClicks = 0
+    var nextClicks = 0
+    val scene = ImageComposeScene(width = 230, height = 200) {
+        Box(Modifier.fillMaxSize().background(Color.Black)) {
+            Box(Modifier.offset(60.dp, 60.dp)) {
+                PlayerMediaButtonContent("Play", 60f, 16f, enabled = true, reducedMotion = reducedMotion,
+                    icon = { modifier, _ -> Box(modifier.background(Color(marker))) }, onClick = { playClicks++ })
+            }
+            Box(Modifier.offset(120.dp, 60.dp)) {
+                PlayerMediaButtonContent("Next", 60f, 16f, enabled = true, reducedMotion = reducedMotion,
+                    icon = { modifier, _ -> Box(modifier.background(Color.Red)) }, onClick = { nextClicks++ })
             }
         }
     }
     var time = 0L
-    fun frame(): Int {
+    fun frame(): Offset {
         time += 16_666_667L
         return scene.render(time).use { image ->
             Bitmap.makeFromImage(image).use { bitmap ->
-                (20..319).last { x -> bitmap.getColor(x, 92) == ink.primary }
+                var xTotal = 0
+                var yTotal = 0
+                var pixels = 0
+                for (y in 55..125) for (x in 55..125) {
+                    if (bitmap.getColor(x, y) != marker) continue
+                    xTotal += x
+                    yTotal += y
+                    pixels++
+                }
+                check(pixels > 0) { "The playback button disappeared while pulled" }
+                Offset(xTotal.toFloat() / pixels + .5f, yTotal.toFloat() / pixels + .5f)
             }
         }
     }
-    fun event(kind: PointerEventType, x: Float, down: Boolean, button: PointerButton? = null) {
-        scene.sendPointerEvent(kind, Offset(x, 92f), timeMillis = time / 1_000_000L,
+    fun stableFrame(): Offset {
+        repeat(4) { frame() }
+        return frame()
+    }
+    fun event(kind: PointerEventType, location: Offset, down: Boolean, button: PointerButton? = null) {
+        scene.sendPointerEvent(kind, location, timeMillis = time / 1_000_000L,
             buttons = PointerButtons(isPrimaryPressed = down), button = button)
     }
+    fun press() = event(PointerEventType.Press, center, down = true, button = PointerButton.Primary)
+    fun move(location: Offset) = event(PointerEventType.Move, location, down = true)
+    fun release(location: Offset) = event(PointerEventType.Release, location, down = false, button = PointerButton.Primary)
     try {
-        check(frame() in 78..80)
-        event(PointerEventType.Press, 80f, down = true, button = PointerButton.Primary)
-        repeat(3) { frame() }
-        event(PointerEventType.Move, 260f, down = true)
-        var moving = frame()
-        // The scene schedules a frame to start the Compose animation before it advances time.
-        repeat(5) { if (moving <= 80) moving = frame() }
-        check(abs(checkNotNull(preview.value) - .8f) < .0001f && committed.isEmpty())
-        if (reducedMotion) check(moving in 258..260)
-        else check(moving in 81..255) { "Drag fill did not progress through intermediate positions ($moving)" }
-        event(PointerEventType.Release, 254f, down = false, button = PointerButton.Primary)
-        check(abs(committed.single() - .78f) < .0001f && preview.value == null)
-        if (!reducedMotion) check(frame() in moving..253) { "Release jumped past the spring endpoint" }
-        repeat(14) { frame() }
-        check(frame() in 252..254) { "The spring never settled at the exact committed position" }
+        val origin = frame()
+        press()
+        move(center + Offset(18f, 0f))
+        val near = stableFrame() - origin
+        move(center + Offset(55f, 0f))
+        val far = stableFrame() - origin
+        val diagonal = center + Offset(55f, 43f)
+        move(diagonal)
+        val held = stableFrame() - origin
+        if (reducedMotion) {
+            check(held.getDistance() < 1f)
+        } else {
+            check(near.x in 7f..14f && far.x > near.x && far.x - near.x < near.x) {
+                "Dragging farther should add less visual travel ($near, $far)"
+            }
+            check(held.x > 8f && held.y > 7f && held.getDistance() < 28f) {
+                "The button should follow diagonally beyond its hit target ($held)"
+            }
+        }
+        release(diagonal)
+        val returning = List(32) { frame() - origin }
+        if (!reducedMotion) {
+            check(returning.any { it.x in 3f..held.x - 3f }) { "The button snapped back on release" }
+            check(returning.any { it.x < -1f }) { "The release did not produce a spring rebound" }
+        }
+        check(returning.last().getDistance() < 1f && playClicks == 0 && nextClicks == 0)
 
-        event(PointerEventType.Press, 250f, down = true, button = PointerButton.Primary)
-        event(PointerEventType.Move, 336f, down = true)
-        repeat(10) { frame() }
-        event(PointerEventType.Release, 316f, down = false, button = PointerButton.Primary)
-        check(abs(committed.last() - (296f / 300)) < .0001f) { "Elastic translation moved the pointer's input bounds" }
+        press()
+        move(center + Offset(30f, 0f))
+        move(center)
+        release(center)
+        check(playClicks == 0) { "Returning to the button before release triggered playback" }
+
+        press()
+        release(center + Offset(2f, 2f))
+        check(playClicks == 1 && nextClicks == 0) { "A normal click was swallowed by the drag handler" }
     } finally { scene.close() }
 }
