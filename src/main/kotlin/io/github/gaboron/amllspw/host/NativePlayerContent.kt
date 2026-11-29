@@ -186,8 +186,10 @@ internal class NativePlayerContent(val target: NativePlayerTarget, private val n
     private fun RebuiltPage(runtime: AmllRuntime, progress: Float, expanded: Boolean) {
         val options by runtime.preferences.options.collectAsState()
         val presentation by runtime.presentation.collectAsState()
+        val mix by runtime.mix.collectAsState()
         PlayerPage(presentation, options, Modifier.fillMaxSize().graphicsLayer { alpha = progress },
             pageExpanded = expanded,
+            mix = mix,
             readSpectrum = {
                 val sample = runtime.clock.sample(presentation.trackKey)
                 if (!presentation.externalPlayback && sample.playing == true)

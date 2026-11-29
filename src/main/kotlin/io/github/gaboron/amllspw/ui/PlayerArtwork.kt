@@ -14,6 +14,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.*
 import androidx.compose.ui.graphics.drawscope.Stroke
@@ -24,13 +25,15 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import io.github.gaboron.amllspw.timeline.PlaybackClock
 import kotlinx.coroutines.delay
+import kotlin.math.PI
+import kotlin.math.sin
 
 private data class ArtworkFrame(val track: String, val image: ImageBitmap?)
 
 @Composable
 internal fun PlayerArtwork(presentation: LyricsPresentation, modifier: Modifier, viewportHeight: Float, coverSize: Float,
     onPlayback: () -> PlaybackClock.Sample, reducedMotion: Boolean, direction: Int,
-    toggleLabel: String, onToggleLyrics: () -> Unit) {
+    toggleLabel: String, onToggleLyrics: () -> Unit, mix: PlayerMix? = null) {
     val read by rememberUpdatedState(onPlayback)
     var paused by remember { mutableStateOf(read().playing == false) }
     LaunchedEffect(Unit) { while (true) { paused = read().playing == false; delay(100) } }
@@ -65,7 +68,18 @@ internal fun PlayerArtwork(presentation: LyricsPresentation, modifier: Modifier,
             drawCircle(Color(0xff09090b), radius * .045f)
             drawCircle(Color.White.copy(alpha = .35f), radius * .05f, style = Stroke(.7.dp.toPx()))
         }
-        AnimatedContent(frame, Modifier.fillMaxSize(), contentKey = { it.track }, transitionSpec = {
+        if (mix != null) {
+            val incoming = mix.incomingArtwork
+            val progress = rememberPlayerMixProgress(mix, incoming != null)
+            Box(Modifier.fillMaxSize().clipToBounds()) {
+                ArtworkSleeve(mix.outgoingArtwork.image, shape, paused, null, Modifier.graphicsLayer {
+                    translationX = -size.width * progress.value - sleeveHalfGap(size.width, progress.value)
+                })
+                if (incoming != null) ArtworkSleeve(incoming.image, shape, paused, null, Modifier.graphicsLayer {
+                    translationX = size.width * (1f - progress.value) + sleeveHalfGap(size.width, progress.value)
+                })
+            }
+        } else AnimatedContent(frame, Modifier.fillMaxSize(), contentKey = { it.track }, transitionSpec = {
             val time = if (reducedMotion) 0 else 620
             (slideInHorizontally(tween(time, easing = FastOutSlowInEasing)) { it * direction / 3 } +
                 scaleIn(tween(time, easing = FastOutSlowInEasing), initialScale = .78f) + fadeIn(tween(time / 2))) togetherWith
@@ -73,12 +87,21 @@ internal fun PlayerArtwork(presentation: LyricsPresentation, modifier: Modifier,
                     scaleOut(tween(time, easing = FastOutSlowInEasing), targetScale = .74f) + fadeOut(tween(time * 3 / 4))) using
                 SizeTransform(clip = false)
         }, label = "album sleeves") { sleeve ->
-            Box(Modifier.fillMaxSize().shadow(if (paused) 13.dp else 19.dp, shape,
-                ambientColor = Color.Black.copy(alpha = .19f), spotColor = Color.Black.copy(alpha = .19f))
-                .clip(shape).background(Color.Black)) {
-                if (sleeve.image != null) Image(sleeve.image, "歌曲封面", Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
-                else Box(Modifier.fillMaxSize().semantics { contentDescription = "暂无歌曲封面" })
-            }
+            ArtworkSleeve(sleeve.image, shape, paused, "歌曲封面")
         }
+    }
+}
+
+private fun sleeveHalfGap(width: Float, progress: Float): Float =
+    width * .015f * sin(progress * PI).toFloat()
+
+@Composable
+private fun ArtworkSleeve(image: ImageBitmap?, shape: RoundedCornerShape, paused: Boolean, label: String?,
+    modifier: Modifier = Modifier) {
+    Box(Modifier.fillMaxSize().then(modifier).shadow(if (paused) 13.dp else 19.dp, shape,
+        ambientColor = Color.Black.copy(alpha = .19f), spotColor = Color.Black.copy(alpha = .19f))
+        .clip(shape).background(Color.Black)) {
+        if (image != null) Image(image, label, Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
+        else if (label != null) Box(Modifier.fillMaxSize().semantics { contentDescription = "暂无歌曲封面" })
     }
 }

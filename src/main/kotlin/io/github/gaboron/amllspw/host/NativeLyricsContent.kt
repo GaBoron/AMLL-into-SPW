@@ -13,19 +13,21 @@ import io.github.gaboron.amllspw.timeline.PlaybackClock
 internal fun NativeLyricsContent(runtime: AmllRuntime, modifier: Modifier, showSecondary: Boolean,
     menu: NativeLyricsMenu? = null) {
     val presentation by runtime.presentation.collectAsState()
+    val mix by runtime.mix.collectAsState()
     val options by runtime.preferences.options.collectAsState()
     val framing = LocalPlayerLyricFraming.current
     val sceneOptions = if (options.typography.fontSizeSp == null && framing.fontSize != null)
         options.copy(typography = options.typography.copy(fontSizeSp = framing.fontSize)) else options
     // The surrounding page owns the backdrop; this surface only draws the lyrics column.
     LyricsContextMenu(runtime, menu, presentation, options, modifier) {
-        LyricsScene(presentation, sceneOptions, Modifier.fillMaxSize(), runtime::nextPoem, framing.color, framing.horizontalPaddingDp) { scene ->
+        LyricsScene(presentation, sceneOptions, Modifier.fillMaxSize(), runtime::nextPoem, framing.color, framing.horizontalPaddingDp,
+            mixHandoff = mix?.isIncoming(presentation.trackKey) == true) { scene ->
             // A departing track keeps its last playhead instead of jumping to zero during the fade.
             val lastPlayback = remember(scene.trackKey) { arrayOf(PlaybackClock.Sample(0L, null, 0L, null)) }
             val readPlayback = {
                 // The host's onTime callback freezes when its own lyric document is empty (e.g. raw TTML).
-                if (scene.trackKey == presentation.trackKey) lastPlayback[0] = runtime.clock.sample(scene.trackKey)
-                else lastPlayback[0] = lastPlayback[0].copy(playing = false)
+                val sample = if (scene.trackKey == presentation.trackKey) runtime.clock.sample(scene.trackKey) else null
+                lastPlayback[0] = sample?.takeIf { it.playbackRate != null } ?: lastPlayback[0].copy(playing = false)
                 lastPlayback[0]
             }
             NativeLyricsSurface(scene, sceneOptions.copy(background = false), Modifier.fillMaxSize(),

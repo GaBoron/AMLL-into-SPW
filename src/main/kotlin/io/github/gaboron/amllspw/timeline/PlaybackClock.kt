@@ -131,6 +131,10 @@ internal class PlaybackClock(private val nanoTime: () -> Long = System::nanoTime
         speed.reset(position, stamp)
     }
     @Synchronized fun playingState(track: String): Boolean? = playing.takeIf { track == trackKey && playStateKnown }
+    @Synchronized fun seed(track: String, positionMs: Long, isPlaying: Boolean?) {
+        if ((track != trackKey || !sampled) && positionMs >= 0) sync(track, positionMs)
+        if (isPlaying != null && (track != trackKey || !playStateKnown)) playing(track, isPlaying)
+    }
     @Synchronized fun playbackRate(track: String): Float? = speed.rate.toFloat().takeIf { track == trackKey }
     @Synchronized fun now(track: String): Long = if (track == trackKey && track.isNotEmpty()) current() else 0
     /** The display must not mix position from one callback with a later seek generation/rate. */

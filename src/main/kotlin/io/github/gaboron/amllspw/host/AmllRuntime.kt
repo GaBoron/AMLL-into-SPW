@@ -11,6 +11,9 @@ import io.github.gaboron.amllspw.interop.TtmlInbox
 import io.github.gaboron.amllspw.interop.FooterInbox
 import io.github.gaboron.amllspw.interop.PlaybackIdentity
 import io.github.gaboron.amllspw.ui.LyricsPresentation
+import io.github.gaboron.amllspw.ui.MixArtwork
+import io.github.gaboron.amllspw.ui.MixPhase
+import io.github.gaboron.amllspw.ui.PlayerMix
 import io.github.gaboron.amllspw.poetry.PoetryCatalog
 import io.github.gaboron.amllspw.poetry.TrackPoems
 import io.github.gaboron.amllspw.romanization.JapaneseAnnotations
@@ -35,6 +38,11 @@ internal class AmllRuntime : AutoCloseable {
     private val seekRequest = AtomicLong()
     private val mutablePresentation = MutableStateFlow(LyricsPresentation())
     val presentation = mutablePresentation.asStateFlow()
+    private val mutableMix = MutableStateFlow<PlayerMix?>(null)
+    val mix = mutableMix.asStateFlow()
+    private var mixToken: Any? = null
+    private var mixSequence = 0L
+    private var mixHandoff: Pair<Long, Boolean?>? = null
     val clock = PlaybackClock()
     private val external = ExternalPlaybackClient()
     @Volatile private var externalTrack: ExternalPlayback? = null
@@ -110,6 +118,49 @@ internal class AmllRuntime : AutoCloseable {
             select(current, reload = current.id == media.id && current.path == media.path)
         }
     }
+
+    fun onMixStart(read: () -> NativeMixStart) = enqueue {
+        if (externalTrack != null || external.snapshot() != null) return@enqueue
+        val event = read()
+        val previous = mutablePresentation.value
+        // Workshop resolves the same library ID to its own path representation.
+        if (event.durationMs <= 0 || event.outgoingId.isBlank() || event.incomingId.isBlank() ||
+            event.outgoingId == event.incomingId ||
+            previous.trackKey.substringBeforeLast('|') != event.outgoingId || mixToken === event.token) return@enqueue
+        mixToken = event.token
+        mixHandoff = null
+        val sequence = ++mixSequence
+        mutableMix.value = PlayerMix(sequence, previous.trackKey, event.incomingId,
+            MixArtwork(previous.artwork, previous.lyricGlowColor), event.durationMs)
+        covers.load(event.incomingId).whenComplete { colors, _ ->
+            enqueue {
+                val current = mutableMix.value?.takeIf { it.sequence == sequence } ?: return@enqueue
+                mutableMix.value = current.copy(incomingArtwork = MixArtwork(colors?.artwork, colors?.glow))
+            }
+        }
+    }
+
+    fun onMixHandoff(token: Any, position: Long, playing: Boolean?) = enqueue {
+        val current = mutableMix.value?.takeIf { mixToken === token && it.phase == MixPhase.Started } ?: return@enqueue
+        if (externalTrack != null || external.snapshot() != null) return@enqueue
+        mixHandoff = position to playing
+        mutableMix.value = current.copy(phase = MixPhase.Handoff)
+        hostMediaItem()?.takeIf { it.id == current.incomingId }?.let(::select)
+    }
+
+    fun onMixFinish(token: Any) = enqueue {
+        val current = mutableMix.value?.takeIf { mixToken === token } ?: return@enqueue
+        mutableMix.value = current.copy(phase = MixPhase.Finished)
+        mixToken = null
+        worker.schedule({
+            if (!closed && mutableMix.value?.sequence == current.sequence) clearMix()
+        }, 1_000, TimeUnit.MILLISECONDS)
+    }
+
+    fun onMixCancel(token: Any) = enqueue {
+        if (mixToken === token) clearMix()
+    }
+
     fun lyricsChanged() = enqueue {
         // Resolve current identity before associating an unkeyed host lyric callback with a song.
         val media = currentMediaItem() ?: return@enqueue clear()
@@ -240,6 +291,14 @@ internal class AmllRuntime : AutoCloseable {
 
     private fun select(media: PlaybackExtensionPoint.MediaItem, reload: Boolean = false) {
         val next = mediaKey(media)
+        if (mutableMix.value?.contains(next) == false) clearMix()
+        if (mutableMix.value?.isIncoming(next) == true) {
+            mixHandoff?.let { (position, playing) ->
+                // A newer host sample may already have arrived alongside the loaded callback.
+                clock.seed(next, position, playing)
+                mixHandoff = null
+            }
+        }
         val options = preferences.options.value
         val audio = if (externalTrack == null) localMediaPath(media.path) else null
         val languages = if (options.automaticCantoneseRuby) audio?.let(languageReader::read).orEmpty() else emptyList()
@@ -298,9 +357,8 @@ internal class AmllRuntime : AutoCloseable {
     }
 
     private fun refreshDocument(media: PlaybackExtensionPoint.MediaItem, hostUpdated: Boolean = false) {
-        if (currentIdentity()?.matches(identityFor(media)) != true) {
-            clear(); return
-        }
+        if (mutablePresentation.value.trackKey != mediaKey(media) ||
+            currentIdentity()?.matches(identityFor(media)) != true) return
         val options = preferences.options.value
         val received = inbox.current(identityFor(media))
         val remoteLyrics = externalTrack?.let(external::lyrics)
@@ -363,6 +421,7 @@ internal class AmllRuntime : AutoCloseable {
         return LyricDocument(HostSecondaryLyrics(readings, cantoneseReadings).split(lines), LyricDocument.Origin.HOST)
     }
     private fun clear() {
+        clearMix()
         key = ""; initialized = false; localDocument = null; inbox.close()
         selectedMedia = null
         hostLyricsAvailability.reset()
@@ -370,6 +429,11 @@ internal class AmllRuntime : AutoCloseable {
         footerInbox.current(null)
         if (currentIdentity() == null) clock.clear()
         if (!closed) mutablePresentation.value = LyricsPresentation()
+    }
+    private fun clearMix() {
+        mixToken = null
+        mixHandoff = null
+        mutableMix.value = null
     }
     private fun enqueue(action: () -> Unit) {
         if (closed) return
@@ -380,6 +444,7 @@ internal class AmllRuntime : AutoCloseable {
         if (closed) return
         closed = true
         preferences.onAnnotationChange = null
+        mutableMix.value = null
         mutablePresentation.value = LyricsPresentation()
         closePluginResources(AutoCloseable { seekWorker.shutdownNow() }, AutoCloseable { worker.shutdownNow() },
             externalArtwork, covers,

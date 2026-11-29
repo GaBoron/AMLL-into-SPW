@@ -11,5 +11,6 @@ object RegressionChecks {
         verifyGlassSubmenuMotion()
         verifyImmersiveCover()
         verifyPlayerFeedback()
+        verifyPlayerMix()
     }
 }

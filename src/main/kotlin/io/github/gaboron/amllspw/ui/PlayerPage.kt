@@ -2,7 +2,11 @@
 // Layout and MusicInfo styles ported from react-full, revision 832bad5f16ec2a7f96d06707ef927c9a4d3713d3.
 package io.github.gaboron.amllspw.ui
 
+import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.togetherWith
 import androidx.compose.animation.core.*
 import androidx.compose.foundation.background
 import androidx.compose.foundation.basicMarquee
@@ -40,7 +44,7 @@ internal fun PlayerPage(presentation: LyricsPresentation, options: RenderOptions
     readMode: () -> String? = { null }, onMode: (String) -> Unit = {},
     pageMenu: (@Composable (Float) -> Unit)? = null, pageExpanded: Boolean = true,
     readSpectrum: () -> SpectrumFrame? = { null }, onSpectrumActive: () -> Unit = {}, onSpectrumIdle: () -> Unit = {},
-    cornerControls: (@Composable (Float) -> Unit)? = null,
+    cornerControls: (@Composable (Float) -> Unit)? = null, mix: PlayerMix? = null,
     lyrics: @Composable () -> Unit) {
     val spectrum = rememberPlayerSpectrum(readSpectrum, onSpectrumActive, onSpectrumIdle)
     val glassPopups = remember { PlayerGlassPopups() }
@@ -55,8 +59,11 @@ internal fun PlayerPage(presentation: LyricsPresentation, options: RenderOptions
     LaunchedEffect(presentation.trackKey) { delay(800); coverDirection = 1 }
     val lyricVisibility by animateFloatAsState(if (hiddenLyrics) 0f else 1f,
         if (options.reducedMotion) snap() else tween(560, easing = FastOutSlowInEasing))
-    val immersive = if (options.immersiveCover) rememberImmersiveArtwork(presentation) else null
-    val immersiveLayers = if (immersive != null) rememberImmersiveArtworkLayers(immersive, options.reducedMotion) else emptyList()
+    val activeMix = mix?.takeIf { !options.reducedMotion && it.contains(presentation.trackKey) }
+    val immersiveLayers = if (options.immersiveCover)
+        rememberPlayerImmersiveLayers(presentation, activeMix, options.reducedMotion) else emptyList()
+    val immersiveWeight = immersiveLayers.sumOf { it.weight.toDouble() }.toFloat().coerceIn(0f, 1f)
+    val fadeTrackInfo = activeMix?.isIncoming(presentation.trackKey) == true
     val animatedColor by animateColorAsState(if (options.coloredLyrics) Color(presentation.lyricColor) else Color.White,
         tween(if (options.reducedMotion || !options.coloredLyrics) 0 else 650))
     val color = if (options.coloredLyrics) animatedColor else Color.White
@@ -92,8 +99,8 @@ internal fun PlayerPage(presentation: LyricsPresentation, options: RenderOptions
                         lyricTop, hiddenLyrics, options.coloredLyrics, hasCornerControls = cornerControls != null)
                 } else null
                 val ink = palette?.ink
-                if (palette != null) ImmersivePlayerBackground(immersiveLayers, cover, palette.tones)
-                else PlayerBackground(presentation, options.reducedMotion)
+                if (immersiveWeight < 1f) PlayerBackground(presentation, options.reducedMotion)
+                if (palette != null) ImmersivePlayerBackground(immersiveLayers, cover, palette.tones, immersiveWeight)
                 val menu: @Composable () -> Unit = {
                     if (pageMenu != null) pageMenu(style.menuSize)
                     else PlayerMediaButton("更多", "icon_more", style.menuSize, style.menuSize * .72f, onClick = onMore)
@@ -101,10 +108,10 @@ internal fun PlayerPage(presentation: LyricsPresentation, options: RenderOptions
                 val coverSlot = Modifier.offset(cover.left.dp, cover.top.dp).size(cover.width.dp).zIndex(1f)
                 val toggleLabel = if (hiddenLyrics) "显示歌词" else "隐藏歌词"
                 val toggleLyrics = { hiddenLyrics = !hiddenLyrics }
-                if (immersive != null) ImmersiveCoverButton(coverSlot, toggleLabel, toggleLyrics)
+                if (immersiveLayers.isNotEmpty()) ImmersiveCoverButton(coverSlot, toggleLabel, toggleLyrics)
                 else PlayerArtwork(presentation, coverSlot, viewportHeight = style.height, coverSize = cover.width,
                     onPlayback = readPlayback, reducedMotion = options.reducedMotion, direction = coverDirection,
-                    toggleLabel = toggleLabel, onToggleLyrics = toggleLyrics)
+                    toggleLabel = toggleLabel, onToggleLyrics = toggleLyrics, mix = activeMix.takeUnless { options.immersiveCover })
                 if (!style.vertical || movement > .001f) {
                     val controlsWidth = if (style.vertical) style.width - style.edge * 2f else style.coverSize
                     val controlsHeight = if (style.vertical) (style.height - controlsTop - 24f).coerceAtLeast(style.verticalControlsHeight)
@@ -120,7 +127,7 @@ internal fun PlayerPage(presentation: LyricsPresentation, options: RenderOptions
                                 transportState.request(command)
                                 onTransport(command)
                             }, readVolume, onVolume, readMode, onMode, queue = queue, spectrum = spectrum,
-                            info = { PlayerTrackInfo(presentation, style.infoSize, options.reducedMotion, menu) })
+                            info = { PlayerTrackInfo(presentation, style.infoSize, options.reducedMotion, fadeTrackInfo, menu) })
                     }
                 }
                 if (style.vertical && lyricVisibility > .001f) {
@@ -130,7 +137,7 @@ internal fun PlayerPage(presentation: LyricsPresentation, options: RenderOptions
                         Spacer(Modifier.width((style.smallCover + style.em).dp))
                         Box(Modifier.weight(1f)) {
                             ImmersiveControlInk(ink) {
-                                PlayerTrackInfo(presentation, style.smallInfoSize, options.reducedMotion, menu)
+                                PlayerTrackInfo(presentation, style.smallInfoSize, options.reducedMotion, fadeTrackInfo, menu)
                             }
                         }
                     }
@@ -164,23 +171,32 @@ internal fun PlayerPage(presentation: LyricsPresentation, options: RenderOptions
 }
 
 @Composable
-private fun PlayerTrackInfo(presentation: LyricsPresentation, size: Float, reducedMotion: Boolean, menu: @Composable () -> Unit) {
+private fun PlayerTrackInfo(presentation: LyricsPresentation, size: Float, reducedMotion: Boolean, fade: Boolean,
+    menu: @Composable () -> Unit) {
     val color = LocalPlayerColor.current
     val adaptive = LocalImmersiveControlInk.current
     Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-        Column(Modifier.weight(1f).clipToBounds()) {
-            @Composable fun Line(text: String, ink: Color, alpha: Float, weight: FontWeight) {
-                BasicText(text, if (reducedMotion) Modifier else Modifier.basicMarquee(iterations = Int.MAX_VALUE),
-                    style = playerInfoStyle(size, ink, alpha, weight), maxLines = 1, softWrap = false)
+        val info = TrackInfo(presentation.trackKey, playerTrackTitle(presentation), playerTrackArtist(presentation))
+        AnimatedContent(info, Modifier.weight(1f).clipToBounds(), contentKey = { it.key }, transitionSpec = {
+            val duration = if (fade && !reducedMotion) 260 else 0
+            fadeIn(tween(duration)) togetherWith fadeOut(tween(duration))
+        }, label = "track information") { displayed ->
+            Column(Modifier.fillMaxWidth()) {
+                @Composable fun Line(text: String, ink: Color, alpha: Float, weight: FontWeight) {
+                    BasicText(text, if (reducedMotion) Modifier else Modifier.basicMarquee(iterations = Int.MAX_VALUE),
+                        style = playerInfoStyle(size, ink, alpha, weight), maxLines = 1, softWrap = false)
+                }
+                Line(displayed.title, color, if (adaptive != null) 1f else .9f, FontWeight.Medium)
+                Line(displayed.artist, adaptive?.let { Color(it.secondary) } ?: color,
+                    if (adaptive != null) 1f else .45f, FontWeight.Normal)
             }
-            Line(playerTrackTitle(presentation), color, if (adaptive != null) 1f else .9f, FontWeight.Medium)
-            Line(playerTrackArtist(presentation), adaptive?.let { Color(it.secondary) } ?: color,
-                if (adaptive != null) 1f else .45f, FontWeight.Normal)
         }
         Spacer(Modifier.width(16.dp))
         menu()
     }
 }
+
+private data class TrackInfo(val key: String, val title: String, val artist: String)
 
 private fun playerTrackTitle(presentation: LyricsPresentation) = presentation.title.ifBlank {
     if (presentation.trackKey.isBlank()) "尚未播放" else "未知曲目"

@@ -6,18 +6,42 @@ import androidx.compose.animation.core.tween
 import androidx.compose.animation.core.updateTransition
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.SideEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import kotlinx.coroutines.delay
 
 /** Keeps the outgoing document/poem alive while switching between the two native surfaces. */
 @Composable
 @OptIn(ExperimentalAnimationApi::class)
 internal fun LyricsScene(presentation: LyricsPresentation, options: RenderOptions, modifier: Modifier,
     onNextPoem: (String) -> Unit, foregroundColor: Color? = null, horizontalPaddingDp: Float? = null,
-    lyrics: @Composable (LyricsPresentation) -> Unit) {
-    val transition = updateTransition(presentation, label = "lyrics scene")
-    transition.Crossfade(modifier = modifier, animationSpec = tween(if (options.reducedMotion) 0 else 320),
+    mixHandoff: Boolean = false, lyrics: @Composable (LyricsPresentation) -> Unit) {
+    var lastReady by remember { mutableStateOf<LyricsPresentation?>(null) }
+    SideEffect {
+        if (!presentation.loading) lastReady = presentation.takeIf { it.trackKey.isNotEmpty() }
+    }
+    var holdExpired by remember(presentation.trackKey) { mutableStateOf(false) }
+    val hold = mixHandoff && presentation.loading && !options.reducedMotion
+    LaunchedEffect(presentation.trackKey, hold) {
+        if (hold) {
+            delay(280)
+            holdExpired = true
+        }
+    }
+    val displayed = if (hold && !holdExpired) lastReady ?: presentation else presentation
+    val transition = updateTransition(displayed, label = "lyrics scene")
+    val duration = when {
+        options.reducedMotion -> 0
+        mixHandoff -> 260
+        else -> 320
+    }
+    transition.Crossfade(modifier = modifier, animationSpec = tween(duration),
         contentKey = {
             it.trackKey to when {
                 it.loading -> "loading"

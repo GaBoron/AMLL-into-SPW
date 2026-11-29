@@ -120,33 +120,54 @@ internal fun rememberImmersivePlayerPalette(layers: List<ImmersiveArtworkLayer>,
 }
 
 @Composable
-internal fun rememberImmersiveArtwork(presentation: LyricsPresentation): ImmersiveArtwork? {
-    val effect = remember { runCatching { ImmersiveCoverRenderer.makeEffect() }.getOrNull() } ?: return null
+internal fun rememberPlayerImmersiveLayers(presentation: LyricsPresentation, mix: PlayerMix?,
+    reducedMotion: Boolean): List<ImmersiveArtworkLayer> {
+    val effect = remember { runCatching { ImmersiveCoverRenderer.makeEffect() }.getOrNull() } ?: return emptyList()
     DisposableEffect(effect) { onDispose { effect.close() } }
-    val cache = remember { LinkedHashMap<ImageBitmap, ImmersiveCover>(4, .75f, true) }
-    var current by remember { mutableStateOf<ImmersiveCover?>(null) }
-    LaunchedEffect(presentation.artwork, presentation.artworkLoading) {
-        if (presentation.artworkLoading) return@LaunchedEffect
-        val original = presentation.artwork
-        if (original == null) {
-            current = null
-            return@LaunchedEffect
-        }
-        current = cache[original] ?: try {
-            withContext(Dispatchers.Default) { prepareImmersiveCover(original) { ensureActive() } }.also {
-                cache[original] = it
-                if (cache.size > 3) cache.remove(cache.keys.first())
-            }
-        } catch (cancelled: CancellationException) {
-            throw cancelled
-        } catch (failure: Exception) {
-            System.err.println("AMLL: 沉浸式封面生成失败：${failure.message}")
-            null
+    val cache = remember { LinkedHashMap<ImageBitmap, ImmersiveCover?>(4, .75f, true) }
+    val source = if (presentation.artworkLoading) null else MixArtwork(presentation.artwork, presentation.lyricGlowColor)
+    val current = rememberPreparedArtwork(source, effect, cache)?.artwork
+    if (mix == null) return if (current != null) rememberImmersiveArtworkLayers(current, reducedMotion) else emptyList()
+    return key(mix.sequence) {
+        val outgoing = rememberPreparedArtwork(mix.outgoingArtwork, effect, cache)?.artwork
+        val incoming = rememberPreparedArtwork(mix.incomingArtwork, effect, cache)
+        val ready = incoming != null && incoming.input == mix.incomingArtwork
+        val progress by rememberPlayerMixProgress(mix, ready)
+        val old = outgoing ?: current.takeIf { presentation.trackKey == mix.outgoingKey }
+        val blend = if (ready) immersiveMixWeight(progress) else 0f
+        buildList {
+            if (old != null && blend < 1f) add(ImmersiveArtworkLayer(old, 1f - blend))
+            val new = incoming?.artwork
+            if (new != null && blend > 0f) add(ImmersiveArtworkLayer(new, blend))
         }
     }
-    val cover = current ?: return null
-    val accent = remember(cover) { presentation.lyricGlowColor }
-    return ImmersiveArtwork(effect, cover, accent)
+}
+
+private data class PreparedArtwork(val input: MixArtwork, val artwork: ImmersiveArtwork?)
+
+@Composable
+private fun rememberPreparedArtwork(input: MixArtwork?, effect: RuntimeEffect,
+    cache: LinkedHashMap<ImageBitmap, ImmersiveCover?>): PreparedArtwork? {
+    var current by remember { mutableStateOf<PreparedArtwork?>(null) }
+    LaunchedEffect(input) {
+        if (input == null) return@LaunchedEffect
+        val image = input.image
+        val cover = if (image == null || cache.containsKey(image)) cache[image] else {
+            val prepared = try {
+                withContext(Dispatchers.Default) { prepareImmersiveCover(image) { ensureActive() } }
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (failure: Exception) {
+                System.err.println("AMLL: 沉浸式封面生成失败：${failure.message}")
+                null
+            }
+            cache[image] = prepared
+            if (cache.size > 3) cache.remove(cache.keys.first())
+            prepared
+        }
+        current = PreparedArtwork(input, cover?.let { ImmersiveArtwork(effect, it, input.accent ?: -1) })
+    }
+    return current
 }
 
 @Composable
@@ -173,8 +194,8 @@ internal fun rememberImmersiveArtworkLayers(artwork: ImmersiveArtwork, reducedMo
 
 @Composable
 internal fun ImmersivePlayerBackground(layers: List<ImmersiveArtworkLayer>, anchor: Rect,
-    tones: List<ImmersiveBackdropTone?>) {
-    Box(Modifier.fillMaxSize()) {
+    tones: List<ImmersiveBackdropTone?>, coverage: Float = 1f) {
+    Box(Modifier.fillMaxSize().graphicsLayer { alpha = coverage }) {
         var covered = 0f
         for ((index, layer) in layers.withIndex()) {
             val (artwork, weight) = layer

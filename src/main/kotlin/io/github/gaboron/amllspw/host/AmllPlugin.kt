@@ -9,6 +9,7 @@ import io.github.gaboron.amllspw.interop.FooterBridge
 class AmllPlugin(context: PluginContext) : SpwPlugin(context) {
     private var handle: HookHandle? = null
     private var playerHandle: AutoCloseable? = null
+    private var mixHandle: AutoCloseable? = null
     private var active: AmllRuntime? = null
     private var bridge: TtmlBridge? = null
     private var footerBridge: FooterBridge? = null
@@ -31,6 +32,21 @@ class AmllPlugin(context: PluginContext) : SpwPlugin(context) {
                 val arguments = NativeLyricsArguments.read(call.arguments)
                 // Argument 7 is "activated", not "showSubText".
                 NativeLyricsContent(created, arguments.modifier, true, menu)
+            }
+            runCatching {
+                val mix = NativeMixHooks()
+                mixHandle = mix
+                mix.install(created)
+            }.onFailure {
+                val failed = mixHandle
+                mixHandle = null
+                val previousFailures = it.suppressed.size
+                closePluginResources(failed, cause = it)
+                if (it.suppressed.size > previousFailures) {
+                    cleanupFailure = it.suppressed.last()
+                    throw it
+                }
+                System.err.println("AMLL: 宿主混音动画不可用：${it.message}")
             }
             runCatching {
                 val player = NativePlayerContent(NativePlayerTarget.discover(), menu)
@@ -72,11 +88,12 @@ class AmllPlugin(context: PluginContext) : SpwPlugin(context) {
     private fun release(runtime: AmllRuntime, failure: Throwable? = null) {
         if (current === runtime) current = null
         active = null
-        val resources = arrayOf(runtime, footerBridge, bridge, playerHandle, handle)
+        val resources = arrayOf(runtime, footerBridge, bridge, playerHandle, mixHandle, handle)
         footerBridge = null
         bridge = null
         handle = null
         playerHandle = null
+        mixHandle = null
         val previousFailures = failure?.suppressed?.size ?: 0
         try {
             closePluginResources(*resources, cause = failure)
