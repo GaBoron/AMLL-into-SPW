@@ -29,7 +29,6 @@ import androidx.compose.ui.zIndex
 import io.github.gaboron.amllspw.timeline.PlaybackClock
 import io.github.gaboron.amllspw.spectrum.SpectrumFrame
 import com.kyant.backdrop.backdrops.rememberLayerBackdrop
-import com.kyant.backdrop.backdrops.layerBackdrop
 import kotlinx.coroutines.delay
 
 internal data class PlayerLyricFraming(val position: Float = .35f, val anchor: Float = .35f,
@@ -72,7 +71,7 @@ internal fun PlayerPage(presentation: LyricsPresentation, options: RenderOptions
     CompositionLocalProvider(LocalPlayerColor provides color, LocalPlayerGlassPopups provides glassPopups) {
         Box(modifier.fillMaxSize()) {
             BoxWithConstraints(Modifier.fillMaxSize().then(
-                if (glassPopups.active) Modifier.layerBackdrop(backdrop) else Modifier)
+                if (glassPopups.active) Modifier.playerGlassBackdrop(backdrop) else Modifier)
                 .clipToBounds().background(Color.Black)) {
                 val preferred = AmllPlayerStyle(maxWidth.value, maxHeight.value)
                 val title = playerTrackTitle(presentation)

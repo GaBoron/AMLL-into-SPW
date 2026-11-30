@@ -9,6 +9,7 @@ object RegressionChecks {
         verifyHostLyricsAvailability()
         verifyPlayerExtensions()
         verifyGlassSubmenuMotion()
+        verifyPlayerFirstRender()
         verifyImmersiveCover()
         verifyPlayerFeedback()
         verifyPlayerMix()

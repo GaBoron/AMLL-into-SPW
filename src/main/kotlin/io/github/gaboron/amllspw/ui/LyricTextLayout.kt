@@ -60,11 +60,13 @@ internal data class GroupLayout(val rows: List<LineLayout>, val top: Float, val 
 
 internal fun layoutLyrics(document: LyricDocument, measurer: TextMeasurer, width: Int, fontSize: Float, showSecondary: Boolean, romanization: Boolean,
     translation: Boolean, typography: LyricTypography = LyricTypography(),
-    translationLanguage: String = TranslationSelection.DEFAULT_LANGUAGE): List<GroupLayout> {
+    translationLanguage: String = TranslationSelection.DEFAULT_LANGUAGE,
+    checkActive: () -> Unit = {}): List<GroupLayout> {
     var top = 0f
     val hasDuet = document.lines.any { it.duet }
     val rowWidth = (width * if (hasDuet) .85f else 1f).roundToInt().coerceAtLeast(1)
     return document.lines.groupBy { it.group }.values.sortedBy { rows -> rows.minOf { it.startMs } }.map { rows ->
+        checkActive()
         val layouts = rows.sortedBy { it.background }.map { line ->
             val size = fontSize * if (line.background) .7f else 1f
             val annotations = if (romanization) line.rubyAnnotations() else emptyList()

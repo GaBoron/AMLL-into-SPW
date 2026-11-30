@@ -18,7 +18,7 @@ import org.jetbrains.skia.Shader
 import org.jetbrains.skia.Surface
 
 /** Mix preblurred artwork at several scales; only texture sampling runs on each animation frame. */
-internal class ArtworkFlowRenderer : AutoCloseable {
+internal class ArtworkFlowRenderer(effect: RuntimeEffect) : AutoCloseable {
     private class Texture(val image: Image) : AutoCloseable {
         val shader: Shader = image.makeShader(FilterTileMode.CLAMP, FilterTileMode.CLAMP, SamplingMode.LINEAR)
         override fun close() {
@@ -27,7 +27,6 @@ internal class ArtworkFlowRenderer : AutoCloseable {
         }
     }
 
-    private val effect = RuntimeEffect.makeForShader(SOURCE)
     private val builder = RuntimeShaderBuilder(effect)
     private val paint = Paint()
     private var incoming: Texture? = null
@@ -125,10 +124,11 @@ internal class ArtworkFlowRenderer : AutoCloseable {
         builder.close()
         incoming?.close()
         outgoing?.close()
-        effect.close()
     }
 
     companion object {
+        val shader = PlayerRenderResource { RuntimeEffect.makeForShader(SOURCE) }
+
         private const val SOURCE = """
             uniform shader previousArt;
             uniform shader nextArt;

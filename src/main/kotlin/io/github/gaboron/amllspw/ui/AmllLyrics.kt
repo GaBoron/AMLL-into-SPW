@@ -12,14 +12,23 @@ import androidx.compose.ui.graphics.*
 import androidx.compose.ui.graphics.drawscope.*
 import androidx.compose.ui.input.key.*
 import androidx.compose.ui.input.pointer.*
+import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.semantics.*
 import androidx.compose.ui.text.*
+import androidx.compose.ui.text.font.createFontFamilyResolver
+import androidx.compose.ui.unit.IntSize
 import io.github.gaboron.amllspw.timeline.LyricTimeline
 import io.github.gaboron.amllspw.timeline.FramePlaybackClock
 import io.github.gaboron.amllspw.timeline.PlaybackClock
 import io.github.gaboron.amllspw.timeline.InterludeAnimation
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.withContext
 import kotlin.math.*
+
+private val initialLyricLayoutWorker = Dispatchers.Default.limitedParallelism(1)
 
 /** Draws into the host composition. No Swing surface, browser, or additional window is created. */
 @Composable
@@ -64,9 +73,32 @@ internal fun NativeLyricsSurface(presentation: LyricsPresentation, options: Rend
     val lyricColor = foregroundColor ?: if (options.coloredLyrics) Color(presentation.lyricColor) else Color.White
     val glowColor = if (adaptiveInk) lyricColor
         else if (options.coloredLyrics) Color(presentation.lyricGlowColor) else Color.White
+    var canvasSize by remember { mutableStateOf(IntSize.Zero) }
+    val canvasWidth = canvasSize.width.toFloat()
+    val layoutWidth = lyricLayoutWidth(canvasWidth, horizontalPaddingDp?.let { it * density.density })
+    val initialFontSize = options.typography.fontSize(canvasWidth / density.density)
+    val contentKey = LyricContentKey(options.translation, options.romanization)
+    // Compose's desktop font collection and TextMeasurer cache are mutable. Give
+    // the worker its own resolver and hand completed paragraphs to the draw pass.
+    val layoutDirection = LocalLayoutDirection.current
+    var initialLayout by remember(cache, canvasWidth, layoutWidth, layoutDirection, contentKey, footerContent) {
+        mutableStateOf<InitialLyricLayout?>(null)
+    }
+    LaunchedEffect(cache, canvasWidth, layoutWidth, layoutDirection, contentKey, footerContent) {
+        if (canvasWidth <= 0 || cache.width >= 0) return@LaunchedEffect
+        initialLayout = withContext(initialLyricLayoutWorker) {
+            val layoutMeasurer = TextMeasurer(createFontFamilyResolver(), density, layoutDirection, cacheSize = 128)
+            val groups = layoutLyrics(presentation.document, layoutMeasurer, layoutWidth, initialFontSize,
+                showSecondary, contentKey.romanization, contentKey.translation, options.typography,
+                options.translationLanguage) { ensureActive() }
+            val footer = layoutLyricFooter(footerContent, layoutMeasurer, layoutWidth, initialFontSize, options.typography)
+            val empty = if (groups.isEmpty()) layoutMeasurer.measure("暂无可用歌词", options.typography.textStyle(18f)) else null
+            InitialLyricLayout(groups, footer, empty)
+        }
+    }
     val scroll = rememberScrollableState { delta -> viewport.scroll(delta); delta }
     val hovering = pointer.position?.let { point -> viewport.hits.any { it.bounds.contains(point) } } == true
-    Canvas(modifier.fillMaxSize().clipToBounds().lyricHover(pointer)
+    Canvas(modifier.fillMaxSize().onSizeChanged { canvasSize = it }.clipToBounds().lyricHover(pointer)
         .pointerHoverIcon(if (hovering) PointerIcon.Hand else PointerIcon.Default)
         .scrollable(scroll, Orientation.Vertical)
         .lyricPointerScroll(scroll)
@@ -103,8 +135,22 @@ internal fun NativeLyricsSurface(presentation: LyricsPresentation, options: Rend
         val seek = clock.discontinuity
         val fontSize = options.typography.fontSize(size.width / density.density)
         val margin = horizontalPaddingDp?.let { it * density.density } ?: (size.width * .075f)
-        val width = (size.width - margin * 2).roundToInt().coerceAtLeast(1)
-        if (cache.width != width || cache.fontSize != fontSize) {
+        val width = lyricLayoutWidth(size.width, horizontalPaddingDp?.let { it * density.density })
+        if (cache.width < 0) {
+            viewport.hits = emptyList()
+            val prepared = initialLayout?.takeIf { size.width == canvasWidth && width == layoutWidth }
+            if (prepared == null) {
+                if (options.background) drawFluidBackground(presentation.palette, 0f)
+                return@Canvas
+            }
+            cache.width = width
+            cache.fontSize = fontSize
+            cache.variants[contentKey] = prepared.groups
+            cache.footer = prepared.footer
+            cache.footerContent = footerContent
+            cache.emptyLabel = prepared.emptyLabel
+            painter.clearTextCache()
+        } else if (cache.width != width || cache.fontSize != fontSize) {
             cache.width = width
             cache.fontSize = fontSize
             cache.variants.clear()
@@ -146,8 +192,8 @@ internal fun NativeLyricsSurface(presentation: LyricsPresentation, options: Rend
         cache.backgroundTime += dt * if (position != cache.backgroundPosition) 1f else 0f
         cache.backgroundPosition = position
         if (options.background) drawFluidBackground(presentation.palette, if (options.reducedMotion) 0f else cache.backgroundTime)
-        if (cache.groups.isEmpty() && !presentation.loading) {
-            val empty = measurer.measure(AnnotatedString("暂无可用歌词"), options.typography.textStyle(18f))
+        val empty = cache.emptyLabel
+        if (cache.groups.isEmpty() && !presentation.loading && empty != null) {
             drawText(empty, color = lyricColor.copy(alpha = if (adaptiveInk) 1f else .6f),
                 topLeft = Offset((size.width - empty.size.width) / 2, size.height * .35f))
         }
@@ -227,6 +273,12 @@ internal fun NativeLyricsSurface(presentation: LyricsPresentation, options: Rend
     }
 }
 
+private fun lyricLayoutWidth(canvasWidth: Float, horizontalPaddingPx: Float?) =
+    (canvasWidth - 2 * (horizontalPaddingPx ?: (canvasWidth * .075f))).roundToInt().coerceAtLeast(1)
+
+private data class InitialLyricLayout(val groups: List<GroupLayout>, val footer: LyricFooterLayout?,
+    val emptyLabel: TextLayoutResult?)
+
 private class LayoutCache {
     var width = -1
     var fontSize = -1f
@@ -234,6 +286,7 @@ private class LayoutCache {
     val variants = mutableMapOf<LyricContentKey, List<GroupLayout>>()
     var footer: LyricFooterLayout? = null
     var footerContent: LyricFooterContent? = null
+    var emptyLabel: TextLayoutResult? = null
     var lastFrame = 0L
     var backgroundTime = 0f
     var backgroundPosition = 0L

@@ -169,12 +169,12 @@ internal fun rememberImmersivePlayerPalette(layers: List<ImmersiveArtworkLayer>,
     }
 }
 
+internal val immersivePlayerShader = PlayerRenderResource(ImmersiveCoverRenderer::makeEffect)
+
 @Composable
 internal fun rememberPlayerImmersiveArtwork(presentation: LyricsPresentation, mix: PlayerMix?,
     reducedMotion: Boolean): PlayerImmersiveArtwork {
-    val effect = remember { runCatching { ImmersiveCoverRenderer.makeEffect() }.getOrNull() }
-        ?: return PlayerImmersiveArtwork()
-    DisposableEffect(effect) { onDispose { effect.close() } }
+    val effect = immersivePlayerShader.rememberValue() ?: return PlayerImmersiveArtwork()
     val cache = remember { LinkedHashMap<ImageBitmap, ImmersiveCover?>(4, .75f, true) }
     val source = if (presentation.artworkLoading) null else MixArtwork(presentation.artwork, presentation.lyricGlowColor)
     val current = rememberPreparedArtwork(source, effect, cache)?.artwork

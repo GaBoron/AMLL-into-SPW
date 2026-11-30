@@ -34,6 +34,8 @@ import androidx.compose.ui.window.Popup
 import androidx.compose.ui.window.PopupPositionProvider
 import androidx.compose.ui.window.PopupProperties
 import com.kyant.backdrop.Backdrop
+import com.kyant.backdrop.backdrops.LayerBackdrop
+import com.kyant.backdrop.backdrops.layerBackdrop
 import com.kyant.backdrop.drawBackdrop
 import com.kyant.backdrop.effects.blur
 import com.kyant.backdrop.effects.lens
@@ -84,6 +86,10 @@ internal class PlayerGlassPopups {
 
 internal val LocalPlayerGlassPopups = staticCompositionLocalOf<PlayerGlassPopups?> { null }
 internal val LocalPlayerGlassDark = staticCompositionLocalOf { true }
+
+/** The visible page and the menu backdrop replay one live display list. */
+internal fun Modifier.playerGlassBackdrop(backdrop: LayerBackdrop): Modifier =
+    layerBackdrop(backdrop).graphicsLayer()
 
 @Composable
 internal fun PlayerGlassPopupHost(host: PlayerGlassPopups, backdrop: Backdrop, reducedMotion: Boolean) {
@@ -147,7 +153,7 @@ private fun PlayerGlassPopup(entry: PlayerGlassPopupEntry, host: PlayerGlassPopu
             Box(widthModifier
                 .heightIn(max = maxHeight.coerceAtLeast(1.dp))
                 .semantics { contentDescription = "${entry.label} 液态玻璃弹层" }, propagateMinConstraints = true) {
-                if (!stackOwnsSurface) {
+                if (!stackOwnsSurface && frame.opacity > 0f) {
                     val bounds = frame.outline.bounds
                     Box(Modifier.matchParentSize().requiredSize(with(density) { bounds.width.coerceAtLeast(1f).toDp() },
                         with(density) { bounds.height.coerceAtLeast(1f).toDp() }).playerGlassSurface(backdrop, dark,

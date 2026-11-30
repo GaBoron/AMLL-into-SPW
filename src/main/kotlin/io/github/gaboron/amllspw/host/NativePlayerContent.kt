@@ -15,6 +15,9 @@ import io.github.gaboron.amllspw.ui.PlayerExtensionButtons
 import io.github.gaboron.amllspw.ui.PlayerMediaButton
 import io.github.gaboron.amllspw.ui.PlayerGlassMenuText
 import io.github.gaboron.amllspw.ui.LocalPlayerGlassDark
+import io.github.gaboron.amllspw.ui.ArtworkFlowRenderer
+import io.github.gaboron.amllspw.ui.immersivePlayerShader
+import io.github.gaboron.amllspw.ui.preloadPlayerIcons
 import java.lang.invoke.MethodType
 import java.lang.reflect.Method
 import java.lang.StackWalker
@@ -22,6 +25,9 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 
 /** Keeps the host theme provider while selecting either its original content or the rebuilt page. */
@@ -67,6 +73,15 @@ internal class NativePlayerContent(val target: NativePlayerTarget, private val n
         // The material getter reads snapshot state without entering a composition.
         // One owned collector keeps its setting synchronized with the page and native controls.
         preferenceCollection = CoroutineScope(Dispatchers.Default).launch(start = CoroutineStart.UNDISPATCHED) {
+            launch {
+                // Let the host finish its initial composition before optional rendering work.
+                delay(400)
+                runtime.preferences.options.first { it.rebuildPlayerPage }
+                preloadPlayerIcons { ensureActive() }
+                ArtworkFlowRenderer.shader.preload()
+                runtime.preferences.options.first { it.rebuildPlayerPage && it.immersiveCover }
+                immersivePlayerShader.preload()
+            }
             runtime.preferences.options.collect { rebuildPage = it.rebuildPlayerPage }
         }
         for ((layer, originalLayer) in chrome) {

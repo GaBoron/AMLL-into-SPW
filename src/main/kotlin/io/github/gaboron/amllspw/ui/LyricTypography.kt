@@ -30,12 +30,13 @@ internal data class LyricTypography(
     val weight: LyricFontWeight = LyricFontWeight.DEFAULT,
     val fontSizeSp: Int? = null,
     val customFont: CustomLyricFont? = null,
+    val bundledFamily: FontFamily? = null,
 ) {
     fun fontSize(viewportWidthDp: Float): Float =
         fontSizeSp?.toFloat() ?: (viewportWidthDp / 13.5f).coerceIn(24f, 42f)
 
     fun textStyle(sizeSp: Float) = TextStyle(
-        fontFamily = customFont?.family ?: weight.family,
+        fontFamily = customFont?.family ?: bundledFamily,
         fontWeight = customFont?.weight ?: weight.fontWeight,
         fontStyle = customFont?.style ?: FontStyle.Normal,
         fontSynthesis = FontSynthesis.None,

@@ -30,7 +30,9 @@ import androidx.compose.ui.unit.roundToIntRect
 import androidx.compose.ui.unit.sp
 import io.github.gaboron.amllspw.interop.PlayerExtensionClient
 import io.github.gaboron.amllspw.interop.PlayerExtensionClient.Control
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.withContext
 import java.util.UUID
 import kotlin.math.roundToInt
 
@@ -40,10 +42,10 @@ private const val TransitionMs = 180
 internal fun PlayerExtensionButtons(client: PlayerExtensionClient, side: Float,
     context: PlayerExtensionClient.Context, reducedMotion: Boolean) {
     val host = LocalPlayerGlassPopups.current ?: return
-    var panels by remember(client) { mutableStateOf(client.panels()) }
+    var panels by remember(client) { mutableStateOf(emptyList<PlayerExtensionClient.Panel>()) }
     LaunchedEffect(client) {
         while (true) {
-            panels = client.panels()
+            panels = withContext(Dispatchers.IO) { client.panels() }
             delay(400)
         }
     }

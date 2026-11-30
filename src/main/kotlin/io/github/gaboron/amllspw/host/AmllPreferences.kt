@@ -84,23 +84,25 @@ internal class AmllPreferences : AutoCloseable {
             val hadFont = requestedFontPath.isNotBlank()
             requestedFontPath = path
             val request = ++generation
-            mutable.value = next.copy(typography = next.typography.copy(
-                customFont = previous.typography.customFont.takeIf { path.isNotBlank() }))
-            if (path.isBlank()) {
-                lastFontFailure = null
-                if (hadFont) fontWorker.execute {
-                    if (synchronized(gate) { !closed && generation == request }) fontLoader.clear()
-                }
-            }
-            if (path.isNotBlank()) fontWorker.execute {
+            val pending = next.typography.copy(
+                customFont = previous.typography.customFont.takeIf { path.isNotBlank() },
+                bundledFamily = previous.typography.bundledFamily.takeIf { previous.typography.weight == next.typography.weight },
+            )
+            mutable.value = next.copy(typography = pending)
+            if (path.isBlank()) lastFontFailure = null
+            if (path.isNotBlank() || hadFont || pending.bundledFamily == null) fontWorker.execute {
                 if (synchronized(gate) { closed || generation != request }) return@execute
-                val loaded = runCatching { fontLoader.load(Path.of(path), next.typography.weight) }
+                if (path.isBlank()) fontLoader.clear()
+                val loaded = if (path.isNotBlank()) runCatching { fontLoader.load(Path.of(path), pending.weight) } else null
+                val custom = loaded?.getOrNull()
+                val bundled = pending.bundledFamily ?: if (custom == null) runCatching { pending.weight.family }
+                    .onFailure { System.err.println("AMLL: 内置歌词字体加载失败：${it.message}") }.getOrNull() else null
                 var warning: String? = null
                 synchronized(gate) {
                     if (!closed && generation == request) {
-                        mutable.value = next.copy(typography = next.typography.copy(customFont = loaded.getOrNull()))
-                        if (loaded.isSuccess) lastFontFailure = null
-                        else if (lastFontFailure != path) {
+                        mutable.value = next.copy(typography = pending.copy(customFont = custom, bundledFamily = bundled))
+                        if (loaded?.isSuccess == true) lastFontFailure = null
+                        else if (loaded != null && lastFontFailure != path) {
                             lastFontFailure = path
                             warning = "自定义歌词字体无法加载，已使用内置字体：${loaded.exceptionOrNull()?.message}"
                         }

@@ -18,7 +18,8 @@ internal fun PlayerBackground(presentation: LyricsPresentation, reducedMotion: B
     LaunchedEffect(presentation.trackKey, presentation.backgroundArtwork, presentation.artworkLoading) {
         if (!presentation.artworkLoading) artwork = presentation.backgroundArtwork
     }
-    val flow = remember { runCatching { ArtworkFlowRenderer() }.getOrNull() }
+    val effect = ArtworkFlowRenderer.shader.rememberValue()
+    val flow = remember(effect) { effect?.let { runCatching { ArtworkFlowRenderer(it) }.getOrNull() } }
     val fallbackColors = if (flow == null) List(4) { index ->
         animateColorAsState(Color(presentation.palette.getOrElse(index) { 0xff233149.toInt() }),
             tween(if (reducedMotion) 0 else 1600)).value
