@@ -12,6 +12,7 @@
 </p>
 
 <p align="center">
+  <a href="https://gaboron.github.io/AMLL-into-SPW/">项目官网</a> ·
   <a href="https://github.com/GaBoron/AMLL-into-SPW/releases/latest">下载插件</a> ·
   <a href="docs/功能说明.md">功能详解</a> ·
   <a href="https://github.com/GaBoron/AMLL-into-SPW/issues">问题反馈</a> ·
@@ -25,8 +26,6 @@
 | 逐字动态歌词 | 沉浸式封面与混音切歌 |
 | --- | --- |
 | [![播放页中的歌词随时间逐字亮起并滚动](site/assets/readme/hero.gif)](site/assets/demos/hero.mp4) | [![混音时背景先变化，下一首的封面与歌词配色随后接入](site/assets/readme/immersive.gif)](site/assets/demos/immersive.mp4) |
-
-画面由插件原生播放页以演示时间轴渲染。右侧封面影像为 [Cosmic Reef，NASA, ESA and STScI](https://science.nasa.gov/image-detail/stsci-h-p2016a-m-2000x1374-1/)。
 
 ## ✨ 功能亮点
 
@@ -54,10 +53,6 @@
 3. 进入 SPW 播放界面即可查看歌词，并可在插件设置中调整显示效果。
 
 停用插件后会恢复 SPW 原有歌词界面，并关闭相关接口、清理外部信息。
-
-## 项目网站
-
-静态站点位于 [`site/`](site/)，在本地打开 `site/index.html` 即可预览。GitHub Pages 的发布源选用 **GitHub Actions**，推送站点改动到 `main` 后由 [Pages 工作流](.github/workflows/pages.yml) 部署。原生演示素材的更新方法见 [网站演示素材](tools/site-preview/README.md)。
 
 ## 🔌 与其他插件互通
 
