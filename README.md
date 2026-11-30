@@ -1,3 +1,5 @@
+<p align="center"><img src="site/assets/logo.svg" width="64" height="64" alt=""></p>
+
 <h1 align="center">AMLL into SPW</h1>
 
 <p align="center">

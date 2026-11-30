@@ -64,7 +64,7 @@ img { display: block; max-inline-size: 100%; }
   white-space: nowrap;
 }
 
-.brand img { flex: none; border-radius: .42rem; }
+.brand img { flex: none; }
 
 .download-link {
   display: inline-flex;

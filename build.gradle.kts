@@ -54,6 +54,11 @@ tasks.named<Jar>("jar") {
     }
 }
 
+val readmeFiles = copySpec {
+    from("README.md")
+    from("site/assets/logo.svg") { into("site/assets") }
+}
+
 val sourceArchive = tasks.register<Zip>("sourceArchive") {
     archiveFileName.set("amll-into-spw-${project.version}-source.zip")
     destinationDirectory.set(layout.buildDirectory.dir("distributions"))
@@ -62,13 +67,15 @@ val sourceArchive = tasks.register<Zip>("sourceArchive") {
     from("gradle") { into("gradle") }
     from("docs") { into("docs") }
     from("licenses") { into("licenses") }
-    from("build.gradle.kts", "settings.gradle.kts", "gradle.properties", "gradlew", "gradlew.bat", ".gitignore", "README.md", "LICENSE", "THIRD_PARTY_NOTICES.md")
+    from("build.gradle.kts", "settings.gradle.kts", "gradle.properties", "gradlew", "gradlew.bat", ".gitignore", "LICENSE", "THIRD_PARTY_NOTICES.md")
+    with(readmeFiles)
 }
 
 tasks.named<Zip>("plugin") {
     dependsOn(sourceArchive)
     archiveFileName.set("amll-into-spw-${project.version}.spmod")
-    from("LICENSE", "README.md", "THIRD_PARTY_NOTICES.md")
+    from("LICENSE", "THIRD_PARTY_NOTICES.md")
+    with(readmeFiles)
     into("licenses") { from("licenses") }
     into("source") { from(sourceArchive); from(dependencySources) }
 }

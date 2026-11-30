@@ -1,0 +1,13 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="80" height="80" viewBox="0 0 80 80"
+     role="img" aria-labelledby="logo-title logo-description">
+  <title id="logo-title">AMLL into SPW</title>
+  <desc id="logo-description">Three lyric bands form the letter A. The middle band is highlighted.</desc>
+  <rect x="2" y="2" width="76" height="76" rx="17" fill="#17334D"/>
+  <path fill="#6084A8" d="M15 22h19l-4 8H15q-1 0-1-1v-6q0-1 1-1z
+    M15 36h12l-4 8h-8q-1 0-1-1v-6q0-1 1-1z
+    M15 50h5l-4 8h-1q-1 0-1-1v-6q0-1 1-1z"/>
+  <path fill="#789FBC" d="M49 22h15q1 0 1 1v6q0 1-1 1H53z
+    M55 36h8q1 0 1 1v6q0 1-1 1h-4z"/>
+  <path fill="#A6CDEC" d="M39 22h5l4 8H35z M25 50h8l-4 8h-8z M49 50h8l4 8h-8z"/>
+  <path fill="#D0E9FF" d="M32 36h18l4 8H28z"/>
+</svg>
