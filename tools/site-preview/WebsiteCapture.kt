@@ -157,12 +157,15 @@ fun main(args: Array<String>) {
             lyricColor = reef.lyric, lyricGlowColor = reef.glow, document = echo.document)
         val mix = PlayerMix(1, moon.trackKey, "new-moon", MixArtwork(moon.artwork, moon.lyricColor), 3_200,
             MixArtwork(updated.artwork, updated.lyricColor))
-        if (selected.isEmpty() || "immersive" in selected) capture(root, "immersive", 9, CaptureState(moon, 2_000), immersive = true) { ms ->
-            when {
-                ms < 1_350 -> CaptureState(moon, 2_000 + ms)
-                ms < 3_400 -> CaptureState(moon, 2_000 + ms, mix = mix)
-                ms < 5_350 -> CaptureState(updated, ms - 3_100, generation = 1, mix = mix.copy(phase = MixPhase.Handoff))
-                else -> CaptureState(updated, ms - 3_100, generation = 1, mix = mix.copy(phase = MixPhase.Finished))
+        for ((clip, immersive) in listOf("immersive" to true, "standard" to false)) {
+            if (selected.isNotEmpty() && clip !in selected) continue
+            capture(root, clip, 9, CaptureState(moon, 2_000), immersive = immersive) { ms ->
+                when {
+                    ms < 1_350 -> CaptureState(moon, 2_000 + ms)
+                    ms < 3_400 -> CaptureState(moon, 2_000 + ms, mix = mix)
+                    ms < 5_350 -> CaptureState(updated, ms - 3_100, generation = 1, mix = mix.copy(phase = MixPhase.Handoff))
+                    else -> CaptureState(updated, ms - 3_100, generation = 1, mix = mix.copy(phase = MixPhase.Finished))
+                }
             }
         }
         if (selected.isEmpty() || "poetry" in selected) capture(root, "poetry", 7, CaptureState(instrumental.copy(poem = firstPoem), 900), immersive = true) { ms ->

@@ -15,6 +15,8 @@
   scroll-padding-top: 4.65rem;
 }
 
+:root[data-page-motion] { scroll-behavior: smooth; }
+
 *, *::before, *::after { box-sizing: border-box; }
 [hidden] { display: none !important; }
 body, h1, h2, h3, h4, p, figure, ol { margin: 0; }
@@ -31,6 +33,10 @@ img { display: block; max-inline-size: 100%; }
 }
 
 .showcase { --copy-width: var(--media-width); }
+
+[data-page-motion] .parallax-layer {
+  transform: translateY(calc(var(--parallax, 0) * var(--parallax-travel, 0px)));
+}
 
 .skip-link {
   position: fixed;
@@ -137,10 +143,10 @@ img { display: block; max-inline-size: 100%; }
   inset: 20% -10% -12%;
   background: radial-gradient(ellipse at 74% 28%, rgba(94, 151, 202, .25), transparent 45%),
     radial-gradient(ellipse at 25% 60%, #c3dbf4 0%, transparent 52%);
-  transform: translateY(calc(var(--parallax, 0) * 8rem));
+  --parallax-travel: 10rem;
 }
 
-.hero-copy { text-align: center; }
+.hero-copy { --parallax-travel: 1.5rem; text-align: center; }
 .product-name { margin-bottom: .57rem; font-size: clamp(1.12rem, 2.2vw, 1.7rem); font-weight: 650; }
 h1, h2, h3 { font-weight: 650; line-height: 1.15; text-wrap: balance; }
 h1 { font-size: 5rem; }
@@ -149,8 +155,8 @@ h2 { font-size: 4rem; }
 .actions { justify-content: center; flex-wrap: wrap; gap: .8rem; margin-top: 1.45rem; }
 /* Keep the caption in the same moving layer as its frame. */
 .hero-showcase {
-  margin-top: clamp(2.8rem, 6.2vw, 5.2rem);
-  transform: translateY(calc(var(--parallax, 0) * -2.5rem));
+  --parallax-travel: -2.5rem;
+  margin-top: clamp(4.25rem, 6.2vw, 5.2rem);
 }
 
 .film {
@@ -189,6 +195,7 @@ h2 { font-size: 4rem; }
 }
 
 .story-heading { margin-bottom: clamp(2.9rem, 5.8vw, 5rem); }
+.story-heading h2 { --parallax-travel: -.85rem; }
 .section-label { margin-bottom: clamp(.95rem, 1.7vw, 1.35rem); color: var(--blue); font-size: 1.1rem; font-weight: 650; }
 
 .story-heading > p:last-child {
@@ -211,7 +218,7 @@ h2 { font-size: 4rem; }
 }
 
 .feature-panel + .feature-panel { margin-top: clamp(1.45rem, 3vw, 2.25rem); }
-.panel-wash { inset: -30%; transform: translateY(calc(var(--parallax, 0) * 9rem)); }
+.panel-wash { --parallax-travel: 9rem; inset: -30%; }
 .voices-panel .panel-wash { background: radial-gradient(ellipse at 73% 58%, #e8d7ca, transparent 55%); }
 
 .annotation-panel {
@@ -223,7 +230,8 @@ h2 { font-size: 4rem; }
 .annotation-panel .panel-wash { background: radial-gradient(ellipse at 40% 58%, #cfdef3, transparent 59%); }
 .poetry-panel .panel-wash { background: radial-gradient(ellipse at 73% 64%, #d2d9ed, transparent 51%); }
 
-.panel-copy { grid-area: copy; }
+.panel-copy { --parallax-travel: -1.75rem; grid-area: copy; }
+.annotation-panel .panel-copy { --parallax-travel: 1.75rem; }
 .panel-copy h3 { max-width: 10em; font-size: clamp(1.7rem, 3.3vw, 3rem); }
 .panel-copy p { max-width: 21em; margin-top: 1rem; color: var(--muted); font-size: 1.0625rem; }
 .feature-panel .film { grid-area: film; border-radius: clamp(.85rem, 2vw, 1.35rem); }
@@ -237,6 +245,8 @@ h2 { font-size: 4rem; }
 .scroll-story {
   --scene-viewport: calc(100svh - var(--header-height));
   --scene-travel: clamp(18rem, 72svh, 48rem);
+  --scene-chrome: 13.5rem;
+  --scene-drift: 10svh;
 }
 
 .immersive-stage {
@@ -274,10 +284,37 @@ h2 { font-size: 4rem; }
 .immersive-showcase { width: min(86vw, 67rem); }
 
 [data-page-motion] .immersive-showcase {
-  width: min(80vw, 67rem, calc(max(10rem, var(--scene-viewport) - 9rem) * 1.6));
-  transform: translateY(calc((.5 - var(--story-progress, 0)) * 10svh))
+  width: min(80vw, 67rem, calc(max(7rem, var(--scene-viewport) - var(--scene-chrome)) * 1.6));
+  transform: translateY(calc((.5 - var(--story-progress, 0)) * var(--scene-drift)))
     scale(calc(.8 + var(--story-progress, 0) * .2));
 }
+
+.transition-choices {
+  display: flex;
+  width: fit-content;
+  gap: .2rem;
+  margin: 0 auto 1rem;
+  padding: .25rem;
+  border: 1px solid #ffffff40;
+  border-radius: 100vmax;
+  background: #101721e8;
+}
+
+.transition-choices button {
+  min-height: 2.35rem;
+  padding: .35rem .95rem;
+  border: 0;
+  border-radius: 100vmax;
+  color: #e4ebf5;
+  background: transparent;
+  font-size: .9rem;
+  font-weight: 600;
+  white-space: nowrap;
+}
+
+.transition-choices button:hover { background: #ffffff18; }
+.transition-choices button[aria-pressed="true"] { color: #162638; background: #afd3ff; }
+.transition-choices button:focus-visible { outline-offset: -3px; }
 
 .immersive .section-label { color: #a4cbff; }
 .immersive .story-heading > p:last-child, .immersive .film-caption, .player-notes { color: #c3cdd8; }
@@ -304,30 +341,39 @@ h2 { font-size: 4rem; }
 
 /* Keep the moving cards clear of the heading and the notes below. */
 [data-page-motion] .mode-comparison { padding-block: var(--card-travel); }
-[data-page-motion] .mode-comparison article:first-child {
-  transform: translateY(calc(var(--parallax, 0) * var(--card-travel) * -1));
-}
-[data-page-motion] .mode-comparison article:last-child {
-  transform: translateY(calc(var(--parallax, 0) * var(--card-travel)));
-}
+.mode-comparison article:first-child { --parallax-travel: calc(-1 * var(--card-travel)); }
+.mode-comparison article:last-child { --parallax-travel: var(--card-travel); }
 
 .player-modes h4 { margin-bottom: .6rem; color: #f5f7fa; font-size: 1.22rem; }
 .player-modes strong { color: #f5f7fa; }
 .player-extras { gap: 1rem clamp(1.25rem, 4vw, 3rem); margin-top: 1.6rem; }
 
 .details-grid {
+  --details-travel: clamp(1.55rem, 3.25vw, 3rem);
   display: grid;
   grid-template-columns: repeat(3, minmax(0, 1fr));
   gap: clamp(1.3rem, 3.7vw, 3rem);
   margin-top: clamp(2.75rem, 6.6vw, 5rem);
 }
 
+[data-page-motion] .details-grid { padding-block: var(--details-travel); }
 .details-grid > * { padding-top: 1.45rem; border-top: 1px solid #d8d8dd; }
+.details-grid article:nth-child(1) { --parallax-travel: calc(-1 * var(--details-travel)); }
+.details-grid article:nth-child(2) { --parallax-travel: var(--details-travel); }
+.details-grid article:nth-child(3) { --parallax-travel: calc(-.5 * var(--details-travel)); }
 .details-grid h3 { font-size: clamp(1.15rem, 2vw, 1.45rem); line-height: 1.3; }
 .details-grid p { margin-top: .58rem; color: var(--muted); }
 
 .install { padding-block: clamp(4.1rem, 8.65vw, 7.4rem); background: var(--surface); }
-.install-grid { display: grid; grid-template-columns: 1fr .95fr; align-items: center; gap: clamp(1.9rem, 6vw, 5rem); }
+.install-grid {
+  --install-travel: clamp(1.5rem, 3.15vw, 2.75rem);
+  display: grid;
+  grid-template-columns: 1fr .95fr;
+  align-items: center;
+  gap: clamp(1.9rem, 6vw, 5rem);
+}
+.install-intro { --parallax-travel: calc(-1 * var(--install-travel)); }
+.install-steps { --parallax-travel: var(--install-travel); }
 .install-requirements { margin-top: 1.15rem; color: var(--muted); }
 .install .button { margin-top: 1.35rem; }
 .install-steps { list-style: none; padding: 0; counter-reset: install-step; }
@@ -378,15 +424,21 @@ h2 { font-size: 4rem; }
     grid-template-areas: "copy" "film";
     gap: 1.55rem;
   }
+  .panel-copy { --parallax-travel: -.625rem; }
+  .annotation-panel .panel-copy { --parallax-travel: .625rem; }
   .panel-copy p { max-width: 32em; }
   .details-grid, .player-modes, .install-grid { grid-template-columns: minmax(0, 1fr); }
+  .details-grid { --details-travel: .65rem; }
+  [data-page-motion] .details-grid { row-gap: calc(1.3rem + 2 * var(--details-travel)); }
+  .install-grid { --install-travel: .7rem; }
   .mode-comparison { --card-travel: .75rem; }
   [data-page-motion] .mode-comparison { row-gap: calc(2 * var(--card-travel) + 1rem); }
   .scroll-story { --scene-travel: clamp(13rem, 48svh, 26rem); }
   [data-page-motion] .immersive-showcase {
-    width: min(90vw, calc(max(8rem, var(--scene-viewport) - 9rem) * 1.6));
+    width: min(90vw, calc(max(7rem, var(--scene-viewport) - var(--scene-chrome)) * 1.6));
   }
-  .hero-showcase { transform: translateY(calc(var(--parallax, 0) * -1.25rem)); }
+  .hero-copy { --parallax-travel: .85rem; }
+  .hero-showcase { --parallax-travel: -1.25rem; margin-top: clamp(2.8rem, 6.2vw, 5.2rem); }
 }
 
 @media (max-width: 575px) {
@@ -401,6 +453,13 @@ h2 { font-size: 4rem; }
   .film .hero-portrait { display: block; }
   .feature-panel { padding: 1.45rem; }
   .film-caption { font-size: .8125rem; }
+}
+
+@media (max-height: 520px) {
+  .scroll-story { --scene-chrome: 9rem; --scene-drift: 6svh; }
+  [data-page-motion] .immersive-stage { padding-block: .75rem; }
+  .transition-choices { margin-bottom: .55rem; }
+  .immersive-showcase .film-caption { margin-top: .55rem; }
 }
 
 @media (prefers-reduced-motion: reduce) {

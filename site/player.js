@@ -5,11 +5,14 @@ const videos = [...document.querySelectorAll("[data-demo]")];
 const sections = [...document.querySelectorAll("[data-parallax]")];
 const scrollStory = document.querySelector("[data-scroll-story]");
 const scrollFrame = scrollStory.querySelector("[data-scroll-frame]");
-const scrollFilm = scrollStory.querySelector("[data-scroll-film]");
-const wrapSeconds = Number(scrollFilm.dataset.wrapSeconds);
+const transitionChoices = scrollStory.querySelector("[data-transition-choices]");
+const transitionButtons = [...transitionChoices.querySelectorAll("[data-transition]")];
+const scrollFilms = [...scrollStory.querySelectorAll("[data-scroll-film]")];
+const wrapSeconds = Number(scrollStory.dataset.wrapSeconds);
 const visibleVideos = new Set();
 const visibleSections = new Set();
 
+let scrollFilm = scrollFilms.find((film) => !film.hidden);
 let motionOverride = null;
 let motionEnabled = !reducedMotion.matches;
 let storyVisible = false;
@@ -37,6 +40,17 @@ function renderScrollStory(progress) {
   if (Math.abs(scrollFilm.currentTime - target) >= 1 / 30) {
     scrollFilm.currentTime = target;
   }
+}
+
+function selectTransition(button) {
+  const film = scrollFilms.find((item) => item.dataset.scrollFilm === button.dataset.transition);
+  if (film === scrollFilm) return;
+
+  scrollFilm.hidden = true;
+  film.hidden = false;
+  scrollFilm = film;
+  transitionButtons.forEach((option) => option.setAttribute("aria-pressed", String(option === button)));
+  requestParallax();
 }
 
 function renderParallax() {
@@ -118,10 +132,14 @@ if ("IntersectionObserver" in window) {
 
   window.addEventListener("scroll", requestParallax, { passive: true });
   window.addEventListener("resize", requestParallax);
-  scrollFilm.addEventListener("loadedmetadata", requestParallax);
-  scrollFilm.addEventListener("seeked", requestParallax);
+  scrollFilms.forEach((film) => {
+    film.addEventListener("loadedmetadata", requestParallax);
+    film.addEventListener("seeked", requestParallax);
+  });
   document.addEventListener("visibilitychange", () => videos.forEach(syncVideo));
 
+  transitionChoices.hidden = false;
+  transitionButtons.forEach((button) => button.addEventListener("click", () => selectTransition(button)));
   motionToggle.hidden = false;
   motionToggle.addEventListener("click", () => {
     motionOverride = !motionEnabled;

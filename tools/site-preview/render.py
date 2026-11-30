@@ -19,6 +19,7 @@ CLIPS = {
     "voices": (270, 54, 15, LYRIC_CROP),
     "annotations": (270, 40, 15, LYRIC_CROP),
     "immersive": (270, 25, 24, None),
+    "standard": (270, 25, 24, None),
     "poetry": (210, 35, 18, LYRIC_CROP),
 }
 
@@ -70,7 +71,7 @@ def package_clip(scratch, name):
         left, top, right, bottom = crop
         video_filter = ["-vf", f"crop={right-left}:{bottom-top}:{left}:{top}"]
     # Short, fixed groups let the browser seek responsively in the scroll story.
-    seeking_options = ["-g", "10", "-keyint_min", "10", "-sc_threshold", "0"] if name == "immersive" else []
+    seeking_options = ["-g", "10", "-keyint_min", "10", "-sc_threshold", "0"] if name in ("immersive", "standard") else []
     command = [
         imageio_ffmpeg.get_ffmpeg_exe(), "-hide_banner", "-loglevel", "error", "-y",
         "-f", "image2pipe", "-framerate", str(FPS), "-vcodec", "mjpeg", "-i", "pipe:0",
