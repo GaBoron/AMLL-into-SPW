@@ -1,0 +1,155 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#fbfbfd">
+  <meta name="description" content="AMLL into SPW 为 Salt Player for Windows 带来逐字动态歌词、翻译与注音，以及可选的沉浸式播放页。">
+  <meta property="og:title" content="AMLL into SPW — 歌词，随音乐而动">
+  <meta property="og:description" content="在 Salt Player for Windows 里体验逐字动态歌词与沉浸式播放页。">
+  <meta property="og:type" content="website">
+  <title>AMLL into SPW — 歌词，随音乐而动</title>
+  <link rel="icon" href="./assets/favicon.png" type="image/png">
+  <link rel="stylesheet" href="./styles.css">
+  <script src="./player.js" defer></script>
+</head>
+<body id="top">
+  <a class="skip-link" href="#main">跳到主要内容</a>
+  <header class="site-header">
+    <nav class="container nav" aria-label="主导航">
+      <a class="brand" href="#top"><img src="./assets/favicon.png" width="28" height="28" alt="">AMLL into SPW</a>
+      <div class="nav-links">
+        <a class="nav-section" href="#experience">体验</a>
+        <a class="nav-section" href="#features">功能</a>
+        <a class="nav-section" href="#install">安装</a>
+        <a class="button button-small button-primary" href="https://github.com/GaBoron/AMLL-into-SPW/releases/latest">下载插件</a>
+      </div>
+    </nav>
+  </header>
+
+  <main id="main">
+    <section class="hero" aria-labelledby="hero-title">
+      <div class="container">
+        <div class="hero-copy">
+          <p class="product-name">AMLL into SPW</p>
+          <h1 id="hero-title">歌词，随音乐而动。</h1>
+          <p class="hero-intro">把逐字动态歌词和沉浸式播放页，<br class="narrow-break">带进 Salt Player for Windows。</p>
+          <div class="actions">
+            <a class="button button-primary" href="https://github.com/GaBoron/AMLL-into-SPW/releases/latest">下载插件</a>
+            <a class="button button-outline" href="#experience">体验动态歌词</a>
+          </div>
+        </div>
+
+        <figure class="experience" id="experience" aria-label="动态歌词网页演示">
+          <div class="player" data-player>
+            <div class="player-backdrop" aria-hidden="true"></div>
+            <div class="player-header">
+              <span>动态歌词</span>
+              <span class="demo-label">网页演示 · 无声</span>
+            </div>
+            <div class="player-body">
+              <div class="player-main">
+                <img class="artwork" src="./assets/earthrise.webp" alt="从月球轨道拍摄的蓝色地球升出月面" width="760" height="760" fetchpriority="high">
+                <div class="track">
+                  <p class="track-title">春江花月夜</p>
+                  <p class="track-artist">张若虚</p>
+                </div>
+                <div class="transport" data-interactive hidden>
+                  <input class="timeline" type="range" min="0" max="28.4" step="0.05" value="5" aria-label="演示进度">
+                  <div class="time-labels" aria-hidden="true"><span data-time>0:05</span><span>0:28</span></div>
+                  <div class="transport-buttons">
+                    <button class="icon-button" type="button" data-action="previous" aria-label="上一句">
+                      <img src="./assets/icon_rewind.svg" width="34" height="34" alt="">
+                    </button>
+                    <button class="icon-button play-button" type="button" data-action="play" aria-label="播放演示">
+                      <img class="play-icon" src="./assets/icon_play.svg" width="21" height="21" alt="">
+                      <img class="pause-icon" src="./assets/icon_pause.svg" width="21" height="21" alt="">
+                    </button>
+                    <button class="icon-button" type="button" data-action="next" aria-label="下一句">
+                      <img src="./assets/icon_forward.svg" width="34" height="34" alt="">
+                    </button>
+                  </div>
+                </div>
+              </div>
+
+              <div class="lyric-window">
+                <ol class="lyric-list" aria-label="春江花月夜节选">
+                  <li><button class="lyric-line" type="button" data-start="0" data-reading="chūn jiāng cháo shuǐ lián hǎi píng" disabled>春江潮水连海平</button></li>
+                  <li><button class="lyric-line is-current" type="button" data-start="4" data-reading="hǎi shàng míng yuè gòng cháo shēng" disabled>海上明月共潮生</button></li>
+                  <li><button class="lyric-line" type="button" data-start="8.3" data-reading="yàn yàn suí bō qiān wàn lǐ" disabled>滟滟随波千万里</button></li>
+                  <li><button class="lyric-line" type="button" data-start="13" data-reading="hé chù chūn jiāng wú yuè míng" disabled>何处春江无月明</button></li>
+                  <li><button class="lyric-line" type="button" data-start="18.1" data-reading="jiāng liú wǎn zhuǎn rào fāng diàn" disabled>江流宛转绕芳甸</button></li>
+                  <li><button class="lyric-line" type="button" data-start="23.3" data-reading="yuè zhào huā lín jiē sì xiàn" disabled>月照花林皆似霰</button></li>
+                </ol>
+              </div>
+            </div>
+            <div class="player-options" data-interactive hidden>
+              <button type="button" class="option-button" data-option="reading" aria-pressed="false">拼音</button>
+              <button type="button" class="option-button" data-option="immersive" aria-pressed="true">沉浸封面</button>
+            </div>
+          </div>
+          <figcaption class="experience-caption">
+            <span data-interactive hidden>点击诗句可跳转进度。</span>
+            <a href="https://science.nasa.gov/resource/apollo-8s-iconic-earthrise/">封面摄影 · NASA / Bill Anders</a>
+          </figcaption>
+        </figure>
+      </div>
+    </section>
+
+    <section class="features container" id="features" aria-labelledby="features-title">
+      <div class="section-heading">
+        <p class="section-label">播放体验</p>
+        <h2 id="features-title">从一个字，<br>到整个播放页。</h2>
+      </div>
+      <div class="features-grid">
+        <article class="feature">
+          <span class="feature-symbol symbol-beat" aria-hidden="true"><i></i><i></i><i></i><i></i></span>
+          <h3>听见每个字的节奏</h3>
+          <p>按歌词时间轴逐字高亮、平滑滚动。对唱分列两侧，背景人声在唱到时展开。点击歌词行，就能跳到那一句。</p>
+        </article>
+        <article class="feature">
+          <span class="feature-symbol symbol-reading" aria-hidden="true">字<small>あ</small></span>
+          <h3>唱得到，也读得懂</h3>
+          <p>翻译和注音可以分别显示。实验性离线注音支持日语、韩语和粤语，方便跟唱。</p>
+        </article>
+        <article class="feature">
+          <span class="feature-symbol symbol-cover" aria-hidden="true"></span>
+          <h3>让封面延伸到整个窗口</h3>
+          <p>开启重构播放页与沉浸式封面，让封面边缘融进背景。歌词与播放控件随画面调整颜色，横竖窗口也能自动适配。</p>
+        </article>
+      </div>
+      <a class="text-link" href="https://github.com/GaBoron/AMLL-into-SPW/blob/main/docs/%E5%8A%9F%E8%83%BD%E8%AF%B4%E6%98%8E.md">查看完整功能说明</a>
+    </section>
+
+    <section class="install" id="install" aria-labelledby="install-title">
+      <div class="container install-grid">
+        <div>
+          <p class="section-label">安装</p>
+          <h2 id="install-title">打开 SPW，<br>听一首试试。</h2>
+          <p class="install-requirements">适配 SPW 1.19.0 · Workshop API 0.1.0-dev23</p>
+          <a class="button button-primary" href="https://github.com/GaBoron/AMLL-into-SPW/releases/latest">下载最新版本</a>
+        </div>
+        <ol class="install-steps">
+          <li><span><strong>导入插件</strong>在 GitHub Releases 下载 .spmod，再通过 SPW 的插件安装功能导入。</span></li>
+          <li><span><strong>授予权限</strong>允许插件修改宿主类和读取曲库，然后启用插件。</span></li>
+          <li><span><strong>打开播放页</strong>开始播放并打开播放页。可在插件设置中开启重构播放页和沉浸式封面。</span></li>
+        </ol>
+      </div>
+    </section>
+  </main>
+
+  <footer class="site-footer">
+    <div class="container">
+      <div class="footer-top">
+        <a class="brand" href="#top"><img src="./assets/favicon.png" width="28" height="28" alt="">AMLL into SPW</a>
+        <nav class="footer-links" aria-label="项目链接">
+          <a href="https://github.com/GaBoron/AMLL-into-SPW">GitHub</a>
+          <a href="https://github.com/GaBoron/AMLL-into-SPW/releases">更新记录</a>
+          <a href="https://github.com/GaBoron/AMLL-into-SPW/issues">问题反馈</a>
+        </nav>
+      </div>
+      <p>AMLL into SPW 是采用 <a href="https://github.com/GaBoron/AMLL-into-SPW/blob/main/LICENSE">AGPL-3.0-only</a> 许可的独立社区项目。<a href="https://github.com/GaBoron/AMLL-into-SPW/blob/main/THIRD_PARTY_NOTICES.md">第三方组件与素材</a></p>
+    </div>
+  </footer>
+</body>
+</html>

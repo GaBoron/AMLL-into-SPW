@@ -22,6 +22,12 @@
 
 模糊封面多层交融的视觉方向、图层布局与旋转节奏参考 surfbryce 的 [Beautiful Lyrics](https://github.com/surfbryce/beautiful-lyrics/tree/61ac582da092311e893423269ca7f09003108705)，对应 [Shared.ts](https://github.com/surfbryce/beautiful-lyrics/blob/61ac582da092311e893423269ca7f09003108705/Extension/Source/LyricViews/Shared.ts) 与 [Shaders.ts](https://github.com/surfbryce/beautiful-lyrics/blob/61ac582da092311e893423269ca7f09003108705/Extension/Source/LyricViews/Shaders.ts)。纹理预处理、原生渲染与换曲过渡由本项目独立实现，未引入该项目的源码或资源。
 
+## 项目网站素材
+
+- 网页演示使用了上述 AMLL Player 的播放、暂停、后退及前进 SVG 图标，原文件位于 `src/main/resources/player/`。
+- 演示封面裁切自 Bill Anders 于阿波罗 8 号任务期间拍摄的 [Earthrise](https://science.nasa.gov/resource/apollo-8s-iconic-earthrise/)。来源为 NASA，适用 [NASA 影像使用指南](https://www.nasa.gov/nasa-brand-center/images-and-media/)。
+- 演示文本节选自唐代张若虚的《春江花月夜》。
+
 ## 菜单材质与动效
 
 更多、播放列表与歌词右键菜单的材质组合、留白、轮廓变形、内容过渡及开合弹簧移植或适配自 [Prism UI](https://github.com/chen08209/prism_ui/tree/63450c0ac0e8e1b2c0f3ed4ad7926dc94e083185)。源文件包括 [`liquid_glass.dart`](https://github.com/chen08209/prism_ui/blob/63450c0ac0e8e1b2c0f3ed4ad7926dc94e083185/lib/liquid_glass.dart)、[`popup.dart`](https://github.com/chen08209/prism_ui/blob/63450c0ac0e8e1b2c0f3ed4ad7926dc94e083185/lib/popup.dart) 和 [`goo.dart`](https://github.com/chen08209/prism_ui/blob/63450c0ac0e8e1b2c0f3ed4ad7926dc94e083185/lib/goo.dart)。上游由 chen08209 维护，采用 GPL-3.0，许可证见 `licenses/Prism-UI-GPL-3.0.txt`。

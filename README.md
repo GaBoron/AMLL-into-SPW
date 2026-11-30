@@ -45,6 +45,10 @@
 
 停用插件后会恢复 SPW 原有歌词界面，并关闭相关接口、清理外部信息。
 
+## 项目网站
+
+静态站点位于 [`site/`](site/)，在本地打开 `site/index.html` 即可预览。GitHub Pages 的发布源选用 **GitHub Actions**，推送站点改动到 `main` 后由 [Pages 工作流](.github/workflows/pages.yml) 部署。
+
 ## 🔌 与其他插件互通
 
 - **[原始 TTML 接口](docs/TTML互通.md)**：可接收完整歌词及声部、翻译、注音等信息；其他歌词插件也能接入。
