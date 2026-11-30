@@ -41,7 +41,7 @@
       </div>
 
       <figure class="showcase hero-showcase" id="experience">
-        <div class="film" data-depth-media>
+        <div class="film">
           <video class="hero-landscape" src="./assets/demos/hero.mp4" poster="./assets/demos/hero.webp" width="1248" height="780"
             aria-label="春江花月夜逐字歌词与横向播放页演示" muted playsinline loop preload="none" data-demo></video>
           <video class="hero-portrait" src="./assets/demos/portrait.mp4" poster="./assets/demos/portrait.webp" width="540" height="840"
@@ -58,16 +58,16 @@
       <div class="container story-heading">
         <p class="section-label">动态歌词</p>
         <h2 id="lyrics-title">一句一句跟唱，<br>也看得清不同声部。</h2>
-        <p>有逐字时间轴时，歌词随演唱渐亮，长音还会浮起发光。只有逐行时间轴时，插件按行高亮。点任意一句可以跳转，手动滚动浏览后会恢复自动跟随。</p>
+        <p>歌词随演唱逐字或逐行高亮，长音浮起发光。支持按句跳转、手动浏览、自动跟随和复制歌词。</p>
       </div>
 
       <article class="showcase feature-panel voices-panel" data-parallax>
         <div class="panel-wash" aria-hidden="true"></div>
         <div class="panel-copy">
           <h3>对唱与背景人声</h3>
-          <p>对唱歌词分别排在左右两侧。和声在唱到时从主句下方展开，唱过后收起。对带歌手标记或括号的歌词，可开启自动声部识别。</p>
+          <p>对唱歌词分列左右，和声随演唱展开和收起。支持从歌手标记和括号内容自动识别声部。</p>
         </div>
-        <div class="film" data-depth-media>
+        <div class="film">
           <video src="./assets/demos/voices.mp4" poster="./assets/demos/voices.webp" width="682" height="560"
             aria-label="左右对唱与背景人声展开的原生渲染演示" muted playsinline loop preload="none" data-demo></video>
         </div>
@@ -77,30 +77,20 @@
         <div class="panel-wash" aria-hidden="true"></div>
         <div class="panel-copy">
           <h3>原文、注音与翻译</h3>
-          <p>翻译和注音可以各自开关。上方标读音，下方看译文。已有逐字注音会优先保留，也可开启日语、韩语或粤语的实验性离线注音。</p>
+          <p>读音随原文同步高亮，译文独立显示。支持日语、韩语和粤语的实验性离线注音。</p>
         </div>
-        <div class="film" data-depth-media>
+        <div class="film">
           <video src="./assets/demos/annotations.mp4" poster="./assets/demos/annotations.webp" width="682" height="560"
             aria-label="日语逐字注音与中文译文开关的原生渲染演示" muted playsinline loop preload="none" data-demo></video>
         </div>
       </article>
-
-      <div class="container usage">
-        <h3>想重听一句，点一下就到。</h3>
-        <dl class="details-grid">
-          <div><dt>点按歌词</dt><dd>鼠标点击或轻触一句，播放跳到这行开头。</dd></div>
-          <div><dt>往前后翻看</dt><dd>滚轮、拖动或方向键都能浏览歌词。停止约三秒后，页面恢复跟随。</dd></div>
-          <div><dt>马上回到当前句</dt><dd>双击歌词区域，或按 <kbd>Home</kbd> 或 <kbd>Esc</kbd>，立即恢复跟随。</dd></div>
-        </dl>
-        <p>右键或长按打开歌词菜单，可切换注音、译文和底栏，也可复制整首原文或带译文的歌词。</p>
-      </div>
     </section>
 
     <section class="immersive" id="player" aria-labelledby="player-title">
       <div class="container story-heading">
         <p class="section-label">重构播放页</p>
         <h2 id="player-title">封面铺开，<br>整页进入下一首。</h2>
-        <p>开启沉浸式封面后，封面边缘融入整页。随滚动看到混音切歌的两个阶段：新背景先出现，下一首的封面随后接上，歌词与控件也跟着换色。</p>
+        <p>沉浸式封面将图像的颜色和纹理延伸到整页。混音切歌时，新背景先出现，封面随后接上，歌词与控件也跟着换色。</p>
       </div>
 
       <div class="scroll-story" data-scroll-story>
@@ -119,20 +109,20 @@
         </div>
       </div>
 
-      <div class="container player-notes">
+      <div class="container player-notes" data-parallax>
         <h3>一套歌词，两种播放页。</h3>
-        <div class="player-modes">
+        <div class="player-modes mode-comparison">
           <article>
-            <h4>沿用 SPW 播放页</h4>
-            <p>插件启用后，在 SPW 原有播放页就能使用动态歌词。播放控件和播放列表仍在原来的位置。</p>
+            <h4>SPW 原有播放页</h4>
+            <p>动态歌词融入 SPW 原有播放界面，沿用宿主的播放控件和播放列表。</p>
           </article>
           <article>
-            <h4>开启重构播放页</h4>
-            <p>在设置中开启后，横屏左右分列封面和歌词，竖屏把歌词放到小封面下方。点封面可隐藏歌词，竖屏会随之展开大封面和完整控制区。</p>
+            <h4>重构播放页</h4>
+            <p>横屏并排展示封面和歌词，竖屏以小封面为歌词留出空间。支持沉浸式封面和彩色歌词。</p>
           </article>
         </div>
         <div class="player-modes player-extras">
-          <p><strong>本地播放。</strong> 底部音量条显示实时频谱，也可从曲目菜单直达 SPW 曲库的歌手页和专辑页。</p>
+          <p><strong>本地播放。</strong> 支持实时频谱，以及 SPW 曲库的歌手页和专辑页跳转。</p>
           <p><strong>外部音源。</strong> 播放控制由音源插件提供。重构播放页会按音源的能力启用控件。</p>
         </div>
       </div>
@@ -142,7 +132,7 @@
       <div class="container story-heading">
         <p class="section-label">曲库与个性化</p>
         <h2 id="library-title">纯音乐里，<br>遇见一首诗。</h2>
-        <p>在纯音乐模式中，播放器可显示离线诗词。双击诗词可以换一首，也可以在设置里隐藏诗词，只保留纯音乐标题。</p>
+        <p>纯音乐播放页可以展示内置诗词，也可以只显示纯音乐标题。</p>
       </div>
 
       <article class="showcase feature-panel poetry-panel" data-parallax>
@@ -151,7 +141,7 @@
           <h3>纯音乐与诗词</h3>
           <p>从插件内置的诗词库取材，切换时保留当前播放状态。</p>
         </div>
-        <div class="film" data-depth-media>
+        <div class="film">
           <video src="./assets/demos/poetry.mp4" poster="./assets/demos/poetry.webp" width="682" height="560"
             aria-label="纯音乐播放页切换两首内置诗词的原生渲染演示" muted playsinline loop preload="none" data-demo></video>
         </div>
@@ -170,53 +160,6 @@
           <h3>保留你想看的信息</h3>
           <p>可隐藏已唱歌词、诗词和底栏。译文、音译与注音也能分别控制。底栏可查看歌词来源和其他插件提供的歌曲匹配信息。</p>
         </article>
-      </div>
-    </section>
-
-    <section class="story-section sources" id="sources" aria-labelledby="sources-title">
-      <div class="container">
-        <div class="story-heading">
-          <p class="section-label">歌词与互通</p>
-          <h2 id="sources-title">用你已经收藏的歌词。</h2>
-          <p>把同名 TTML 放到歌曲旁边，或继续使用音频标签和歌词插件。AMLL into SPW 按优先级选择可用的歌词，播放时保留原有音频和歌词文件。</p>
-        </div>
-        <div class="source-grid">
-          <article class="source-example">
-            <h3>歌曲与歌词同名</h3>
-            <p>把两个文件放到同一文件夹。播放歌曲时，会优先读取这个 TTML。</p>
-            <div class="track-files" aria-label="同一文件夹中的两个示例文件">
-              <code>春江花月夜.flac</code>
-              <code>春江花月夜.ttml</code>
-            </div>
-          </article>
-          <div class="source-order">
-            <h3>读取优先级</h3>
-            <ol>
-              <li>与歌曲同名的 TTML 文件</li>
-              <li>音频标签中的原始 TTML</li>
-              <li>同名 LRC 文件中的 TTML 内容</li>
-              <li>其他插件提供的原始 TTML</li>
-              <li>SPW 已解析的 SPL 或 LRC 歌词</li>
-            </ol>
-          </div>
-        </div>
-        <div class="details-grid integration">
-          <article>
-            <h3>原始 TTML</h3>
-            <p>接收逐字时间、声部、译文与注音。</p>
-            <a class="text-link" href="https://github.com/GaBoron/AMLL-into-SPW/blob/main/docs/TTML互通.md">原始 TTML 接口</a>
-          </article>
-          <article>
-            <h3>底栏信息</h3>
-            <p>其他插件可补充曲目匹配结果和歌词作者等资料。</p>
-            <a class="text-link" href="https://github.com/GaBoron/AMLL-into-SPW/blob/main/docs/底部信息栏接口.md">底栏接口</a>
-          </article>
-          <article>
-            <h3>播放页扩展</h3>
-            <p>允许插件为重构播放页提供入口、面板和频谱数据。</p>
-            <a class="text-link" href="https://github.com/GaBoron/AMLL-into-SPW/blob/main/docs/播放页扩展接口.md">播放页扩展接口</a>
-          </article>
-        </div>
       </div>
     </section>
 
