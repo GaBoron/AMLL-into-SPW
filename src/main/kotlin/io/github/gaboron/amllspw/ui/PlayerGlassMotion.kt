@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: AGPL-3.0-only
+// SPDX-License-Identifier: AGPL-3.0-only AND GPL-3.0-only
 // Adapted from Prism UI popup.dart (chen08209, GPL-3.0), revision 63450c0ac0e8e1b2c0f3ed4ad7926dc94e083185.
 package io.github.gaboron.amllspw.ui
 

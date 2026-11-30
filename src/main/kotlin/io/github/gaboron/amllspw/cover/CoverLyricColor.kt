@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-only
+// The hue-family selection is adapted from SPW Island. See THIRD_PARTY_NOTICES.md.
 package io.github.gaboron.amllspw.cover
 
 import java.awt.Color

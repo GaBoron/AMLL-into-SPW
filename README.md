@@ -27,6 +27,8 @@
 | --- | --- |
 | [![播放页中的歌词随时间逐字亮起并滚动](site/assets/readme/hero.gif)](site/assets/demos/hero.mp4) | [![混音时背景先变化，下一首的封面与歌词配色随后接入](site/assets/readme/immersive.gif)](site/assets/demos/immersive.mp4) |
 
+演示使用了 [Earthrise（NASA / Bill Anders）](https://science.nasa.gov/resource/apollo-8s-iconic-earthrise/)和 [Cosmic Reef（NASA, ESA, and STScI）](https://esahubble.org/images/heic2007a/)。两张影像均已裁切，Cosmic Reef 另随动画调色，采用 [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/)。[素材使用条款](THIRD_PARTY_NOTICES.md#官网与-readme-演示素材)
+
 ## ✨ 功能亮点
 
 | 功能 | 说明 |
@@ -66,4 +68,4 @@
 - [SPW Workshop API](https://github.com/Moriafly/spw-workshop-api)：插件与原生界面接入接口。
 - [Apple Music-like Lyrics](https://github.com/amll-dev/applemusic-like-lyrics)：歌词效果与交互设计参考。
 
-本项目是独立的社区项目，不代表上述项目的官方合作或支持。采用 **AGPL-3.0-only** 许可证；第三方组件见 [许可证说明](THIRD_PARTY_NOTICES.md)。
+本项目是独立社区项目，主要代码采用 **AGPL-3.0-only**。上游实现、随包依赖与演示素材的许可见 [第三方声明](THIRD_PARTY_NOTICES.md)。
