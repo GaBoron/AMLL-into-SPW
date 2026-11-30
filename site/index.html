@@ -22,48 +22,39 @@
         <a class="nav-section" href="#player">沉浸播放页</a>
         <a class="nav-section" href="#features">功能</a>
         <a class="nav-section" href="#install">安装</a>
-        <button class="motion-toggle" type="button" aria-label="页面动效" title="页面动效" aria-pressed="false" data-motion hidden></button>
-        <a class="button button-small button-primary" href="https://github.com/GaBoron/AMLL-into-SPW/releases/latest">下载插件</a>
+        <a class="download-link" href="https://github.com/GaBoron/AMLL-into-SPW/releases/latest">下载插件</a>
       </div>
     </nav>
   </header>
 
   <main id="main">
-    <section class="hero" aria-labelledby="hero-title" data-parallax>
-      <div class="hero-atmosphere parallax-layer" aria-hidden="true"></div>
-      <div class="container hero-copy parallax-layer">
+    <section class="hero" aria-labelledby="hero-title">
+      <div class="container hero-copy">
         <p class="product-name">AMLL into SPW</p>
         <h1 id="hero-title">歌词，随音乐而动。</h1>
         <p class="hero-intro">逐字歌词、同步注音和沉浸播放页，<br>都在 Salt Player for Windows 里。</p>
-        <div class="actions">
-          <a class="button button-primary" href="https://github.com/GaBoron/AMLL-into-SPW/releases/latest">下载插件</a>
-        </div>
       </div>
 
-      <figure class="showcase hero-showcase parallax-layer" id="experience">
+      <figure class="showcase hero-showcase" id="experience">
         <div class="film">
           <video class="hero-landscape" src="./assets/demos/hero.mp4" poster="./assets/demos/hero.webp" width="1248" height="780"
             aria-label="春江花月夜逐字歌词与横向播放页演示" muted playsinline loop preload="none" data-demo></video>
           <video class="hero-portrait" src="./assets/demos/portrait.mp4" poster="./assets/demos/portrait.webp" width="540" height="840"
             aria-label="春江花月夜逐字歌词与纵向播放页演示" muted playsinline loop preload="none" data-demo></video>
         </div>
-        <figcaption class="film-caption">
-          <span>原生渲染演示 · 无声</span>
-          <a href="#player">看滚动中的封面切换</a>
-        </figcaption>
+        <figcaption class="film-caption">原生渲染演示 · 无声</figcaption>
       </figure>
     </section>
 
     <section id="features" class="story-section" aria-labelledby="lyrics-title">
-      <div class="container story-heading" data-parallax>
+      <div class="container story-heading">
         <p class="section-label">动态歌词</p>
-        <h2 class="parallax-layer" id="lyrics-title">一句一句跟唱，<br>也看得清不同声部。</h2>
+        <h2 id="lyrics-title">一句一句跟唱，<br>也看得清不同声部。</h2>
         <p>歌词随演唱逐字或逐行高亮，长音浮起发光。支持按句跳转、手动浏览、自动跟随和复制歌词。</p>
       </div>
 
-      <article class="showcase feature-panel voices-panel" data-parallax>
-        <div class="panel-wash parallax-layer" aria-hidden="true"></div>
-        <div class="panel-copy parallax-layer">
+      <article class="showcase feature-panel">
+        <div class="panel-copy">
           <h3>对唱与背景人声</h3>
           <p>对唱歌词分列左右，和声随演唱展开和收起。支持从歌手标记和括号内容自动识别声部。</p>
         </div>
@@ -73,9 +64,8 @@
         </div>
       </article>
 
-      <article class="showcase feature-panel annotation-panel" data-parallax>
-        <div class="panel-wash parallax-layer" aria-hidden="true"></div>
-        <div class="panel-copy parallax-layer">
+      <article class="showcase feature-panel annotation-panel">
+        <div class="panel-copy">
           <h3>原文、注音与翻译</h3>
           <p>读音随原文同步高亮，译文独立显示。支持日语、韩语和粤语的实验性离线注音。</p>
         </div>
@@ -87,42 +77,43 @@
     </section>
 
     <section class="immersive" id="player" aria-labelledby="player-title">
-      <div class="container story-heading" data-parallax>
+      <div class="container story-heading">
         <p class="section-label">重构播放页</p>
-        <h2 class="parallax-layer" id="player-title">封面铺开，<br>整页进入下一首。</h2>
+        <h2 id="player-title">封面铺开，<br>整页进入下一首。</h2>
         <p>常规模式用两张封面交替滑入。沉浸模式先更换背景，再显出下一首的封面，歌词与控件也跟着换色。</p>
       </div>
 
-      <div class="scroll-story" data-scroll-story data-wrap-seconds="0.8">
-        <div class="immersive-stage" data-scroll-frame>
-          <div class="immersive-atmosphere" aria-hidden="true"></div>
-          <figure class="showcase immersive-showcase">
-            <div class="transition-choices" role="group" aria-label="切歌演示" data-transition-choices hidden>
-              <button type="button" data-transition="immersive" aria-pressed="true">沉浸切歌</button>
-              <button type="button" data-transition="standard" aria-pressed="false">常规切歌</button>
-            </div>
+      <div class="showcase">
+        <div class="transition-grid">
+          <figure>
             <div class="film">
               <video src="./assets/demos/immersive.mp4" poster="./assets/demos/immersive.webp" width="1248" height="780"
-                aria-label="沉浸式封面从背景预览到入场的原生渲染演示" muted playsinline preload="none" data-scroll-film="immersive"></video>
-              <video src="./assets/demos/standard.mp4" poster="./assets/demos/standard.webp" width="1248" height="780"
-                aria-label="常规封面交替滑入的原生渲染演示" muted playsinline preload="none" data-scroll-film="standard" hidden></video>
+                aria-label="背景和封面分两段入场的原生渲染演示" muted playsinline loop preload="none" data-demo></video>
             </div>
-            <figcaption class="film-caption">
-              <span>两种封面切换 · 适配 SPW 1.19.3 混音接口</span>
-              <a href="https://science.nasa.gov/image-detail/stsci-h-p2016a-m-2000x1374-1/">Cosmic Reef · NASA, ESA and STScI</a>
-            </figcaption>
+            <figcaption class="transition-label">沉浸切歌</figcaption>
+          </figure>
+          <figure>
+            <div class="film">
+              <video src="./assets/demos/standard.mp4" poster="./assets/demos/standard.webp" width="1248" height="780"
+                aria-label="常规封面交替滑入的原生渲染演示" muted playsinline loop preload="none" data-demo></video>
+            </div>
+            <figcaption class="transition-label">常规切歌</figcaption>
           </figure>
         </div>
+        <p class="film-caption transition-credit">
+          <span>适配 SPW 1.19.3 混音接口</span>
+          <a href="https://science.nasa.gov/image-detail/stsci-h-p2016a-m-2000x1374-1/">Cosmic Reef · NASA, ESA and STScI</a>
+        </p>
       </div>
 
-      <div class="container player-notes" data-parallax>
+      <div class="container player-notes">
         <h3>一套歌词，两种播放页。</h3>
         <div class="player-modes mode-comparison">
-          <article class="parallax-layer">
+          <article>
             <h4>SPW 原有播放页</h4>
             <p>动态歌词融入 SPW 原有播放界面，沿用宿主的播放控件和播放列表。</p>
           </article>
-          <article class="parallax-layer">
+          <article>
             <h4>重构播放页</h4>
             <p>横屏并排展示封面和歌词，竖屏以小封面为歌词留出空间。支持沉浸式封面和彩色歌词。</p>
           </article>
@@ -135,15 +126,14 @@
     </section>
 
     <section class="story-section library" aria-labelledby="library-title">
-      <div class="container story-heading" data-parallax>
+      <div class="container story-heading">
         <p class="section-label">曲库与个性化</p>
-        <h2 class="parallax-layer" id="library-title">纯音乐里，<br>遇见一首诗。</h2>
+        <h2 id="library-title">纯音乐里，<br>遇见一首诗。</h2>
         <p>纯音乐播放页可以展示内置诗词，也可以只显示纯音乐标题。</p>
       </div>
 
-      <article class="showcase feature-panel poetry-panel" data-parallax>
-        <div class="panel-wash parallax-layer" aria-hidden="true"></div>
-        <div class="panel-copy parallax-layer">
+      <article class="showcase feature-panel poetry-panel">
+        <div class="panel-copy">
           <h3>纯音乐与诗词</h3>
           <p>从插件内置的诗词库取材，切换时保留当前播放状态。</p>
         </div>
@@ -153,16 +143,16 @@
         </div>
       </article>
 
-      <div class="container details-grid" data-parallax>
-        <article class="parallax-layer">
+      <div class="container details-grid">
+        <article>
           <h3>让字更好读</h3>
           <p>默认使用思源黑体 SC，字号可随窗口自动变化。也可以选用本机字体、字号与字重，或让歌词从封面取色。</p>
         </article>
-        <article class="parallax-layer">
+        <article>
           <h3>决定页面有多动</h3>
           <p>模糊、逐字浮动、长音发光和弹簧滚动都可调整。启用减少动态效果后，保留歌词高亮。</p>
         </article>
-        <article class="parallax-layer">
+        <article>
           <h3>保留你想看的信息</h3>
           <p>可隐藏已唱歌词、诗词和底栏。译文、音译与注音也能分别控制。底栏可查看歌词来源和其他插件提供的歌曲匹配信息。</p>
         </article>
@@ -170,14 +160,13 @@
     </section>
 
     <section class="install" id="install" aria-labelledby="install-title">
-      <div class="container install-grid" data-parallax>
-        <div class="install-intro parallax-layer">
+      <div class="container install-grid">
+        <div>
           <p class="section-label">安装</p>
           <h2 id="install-title">打开 SPW，<br>听一首试试。</h2>
           <p class="install-requirements">基础要求为 SPW 1.19.0 与 Workshop API 0.1.0-dev23。</p>
-          <a class="button button-primary" href="https://github.com/GaBoron/AMLL-into-SPW/releases/latest">下载最新版本</a>
         </div>
-        <ol class="install-steps parallax-layer">
+        <ol class="install-steps">
           <li><span><strong>导入插件</strong>在 GitHub Releases 下载 .spmod，再通过 SPW 的插件安装功能导入。</span></li>
           <li><span><strong>授予权限</strong>允许插件修改宿主类和读取曲库，然后启用插件。</span></li>
           <li><span><strong>打开播放页</strong>开始播放即可查看歌词。重构播放页与沉浸式封面可在插件设置中开启。</span></li>
