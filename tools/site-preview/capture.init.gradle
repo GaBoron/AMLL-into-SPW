@@ -1,0 +1,16 @@
+gradle.projectsEvaluated {
+    def project = gradle.rootProject
+    def captureDir = new File(providers.gradleProperty('captureDir').get())
+    def clips = providers.gradleProperty('captureClips').map { it.split(',').toList() }.getOrElse([])
+    def regression = project.tasks.named('regressionTest', JavaExec)
+    project.extensions.getByName('kotlin').sourceSets.getByName('test').kotlin.srcDir(
+        project.file('tools/site-preview'))
+    project.tasks.register('captureWebsiteDemos', JavaExec) {
+        dependsOn project.tasks.named('testClasses')
+        classpath = regression.get().classpath
+        javaLauncher = regression.get().javaLauncher
+        mainClass = 'io.github.gaboron.amllspw.verify.WebsiteCaptureKt'
+        args = [captureDir.absolutePath] + clips
+        systemProperty 'java.awt.headless', 'true'
+    }
+}

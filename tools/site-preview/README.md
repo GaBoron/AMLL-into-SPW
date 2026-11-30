@@ -1,0 +1,11 @@
+# 网站演示素材
+
+网站用原生 Compose 播放页离屏渲染，使用仓库内的配色、字体和歌词动效。演示输入是设定好的时间轴、可分发的影像封面与插件内置诗词。浏览器播放无音轨的 MP4。封装时将片尾和片头短暂叠接，保持循环边界连续。
+
+需要项目使用的 JDK、Python、Pillow 和 imageio-ffmpeg。从仓库根目录运行，给中间帧指定仓库外的目录。
+
+```powershell
+python tools/site-preview/render.py "$env:TEMP/amll-site-capture"
+```
+
+使用 `--clip immersive` 只更新一个片段，可重复指定。已经导出原生帧时可加 `--encode-only`。MP4 与 WebP 封面输出到 `site/assets/demos/`。

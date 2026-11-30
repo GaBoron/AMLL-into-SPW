@@ -24,9 +24,10 @@
 
 ## 项目网站素材
 
-- 网页演示使用了上述 AMLL Player 的播放、暂停、后退及前进 SVG 图标，原文件位于 `src/main/resources/player/`。
-- 演示封面裁切自 Bill Anders 于阿波罗 8 号任务期间拍摄的 [Earthrise](https://science.nasa.gov/resource/apollo-8s-iconic-earthrise/)。来源为 NASA，适用 [NASA 影像使用指南](https://www.nasa.gov/nasa-brand-center/images-and-media/)。
-- 演示文本节选自唐代张若虚的《春江花月夜》。
+- 演示视频由 AMLL into SPW 原生渲染器生成，画面中的播放图标随播放器渲染，来源见上文的 Apple Music-like Lyrics。
+- 演示封面裁切自 NASA 的 [Earthrise（Bill Anders）](https://science.nasa.gov/resource/apollo-8s-iconic-earthrise/)与 [Earthset](https://www.nasa.gov/image-article/earthset/)，适用 [NASA 影像使用指南](https://www.nasa.gov/nasa-brand-center/images-and-media/)。
+- 沉浸背景与演示封面另使用裁切自哈勃望远镜影像的 [Cosmic Reef](https://science.nasa.gov/image-detail/stsci-h-p2016a-m-2000x1374-1/)，署名为 NASA, ESA and STScI。适用 [ESA/Hubble 使用条款](https://esahubble.org/copyright/)与 [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/)。
+- 演示文本包含唐代张若虚《春江花月夜》节选、演示用的对唱与注音文本，以及下文所列插件内置诗词。
 
 ## 菜单材质与动效
 

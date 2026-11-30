@@ -47,7 +47,7 @@
 
 ## 项目网站
 
-静态站点位于 [`site/`](site/)，在本地打开 `site/index.html` 即可预览。GitHub Pages 的发布源选用 **GitHub Actions**，推送站点改动到 `main` 后由 [Pages 工作流](.github/workflows/pages.yml) 部署。
+静态站点位于 [`site/`](site/)，在本地打开 `site/index.html` 即可预览。GitHub Pages 的发布源选用 **GitHub Actions**，推送站点改动到 `main` 后由 [Pages 工作流](.github/workflows/pages.yml) 部署。原生演示素材的更新方法见 [网站演示素材](tools/site-preview/README.md)。
 
 ## 🔌 与其他插件互通
 
