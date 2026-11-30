@@ -1,13 +1,43 @@
 const motionToggle = document.querySelector("[data-motion]");
 const reducedMotion = window.matchMedia("(prefers-reduced-motion: reduce)");
+const header = document.querySelector(".site-header");
 const videos = [...document.querySelectorAll("[data-demo]")];
 const sections = [...document.querySelectorAll("[data-parallax]")];
+const scrollStory = document.querySelector("[data-scroll-story]");
+const scrollFrame = scrollStory.querySelector("[data-scroll-frame]");
+const scrollFilm = scrollStory.querySelector("[data-scroll-film]");
+const wrapSeconds = Number(scrollFilm.dataset.wrapSeconds);
 const visibleVideos = new Set();
 const visibleSections = new Set();
 
 let motionOverride = null;
 let motionEnabled = !reducedMotion.matches;
+let storyVisible = false;
 let frameId = null;
+
+function scrollStoryProgress() {
+  const { top, height } = scrollStory.getBoundingClientRect();
+  const pinTop = header.getBoundingClientRect().height;
+  const travel = height - scrollFrame.getBoundingClientRect().height;
+  return travel > 0 ? Math.min(1, Math.max(0, (pinTop - top) / travel)) : 0;
+}
+
+function renderScrollStory(progress) {
+  scrollStory.style.setProperty("--story-progress", progress.toFixed(3));
+
+  if (scrollFilm.preload === "none") {
+    scrollFilm.preload = "auto";
+    scrollFilm.load();
+  }
+
+  if (!Number.isFinite(scrollFilm.duration) || scrollFilm.seeking) return;
+  // The clip's tail blends back to its opening for ordinary loops. The scroll
+  // story stops at the fully revealed cover, before that return begins.
+  const target = progress * Math.max(0, scrollFilm.duration - wrapSeconds);
+  if (Math.abs(scrollFilm.currentTime - target) >= 1 / 30) {
+    scrollFilm.currentTime = target;
+  }
+}
 
 function renderParallax() {
   frameId = null;
@@ -17,13 +47,16 @@ function renderParallax() {
     const progress = (top + (height - viewportHeight) / 2) / ((height + viewportHeight) / 2);
     return [section, Math.max(-1, Math.min(1, progress))];
   });
+  const storyProgress = storyVisible ? scrollStoryProgress() : null;
+
   for (const [section, offset] of offsets) {
     section.style.setProperty("--parallax", offset.toFixed(3));
   }
+  if (storyProgress !== null) renderScrollStory(storyProgress);
 }
 
 function requestParallax() {
-  if (!motionEnabled || frameId !== null || visibleSections.size === 0) return;
+  if (!motionEnabled || frameId !== null || (!storyVisible && visibleSections.size === 0)) return;
   frameId = requestAnimationFrame(renderParallax);
 }
 
@@ -42,12 +75,14 @@ function syncVideo(video) {
 
 function applyMotion() {
   motionEnabled = motionOverride ?? !reducedMotion.matches;
+  document.documentElement.toggleAttribute("data-page-motion", motionEnabled);
   motionToggle.setAttribute("aria-pressed", String(motionEnabled));
   if (motionEnabled) {
     requestParallax();
   } else {
     if (frameId !== null) cancelAnimationFrame(frameId);
     frameId = null;
+    scrollStory.style.removeProperty("--story-progress");
     sections.forEach((section) => section.style.removeProperty("--parallax"));
   }
   videos.forEach(syncVideo);
@@ -65,8 +100,11 @@ if ("IntersectionObserver" in window) {
 
   const parallaxObserver = new IntersectionObserver((entries) => {
     for (const { target, isIntersecting } of entries) {
-      if (isIntersecting) visibleSections.add(target);
-      else {
+      if (target === scrollStory) {
+        storyVisible = isIntersecting;
+      } else if (isIntersecting) {
+        visibleSections.add(target);
+      } else {
         visibleSections.delete(target);
         target.style.removeProperty("--parallax");
       }
@@ -76,9 +114,12 @@ if ("IntersectionObserver" in window) {
 
   videos.forEach((video) => videoObserver.observe(video));
   sections.forEach((section) => parallaxObserver.observe(section));
+  parallaxObserver.observe(scrollStory);
 
   window.addEventListener("scroll", requestParallax, { passive: true });
   window.addEventListener("resize", requestParallax);
+  scrollFilm.addEventListener("loadedmetadata", requestParallax);
+  scrollFilm.addEventListener("seeked", requestParallax);
   document.addEventListener("visibilitychange", () => videos.forEach(syncVideo));
 
   motionToggle.hidden = false;

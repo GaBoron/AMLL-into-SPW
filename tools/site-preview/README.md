@@ -9,3 +9,5 @@ python tools/site-preview/render.py "$env:TEMP/amll-site-capture"
 ```
 
 使用 `--clip immersive` 只更新一个片段，可重复指定。已经导出原生帧时可加 `--encode-only`。MP4 与 WebP 封面输出到 `site/assets/demos/`。
+
+更新首屏或沉浸切换视频时，脚本会同步导出 `site/assets/readme/` 中的 GIF。运行 `python tools/site-preview/render.py --readme-only` 可以从现有视频单独更新 README 动图。
