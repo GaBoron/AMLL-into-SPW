@@ -9,7 +9,7 @@ import java.util.jar.JarFile
 internal data class NativePlayerTarget(
     val page: Member,
     val caller: String,
-    val popups: Map<String, Member>,
+    val queue: Member?,
     val chrome: List<Chrome>,
     val glassEnabled: Member,
     val glassCaller: Member,
@@ -17,13 +17,20 @@ internal data class NativePlayerTarget(
     val sheetExpanded: Member,
     val sheetBottom: Member,
     val sheetProgress: Member,
-    val trackMenu: TrackMenu?,
+    val moreMenu: MoreMenu?,
 ) {
     data class Member(val owner: String, val name: String, val descriptor: String) {
         val parameters: List<String> get() = Type.getArgumentTypes(descriptor)
             .takeWhile { it.descriptor != COMPOSER }.map { it.className }
     }
-    data class TrackMenu(val builder: Member, val artists: Member)
+    data class MoreMenu(
+        val builder: Member,
+        val artistNames: Member?,
+        val library: Member,
+        val trackFlow: Member,
+        val mediaId: Member,
+        val playerState: Member,
+    )
     data class Chrome(val member: Member, val caller: String)
     private data class Call(val target: Member, val opcode: Int, val defaultMask: Int?)
     private data class Body(val member: Member, val access: Int, val markers: List<String>, val calls: List<Call>)
@@ -85,7 +92,6 @@ internal data class NativePlayerTarget(
                 }
                 require(contentSites.size == 1 && contentSites.single().first.member == page.member &&
                     contentSites.single().second.opcode == Opcodes.INVOKESTATIC) { "播放页面内容调用不唯一" }
-                val popups = popupTargets(bodies)
                 val surface = bodies.marked(SURFACE)
                 require(surface.member.owner == caller.member.owner) { "播放页面与主界面不属于同一容器" }
                 val glass = bodies.marked(GLASS)
@@ -161,58 +167,67 @@ internal data class NativePlayerTarget(
                     body.calls.any { it.target == bottom } && body.calls.any { it.target == progress } }) {
                     "播放页滑动进度来源已改变"
                 }
-                NativePlayerTarget(theme.member, page.member.owner, popups, listOf(
+                NativePlayerTarget(theme.member, page.member.owner, queue(bodies), listOf(
                     Chrome(coverContent, cover.member.owner),
                     Chrome(theme.member, mini.member.owner),
-                ), glassEnabled, glassSite.member, local, expanded, bottom, progress, trackMenu(jar, bodies, popups["more"]))
+                ), glassEnabled, glassSite.member, local, expanded, bottom, progress, moreMenu(jar, bodies))
             }
 
-        private fun popupTargets(bodies: List<Body>): Map<String, Member> =
-            listOf("more" to MORE, "queue" to QUEUE).mapNotNull { (role, marker) ->
-                runCatching {
-                    val entry = bodies.marked(marker)
-                    val descriptor = "(${POPUP_STATE}${COMPOSER}I)V"
-                    require(entry.member.descriptor == descriptor && entry.access and Opcodes.ACC_STATIC != 0)
-                    if (role == "more") return@runCatching role to entry.member
+        private fun queue(bodies: List<Body>): Member? = runCatching {
+            val entry = bodies.marked(QUEUE)
+            val descriptor = "(${POPUP_STATE}${COMPOSER}I)V"
+            require(entry.member.descriptor == descriptor && entry.access and Opcodes.ACC_STATIC != 0)
 
-                    // Bypass the queue window and render its stateful native content inside the
-                    // rebuilt page. Salt UI's queue popup invokes this wrapper with no defaults.
-                    val queueContent = bodies.single { body ->
-                        body.member.owner == entry.member.owner && body.member.descriptor ==
-                            "(${POPUP_STATE}Landroidx/compose/foundation/layout/ColumnScope;${COMPOSER}I)Lkotlin/Unit;"
-                    }.calls.single { call ->
-                        call.opcode == Opcodes.INVOKESTATIC && call.target.owner == entry.member.owner &&
-                            call.target.descriptor == descriptor
-                    }.target
-                    role to queueContent
-                }.onFailure { System.err.println("AMLL: 原生播放器 $role 菜单不可用：${it.message}") }.getOrNull()
-            }.toMap()
+            // Render the stateful native queue content in the rebuilt player's existing popup.
+            bodies.single { body ->
+                body.member.owner == entry.member.owner && body.member.descriptor ==
+                    "(${POPUP_STATE}Landroidx/compose/foundation/layout/ColumnScope;${COMPOSER}I)Lkotlin/Unit;"
+            }.calls.single { call ->
+                call.opcode == Opcodes.INVOKESTATIC && call.target.owner == entry.member.owner &&
+                    call.target.descriptor == descriptor
+            }.target
+        }.onFailure { System.err.println("AMLL: 播放列表不可用：${it.message}") }.getOrNull()
 
-        private fun trackMenu(jar: JarFile, bodies: List<Body>, more: Member?): TrackMenu? {
-            if (more == null) return null
-            return runCatching {
-                val builder = bodies.single { body ->
-                    val member = body.member
-                    member.owner == more.owner && member.descriptor.startsWith("($TRACK") &&
-                        NAVIGATOR in member.descriptor && member.descriptor.endsWith("$MENU_SCOPE)Lkotlin/Unit;") &&
-                        body.access and Opcodes.ACC_STATIC != 0 &&
-                        body.calls.any { it.target.name == "getDesktopLyrics" }
-                }.member
-                val libraryMenu = bodies.marked(LIBRARY_MENU)
-                // Use the library's own performing-artist accessor so separators and artist
-                // identities match the destinations users already see in SPW.
-                val artists = bodies.asSequence().filter { it.member.owner == libraryMenu.member.owner }
-                    .flatMap { it.calls.asSequence() }
-                    .filter { it.opcode == Opcodes.INVOKESTATIC && it.target.descriptor == "($TRACK)Ljava/util/List;" }
-                    .map { it.target }.distinct()
-                    .single { target ->
-                        jar.bodies(target.owner).single { it.member == target }.calls.any {
-                            it.target == Member("com/xuncorp/voxzen/data/entity/Track", "getArtist", "()Ljava/lang/String;")
-                        }
+        private fun moreMenu(jar: JarFile, bodies: List<Body>): MoreMenu? = runCatching {
+            val flyout = bodies.marked(MORE)
+            val media = "Lcom/xuncorp/pisces/PiscesMediaItem;"
+            val builderSignature = "($TRACK$media${NAVIGATOR}Ljava/awt/datatransfer/Clipboard;" +
+                "Lcom/xuncorp/voxzen/service/PlaybackLyricsContent;Ljava/lang/String;" +
+                "Landroidx/compose/runtime/State;$MENU_SCOPE)Lkotlin/Unit;"
+            // The builder is an ordinary lambda target. Its original call to Salt UI supplies
+            // optional arguments, so Workshop cannot replace the window at that call site.
+            val builder = bodies.single { body ->
+                body.member.owner == flyout.member.owner && body.member.descriptor == builderSignature &&
+                    body.access and Opcodes.ACC_STATIC != 0 &&
+                    body.calls.any { it.target.name == "getDesktopLyrics" }
+            }.member
+            val trackFlow = flyout.calls.single { it.opcode == Opcodes.INVOKEVIRTUAL &&
+                it.target.descriptor == "(Ljava/lang/String;)Lkotlinx/coroutines/flow/Flow;" }.target
+            val library = flyout.calls.single { it.opcode == Opcodes.INVOKESTATIC &&
+                it.target.descriptor == "()L${trackFlow.owner};" }.target
+            val mediaId = flyout.calls.single { it.opcode == Opcodes.INVOKEVIRTUAL &&
+                it.target.owner == "com/xuncorp/pisces/PiscesMediaItem" &&
+                it.target.descriptor == "()Ljava/lang/String;" }.target
+            val playerState = flyout.calls.single { it.opcode == Opcodes.INVOKESTATIC &&
+                it.target.owner.startsWith("com/xuncorp/pisces/") &&
+                it.target.descriptor == "()Lkotlinx/coroutines/flow/StateFlow;" }.target
+            MoreMenu(builder, artistNames(jar, bodies), library, trackFlow, mediaId, playerState)
+        }.onFailure { System.err.println("AMLL: 播放器更多菜单不可用：${it.message}") }.getOrNull()
+
+        private fun artistNames(jar: JarFile, bodies: List<Body>): Member? = runCatching {
+            val libraryMenu = bodies.marked(LIBRARY_MENU)
+            // Use the library's own performing-artist accessor so separators and artist
+            // identities match the destinations users already see in SPW.
+            bodies.asSequence().filter { it.member.owner == libraryMenu.member.owner }
+                .flatMap { it.calls.asSequence() }
+                .filter { it.opcode == Opcodes.INVOKESTATIC && it.target.descriptor == "($TRACK)Ljava/util/List;" }
+                .map { it.target }.distinct()
+                .single { target ->
+                    jar.bodies(target.owner).single { it.member == target }.calls.any {
+                        it.target == Member("com/xuncorp/voxzen/data/entity/Track", "getArtist", "()Ljava/lang/String;")
                     }
-                TrackMenu(builder, artists)
-            }.onFailure { System.err.println("AMLL: 播放器曲目导航不可用：${it.message}") }.getOrNull()
-        }
+                }
+        }.onFailure { System.err.println("AMLL: 播放器歌手导航不可用：${it.message}") }.getOrNull()
 
         private fun List<Body>.marked(marker: String): Body =
             singleOrNull { body -> body.markers.any { it.startsWith(marker) } } ?: error("无法唯一确认原生页面组件：$marker")

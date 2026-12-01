@@ -5,6 +5,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.unit.dp
 import com.xuncorp.spw.workshop.api.WorkshopApi
 import com.xuncorp.spw.workshop.api.hook.HookHandle
 import com.xuncorp.spw.workshop.api.UnstableSpwWorkshopApi
@@ -39,14 +40,12 @@ internal class NativePlayerContent(val target: NativePlayerTarget,
             .getDeclaredMethod(member.name, *type.parameterArray()).also { check(it.trySetAccessible()) }
     }
     private val original = method(target.page)
-    private val popups = target.popups.mapNotNull { (role, popup) ->
-        runCatching { role to NativePlayerPopup(method(popup), glassQueue = role == "queue") }.onFailure {
-            System.err.println("AMLL: 原生播放器 $role 菜单不可用：${it.message}")
-        }.getOrNull()
-    }.toMap()
-    private val trackNavigation = target.trackMenu?.let {
-        runCatching { NativeTrackNavigation(method(it.builder), method(it.artists)) }.onFailure { error ->
-            System.err.println("AMLL: 播放器曲目导航不可用：${error.message}")
+    private val queue = target.queue?.let { runCatching { method(it) }.onFailure { error ->
+        System.err.println("AMLL: 播放列表不可用：${error.message}")
+    }.getOrNull() }
+    private val moreMenu = target.moreMenu?.let { menu ->
+        runCatching { NativeMoreMenu(menu, loader, ::method) }.onFailure { error ->
+            System.err.println("AMLL: 播放器更多菜单不可用：${error.message}")
         }.getOrNull()
     }
     private val chrome = target.chrome.associateWith { method(it.member) }
@@ -90,10 +89,6 @@ internal class NativePlayerContent(val target: NativePlayerTarget,
                 layer.member.name, layer.caller.replace('/', '.'), layer.member.parameters) { call ->
                 Chrome(runtime, originalLayer, call.arguments)
             }
-        }
-        trackNavigation?.let { navigation ->
-            runCatching { handles += navigation.install { rebuilding(runtime) && popups["more"]?.isTrackMenuOpen() == true } }
-                .onFailure { System.err.println("AMLL: 播放器曲目导航接入失败：${it.message}") }
         }
         // Workshop rejects ordinary method hooks on composables. Override the native
         // material-mode getter so the host keeps its layout and content composition intact.
@@ -231,17 +226,21 @@ internal class NativePlayerContent(val target: NativePlayerTarget,
             readMode = { if (presentation.externalPlayback) null else runCatching { actions?.mode() }.getOrNull() },
             onMode = { mode -> runtime.localPlayerAction(presentation.trackKey) { actions?.mode(mode) } },
             pageMenu = { size ->
-                val popup = popups["more"]
-                if (popup != null) key(presentation.trackKey) {
-                    popup.Button("更多", "icon_more", size, size * .72f, presentation.trackKey.isNotBlank(),
-                        options.reducedMotion, allowTrackNavigation = !presentation.externalPlayback)
-                }
-                else PlayerMediaButton("更多", "icon_more", size, size * .72f, enabled = false) {}
+                val menu = moreMenu
+                if (menu != null) key(presentation.trackKey) {
+                    NativePlayerPopup("更多", "icon_more", size, size * .72f, presentation.trackKey.isNotBlank(),
+                        options.reducedMotion, width = 280.dp, hasSubmenus = true) { state ->
+                        menu.Content(!presentation.externalPlayback, state::dismiss)
+                    }
+                } else PlayerMediaButton("更多", "icon_more", size, size * .72f, enabled = false) {}
             },
             queue = { side, iconSize ->
-                val popup = popups["queue"]
-                if (popup != null) popup.Button("播放列表", "queue", side, iconSize,
-                    presentation.trackKey.isNotBlank() && !presentation.externalPlayback, options.reducedMotion)
+                val queueContent = queue
+                if (queueContent != null) NativePlayerPopup("播放列表", "queue", side, iconSize,
+                    presentation.trackKey.isNotBlank() && !presentation.externalPlayback, options.reducedMotion,
+                    width = 400.dp) { state ->
+                    queueContent.invoke(null, state, currentComposer, 0)
+                }
                 else PlayerMediaButton("播放列表", "queue", side, iconSize, enabled = false) {}
             },
             cornerControls = { size ->
