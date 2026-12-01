@@ -12,7 +12,9 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.ui.ImageComposeScene
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.GenericShape
 import androidx.compose.ui.input.pointer.PointerEventType
 import androidx.compose.ui.input.pointer.PointerType
 import androidx.compose.ui.unit.dp
@@ -24,6 +26,7 @@ import io.github.gaboron.amllspw.ui.LocalPlayerColor
 import io.github.gaboron.amllspw.ui.PlayerGlassPopupHost
 import io.github.gaboron.amllspw.ui.PlayerGlassPopups
 import io.github.gaboron.amllspw.ui.playerGlassBackdrop
+import io.github.gaboron.amllspw.ui.playerGlassSurface
 import org.jetbrains.skia.Bitmap
 
 internal fun verifyPlayerMoreMenu() {
@@ -99,5 +102,32 @@ internal fun verifyPlayerMoreMenu() {
     } finally {
         scene.close()
     }
-    println("Player more menu: first open, source tint, aligned rows, native submenu and page collapse passed")
+    verifyClosingGlassOutline()
+    println("Player more menu: source tint, aligned rows, submenu, page collapse and closing outline passed")
+}
+
+private fun verifyClosingGlassOutline() {
+    val base = 0xffb27a63.toInt()
+    val outline = GenericShape { size, _ -> addOval(Rect(Offset.Zero, size)) }
+    val scene = ImageComposeScene(width = 180, height = 160) {
+        val backdrop = rememberLayerBackdrop()
+        Box(Modifier.fillMaxSize()) {
+            Box(Modifier.fillMaxSize().playerGlassBackdrop(backdrop).background(Color(base)))
+            Box(Modifier.offset(46.dp, 40.dp).size(88.dp, 80.dp)
+                .playerGlassSurface(backdrop, dark = true, shape = { outline }, optics = { .08f },
+                    frost = { 4f }, opacity = { .8f }, merged = { false }, clipResult = { true },
+                    layer = { alpha = .8f }))
+        }
+    }
+    try {
+        scene.render().use { image ->
+            Bitmap.makeFromImage(image).use { pixels ->
+                check(pixels.getColor(90, 80) != base) { "The returning glass button did not render" }
+                val corners = listOf(47 to 41, 132 to 41, 47 to 118, 132 to 118)
+                check(corners.all { (x, y) -> pixels.getColor(x, y) == base }) {
+                    "The closing glass result leaked into the rectangular layer around the button"
+                }
+            }
+        }
+    } finally { scene.close() }
 }

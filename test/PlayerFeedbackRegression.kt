@@ -14,6 +14,8 @@ import androidx.compose.ui.ExperimentalComposeUiApi
 import androidx.compose.ui.ImageComposeScene
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.toComposeImageBitmap
 import androidx.compose.ui.input.pointer.PointerButton
@@ -23,6 +25,7 @@ import androidx.compose.ui.input.pointer.PointerIcon
 import androidx.compose.ui.input.pointer.PointerType
 import androidx.compose.ui.input.pointer.pointerHoverIcon
 import androidx.compose.ui.text.rememberTextMeasurer
+import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import io.github.gaboron.amllspw.cover.inkContrast
 import io.github.gaboron.amllspw.cover.inkLuminance
@@ -36,6 +39,7 @@ import io.github.gaboron.amllspw.ui.LyricLinePainter
 import io.github.gaboron.amllspw.ui.LyricsPresentation
 import io.github.gaboron.amllspw.ui.PlayerPage
 import io.github.gaboron.amllspw.ui.PlayerPointerIdle
+import io.github.gaboron.amllspw.ui.PlayerSurfacePaint
 import io.github.gaboron.amllspw.ui.PlayerMediaButtonContent
 import io.github.gaboron.amllspw.ui.RenderOptions
 import io.github.gaboron.amllspw.ui.layoutLyrics
@@ -56,9 +60,19 @@ internal fun verifyPlayerFeedback() {
     verifySkipRoll(1)
     verifyProgressHandoff()
     verifyRapidPlayerSkips()
+    verifyPlayerSurfaceCoverage()
     verifyPlayerClockTicks()
     verifyPointerHideAndRestore()
     println("Player feedback: lyric contrast, button motion, rapid skips, shared clock ticks and pointer idle passed")
+}
+
+private fun verifyPlayerSurfaceCoverage() {
+    val window = IntSize(2038, 1235)
+    val viewport = Size(2038f, 1169f)
+    val title = Rect(0f, 0f, 559f, 66f)
+    check(!PlayerSurfacePaint(viewport, title).covers(window))
+    check(!PlayerSurfacePaint(title.size, Rect(0f, 0f, viewport.width, viewport.height)).covers(window))
+    check(PlayerSurfacePaint(viewport, Rect(0f, 0f, viewport.width, viewport.height)).covers(window))
 }
 
 private fun verifyPlayerClockTicks() {

@@ -4,6 +4,7 @@ package io.github.gaboron.amllspw.host
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.CompositingStrategy
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.unit.dp
 import com.xuncorp.spw.workshop.api.WorkshopApi
@@ -18,6 +19,7 @@ import io.github.gaboron.amllspw.ui.PlayerMediaButton
 import io.github.gaboron.amllspw.ui.LocalPlayerGlassDark
 import io.github.gaboron.amllspw.ui.ArtworkFlowRenderer
 import io.github.gaboron.amllspw.ui.immersivePlayerShader
+import io.github.gaboron.amllspw.ui.monitorPlayerSurface
 import io.github.gaboron.amllspw.ui.preloadPlayerIcons
 import java.lang.invoke.MethodType
 import java.lang.reflect.Method
@@ -228,7 +230,12 @@ internal class NativePlayerContent(val target: NativePlayerTarget,
         val options by runtime.preferences.options.collectAsState()
         val presentation by runtime.presentation.collectAsState()
         val mix by runtime.mix.collectAsState()
-        PlayerPage(presentation, options, modifier.graphicsLayer { alpha = progress },
+        val surface = modifier.monitorPlayerSurface(presentation, mix?.phase, expanded, progress).graphicsLayer {
+            alpha = progress
+            // Keep recording the playback body separate from the host's title-bar cutout passes.
+            compositingStrategy = CompositingStrategy.Offscreen
+        }
+        PlayerPage(presentation, options, surface,
             pageExpanded = expanded,
             autoHidePointer = ownsPointer && runCatching { actions?.autoHidePointer() == true }.getOrDefault(false),
             mix = mix,

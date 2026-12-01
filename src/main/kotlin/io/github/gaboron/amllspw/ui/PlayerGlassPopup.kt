@@ -189,7 +189,7 @@ private fun PlayerGlassPopup(entry: PlayerGlassPopupEntry, host: PlayerGlassPopu
                             if (current.outline.merged) RoundedCornerShape(with(density) { current.radius.toDp() })
                             else GenericShape { _, _ -> addPath(current.outline.path, -current.outline.bounds.topLeft) }
                         }, optics = { current.optics }, frost = { current.frost }, opacity = { current.opacity },
-                        merged = { current.outline.merged }, layer = {
+                        merged = { current.outline.merged }, clipResult = { !opening && returning }, layer = {
                             translationX = current.outline.bounds.center.x - target.center.x
                             translationY = current.outline.bounds.center.y - target.center.y
                             alpha = current.opacity
@@ -206,7 +206,7 @@ private fun PlayerGlassPopup(entry: PlayerGlassPopupEntry, host: PlayerGlassPopu
                     translationY = current.rect.center.y - contentTarget.center.y
                     alpha = current.content
                     val sigma = current.contentBlur.dp.toPx()
-                    renderEffect = if (sigma > .1f) BlurEffect(sigma, sigma) else null
+                    renderEffect = if (alpha > .001f && sigma > .1f) BlurEffect(sigma, sigma) else null
                 }.drawWithContent {
                     val scale = (current.rect.width / contentTarget.width.coerceAtLeast(1f)).coerceAtLeast(.001f)
                     val center = contentTarget.center - target.topLeft
@@ -242,7 +242,7 @@ private fun PlayerGlassPopup(entry: PlayerGlassPopupEntry, host: PlayerGlassPopu
 
 internal fun Modifier.playerGlassSurface(backdrop: Backdrop, dark: Boolean, shape: () -> Shape,
     optics: () -> Float, frost: () -> Float, opacity: () -> Float, merged: () -> Boolean = { true },
-    shadowAlpha: () -> Float = { 1f }, layer: GraphicsLayerScope.() -> Unit = {}): Modifier =
+    shadowAlpha: () -> Float = { 1f }, clipResult: () -> Boolean = { false }, layer: GraphicsLayerScope.() -> Unit = {}): Modifier =
     drawBackdrop(backdrop = backdrop, shape = shape, effects = {
         val strength = optics()
         val brightness = 1f + (if (dark) .8f else .1f) * strength
@@ -255,7 +255,15 @@ internal fun Modifier.playerGlassSurface(backdrop: Backdrop, dark: Boolean, shap
             else HighlightStyle.Plain(color = Color.White.copy(alpha = .27f))) },
         shadow = { Shadow(29.dp, DpOffset(0.dp, 8.dp),
             Color.Black.copy(alpha = (if (dark) .177f else .118f) * shadowAlpha())) },
-        layerBlock = layer, onDrawSurface = {
+        layerBlock = {
+            layer()
+            // Clip the final filtered output, including the shadow and lens buffers,
+            // while the card is shrinking back into the source button.
+            if (clipResult()) {
+                this.shape = shape()
+                clip = true
+            }
+        }, onDrawSurface = {
             drawOutline(shape().createOutline(size, layoutDirection, this),
                 if (dark) Color(0xff444444).copy(alpha = .63f) else Color(0xfff9f9f9).copy(alpha = .55f))
         })
