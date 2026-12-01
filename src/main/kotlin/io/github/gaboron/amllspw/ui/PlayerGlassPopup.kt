@@ -15,16 +15,20 @@ import androidx.compose.ui.geometry.RoundRect
 import androidx.compose.ui.geometry.boundingRect
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.isFinite
 import androidx.compose.ui.graphics.BlurEffect
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.GraphicsLayerScope
 import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.TransformOrigin
+import androidx.compose.ui.graphics.drawOutline
 import androidx.compose.foundation.shape.GenericShape
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.drawscope.clipPath
+import androidx.compose.ui.layout.boundsInWindow
+import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.semantics.contentDescription
@@ -49,6 +53,7 @@ internal class PlayerGlassPopupEntry(val label: String, val dismiss: () -> Unit)
     var expanded by mutableStateOf(false)
     var content by mutableStateOf<(@Composable () -> Unit)?>(null)
     var source: (@Composable () -> Unit)? = null
+    var sourceColor by mutableStateOf(Color.White)
     var sourceHidden by mutableStateOf(false)
     var atPointer: Boolean = false
     var keepOnTrackChange: Boolean = false
@@ -63,14 +68,31 @@ internal class PlayerGlassPopups {
     val active: Boolean get() = entries.isNotEmpty()
     var current by mutableStateOf<PlayerGlassPopupEntry?>(null)
         private set
+    private var pageExpanded = true
 
     fun show(entry: PlayerGlassPopupEntry) {
+        if (!pageExpanded) {
+            entry.dismiss()
+            return
+        }
         if (current !== entry) current?.dismiss?.invoke()
         if (entry !in entries) entries += entry
         current = entry
     }
 
     fun dismiss() { entries.toList().forEach { it.dismiss() } }
+
+    fun setPageExpanded(expanded: Boolean) {
+        pageExpanded = expanded
+        if (!expanded) clear()
+    }
+
+    fun clear() {
+        for (entry in entries.toList()) {
+            entry.dismiss()
+            finished(entry)
+        }
+    }
 
     fun dismissForTrackChange() {
         entries.filterNot { it.keepOnTrackChange }.forEach { it.dismiss() }
@@ -86,6 +108,12 @@ internal class PlayerGlassPopups {
 
 internal val LocalPlayerGlassPopups = staticCompositionLocalOf<PlayerGlassPopups?> { null }
 internal val LocalPlayerGlassDark = staticCompositionLocalOf { true }
+
+internal fun Modifier.playerGlassAnchor(entry: PlayerGlassPopupEntry): Modifier = onGloballyPositioned {
+    val bounds = it.boundsInWindow(clipBounds = false)
+    if (bounds.width > 0 && bounds.height > 0 && bounds.topLeft.isFinite && bounds.bottomRight.isFinite)
+        entry.anchor = bounds.roundToIntRect()
+}
 
 /** The visible page and the menu backdrop replay one live display list. */
 internal fun Modifier.playerGlassBackdrop(backdrop: LayerBackdrop): Modifier =
@@ -203,7 +231,9 @@ private fun PlayerGlassPopup(entry: PlayerGlassPopupEntry, host: PlayerGlassPopu
                         translationX = glyph.center.x - target.center.x
                         translationY = glyph.center.y - target.center.y
                         alpha = current.glyphOpacity
-                    }, contentAlignment = Alignment.Center) { entry.source?.invoke() }
+                    }, contentAlignment = Alignment.Center) {
+                        CompositionLocalProvider(LocalPlayerColor provides entry.sourceColor) { entry.source?.invoke() }
+                    }
                 }
             }
         }
@@ -226,7 +256,8 @@ internal fun Modifier.playerGlassSurface(backdrop: Backdrop, dark: Boolean, shap
         shadow = { Shadow(29.dp, DpOffset(0.dp, 8.dp),
             Color.Black.copy(alpha = (if (dark) .177f else .118f) * shadowAlpha())) },
         layerBlock = layer, onDrawSurface = {
-            drawRect(if (dark) Color(0xff444444).copy(alpha = .63f) else Color(0xfff9f9f9).copy(alpha = .55f))
+            drawOutline(shape().createOutline(size, layoutDirection, this),
+                if (dark) Color(0xff444444).copy(alpha = .63f) else Color(0xfff9f9f9).copy(alpha = .55f))
         })
 
 internal class GlassPopupPosition(private val entry: PlayerGlassPopupEntry, private val margin: Int,

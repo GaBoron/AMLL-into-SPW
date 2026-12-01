@@ -17,7 +17,6 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ColorFilter
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.LayoutCoordinates
-import androidx.compose.ui.layout.boundsInWindow
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.loadSvgPainter
@@ -26,7 +25,6 @@ import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.roundToIntRect
 import androidx.compose.ui.unit.sp
 import io.github.gaboron.amllspw.interop.PlayerExtensionClient
 import io.github.gaboron.amllspw.interop.PlayerExtensionClient.Control
@@ -68,14 +66,16 @@ private fun PlayerExtensionButton(client: PlayerExtensionClient, panel: PlayerEx
     val currentContext by rememberUpdatedState(context)
     val motionReduced by rememberUpdatedState(reducedMotion)
     val iconSize = side * .60f
+    val color = LocalPlayerColor.current
     SideEffect {
         entry.width = panel.width.dp
         entry.keepOnTrackChange = panel.keepOnTrackChange
         entry.source = { ExtensionIcon(panel.svg, null, Modifier.size(iconSize.dp)) }
+        entry.sourceColor = color
     }
     DisposableEffect(entry) { onDispose { entry.dismiss() } }
 
-    Box(Modifier.onGloballyPositioned { entry.anchor = it.boundsInWindow().roundToIntRect() }
+    Box(Modifier.playerGlassAnchor(entry)
         .graphicsLayer { alpha = if (entry.sourceHidden) 0f else 1f }) {
         PlayerMediaButtonContent(panel.label, side, iconSize, true, reducedMotion, icon = { modifier, alpha ->
             ExtensionIcon(panel.svg, panel.label, modifier, alpha)

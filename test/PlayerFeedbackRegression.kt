@@ -6,6 +6,8 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.offset
 import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.SideEffect
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.ui.ExperimentalComposeUiApi
 import androidx.compose.ui.ImageComposeScene
@@ -15,6 +17,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.pointer.PointerButton
 import androidx.compose.ui.input.pointer.PointerButtons
 import androidx.compose.ui.input.pointer.PointerEventType
+import androidx.compose.ui.input.pointer.PointerType
 import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.unit.dp
 import io.github.gaboron.amllspw.cover.inkContrast
@@ -27,6 +30,7 @@ import io.github.gaboron.amllspw.ui.LyricLinePainter
 import io.github.gaboron.amllspw.ui.PlayerMediaButtonContent
 import io.github.gaboron.amllspw.ui.RenderOptions
 import io.github.gaboron.amllspw.ui.layoutLyrics
+import io.github.gaboron.amllspw.ui.rememberDisplayedTrackProgress
 import org.jetbrains.skia.Bitmap
 import kotlin.math.abs
 
@@ -35,7 +39,72 @@ internal fun verifyPlayerFeedback() {
     verifyWordContrast(0xff38302d.toInt(), 0xfff8d8b0.toInt())
     verifyMediaButtonPull(reducedMotion = false)
     verifyMediaButtonPull(reducedMotion = true)
-    println("Player feedback: timed lyric contrast, button resistance, spring return and click isolation passed")
+    verifySkipRoll(-1)
+    verifySkipRoll(1)
+    verifyProgressHandoff()
+    println("Player feedback: timed lyric contrast, button pull and wrap, and progress handoff passed")
+}
+
+@OptIn(ExperimentalComposeUiApi::class)
+private fun verifySkipRoll(direction: Int) {
+    val color = Color.Red
+    var clicks = 0
+    val scene = ImageComposeScene(width = 120, height = 100) {
+        Box(Modifier.offset(30.dp, 20.dp)) {
+            PlayerMediaButtonContent("Skip", 60f, 16f, enabled = true, reducedMotion = false,
+                icon = { modifier, _ -> Box(modifier.background(color)) }, rollDirection = direction, onClick = { clicks++ })
+        }
+    }
+    try {
+        var time = 0L
+        fun frame(): Set<Int> = scene.render(time.also { time += 16_666_667L }).use { image ->
+            Bitmap.makeFromImage(image).use { pixels ->
+                (0 until pixels.width).filterTo(mutableSetOf()) { x -> pixels.getColor(x, 50) == 0xffff0000.toInt() }
+            }
+        }
+        val rest = frame()
+        val center = Offset(60f, 50f)
+        scene.sendPointerEvent(PointerEventType.Press, center, type = PointerType.Touch)
+        scene.sendPointerEvent(PointerEventType.Release, center, type = PointerType.Touch)
+        val rolled = List(32) { frame() }
+        check(clicks == 1 && rolled.all { xs -> xs.isNotEmpty() && xs.all { it in 30..89 } })
+        val moving = rolled.first { xs -> abs(xs.average() - rest.average()) > 5f }
+        check((moving.average() - rest.average()) * direction > 0f)
+        check(rolled.any { xs -> xs.any { it < 38 } && xs.any { it > 81 } } && rolled.last() == rest) {
+            "The skip glyph should wrap through the opposite edge and settle at its starting point"
+        }
+    } finally { scene.close() }
+}
+
+@OptIn(ExperimentalComposeUiApi::class)
+private fun verifyProgressHandoff() {
+    val track = mutableStateOf("first" to .82f)
+    val snapped = mutableStateOf(false)
+    var displayed = 0f
+    val scene = ImageComposeScene(width = 80, height = 30) {
+        val (key, progress) = track.value
+        val width = rememberDisplayedTrackProgress(key, progress, snapped.value)
+        SideEffect { displayed = width }
+    }
+    try {
+        var time = 0L
+        fun frame(): Float {
+            scene.render(time).close()
+            time += 16_666_667L
+            return displayed
+        }
+        check(frame() == .82f)
+        track.value = "second" to .04f
+        check(frame() == .82f)
+        repeat(8) { frame() }
+        val partial = frame()
+        check(partial in .06f..0.80f)
+        track.value = "third" to 0f
+        check(abs(frame() - partial) < .06f) { "Fast skips should retarget the visible progress" }
+        track.value = "third" to .55f
+        snapped.value = true
+        check(frame() == .55f) { "A seek must interrupt the reset immediately" }
+    } finally { scene.close() }
 }
 
 @OptIn(ExperimentalComposeUiApi::class)

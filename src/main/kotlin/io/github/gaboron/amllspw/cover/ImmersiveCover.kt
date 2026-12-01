@@ -15,6 +15,7 @@ internal class ImmersiveCover(
     val crop: Rect,
     val colorField: ImageBitmap,
     val detailMask: ImageBitmap,
+    val edgeContinuation: ImageBitmap,
     val material: ImageBitmap,
     val surroundings: List<Int>,
     val profile: CoverBackdropProfile,
@@ -39,13 +40,14 @@ internal fun prepareImmersiveCover(artwork: ImageBitmap, checkCancellation: () -
     checkCancellation()
     val edge = COVER_PLATE_SIZE
     val colors = coverBitmap(COVER_FIELD_SIZE, COVER_FIELD_SIZE, field.pixels())
+    val continuation = coverBitmap(COVER_SAMPLE_SIZE, COVER_SAMPLE_SIZE * 2, coverEdgeContinuation(source))
     val material = coverBitmap(MATERIAL_COLUMNS * MATERIAL_TILE, MATERIAL_ROWS * MATERIAL_TILE, extractCoverMaterial(source))
     val far = COVER_SAMPLE_SIZE / 2
     val opposite = edge - far
     val surroundings = listOf(field.color(far, far), field.color(opposite, far),
         field.color(far, opposite), field.color(opposite, opposite)).map(profile::blendGround)
     return ImmersiveCover(artwork, crop, colors, coverBitmap(COVER_SAMPLE_SIZE, COVER_SAMPLE_SIZE, matte.mask),
-        material, surroundings, profile)
+        continuation, material, surroundings, profile)
 }
 
 private fun coverBitmap(width: Int, height: Int, pixels: IntArray): ImageBitmap =

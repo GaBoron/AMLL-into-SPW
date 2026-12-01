@@ -11,6 +11,9 @@ internal class NativePlayerActions(loader: ClassLoader = WorkshopApi::class.java
     private val controller by lazy { controllerType.getField("INSTANCE").get(null) }
     private val config by lazy { configType.getField("INSTANCE").get(null) }
     private val getVolume = configType.getMethod("getVolume")
+    private val getAutoHidePointer = runCatching {
+        configType.getMethod("getAutoHideMousePointerOnPlaybackScreen")
+    }.getOrNull()
     private val updateVolume = configType.getMethod("updateVolume", Float::class.javaPrimitiveType)
     private val changeVolume = controllerType.getMethod("changeVolume", Float::class.javaPrimitiveType)
     private val getQueue = controllerType.getMethod("getPlaybackQueueState")
@@ -28,6 +31,7 @@ internal class NativePlayerActions(loader: ClassLoader = WorkshopApi::class.java
     }
 
     fun volume(): Float = (getVolume.invoke(config) as Float).coerceIn(0f, 1f)
+    fun autoHidePointer(): Boolean = getAutoHidePointer?.invoke(config) == true
     fun buffering(): Boolean = (playerState.invoke(controller) as? Enum<*>)?.name == "Buffering"
     fun volume(value: Float) {
         val bounded = value.coerceIn(0f, 1f)

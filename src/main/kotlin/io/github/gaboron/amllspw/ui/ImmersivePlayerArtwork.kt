@@ -75,9 +75,11 @@ internal data class PlayerImmersiveArtwork(val layers: List<ImmersiveArtworkLaye
     val reveal: ImmersiveArtworkReveal? = null)
 
 private data class ImmersiveArtworkColors(
-    val raster: ImmersiveBackdropSamples?, val regions: List<IntArray>?, val surroundings: IntArray,
-    val tone: ImmersiveBackdropTone?, val material: ImmersiveBackdropSamples?,
+    val rasters: List<ImmersiveBackdropSamples?>, val regions: List<IntArray>?, val surroundings: IntArray,
+    val tone: ImmersiveBackdropTone?, val materials: List<ImmersiveBackdropSamples?>,
 )
+
+private data class ImmersivePaletteLayout(val anchor: Rect, val regions: List<Rect>)
 
 internal val LocalImmersiveControlInk = staticCompositionLocalOf<ImmersiveInk?> { null }
 
@@ -88,53 +90,60 @@ internal fun ImmersiveControlInk(ink: ImmersiveInk?, content: @Composable () -> 
 }
 
 @Composable
-internal fun rememberImmersivePlayerPalette(layers: List<ImmersiveArtworkLayer>, style: AmllPlayerStyle, targetCover: Rect,
-    lyricTop: Float, hiddenLyrics: Boolean, colored: Boolean, hasCornerControls: Boolean = false,
+internal fun rememberImmersivePlayerPalette(layers: List<ImmersiveArtworkLayer>, style: AmllPlayerStyle,
+    lyricTop: Float, colored: Boolean, hasCornerControls: Boolean = false,
     reveal: ImmersiveArtworkReveal? = null): ImmersivePlayerPalette {
     val density = LocalDensity.current.density
     val showingReveal = reveal != null
-    val pageAnchor = Rect(targetCover.left * density, targetCover.top * density,
-        targetCover.right * density, targetCover.bottom * density)
-    val regions = remember(style, targetCover, lyricTop, hiddenLyrics, density, hasCornerControls) {
+    // A cover owns its page ink and tone across the lyric toggle. Sample each layout
+    // against its own cover position so the artwork is only counted beneath real content.
+    val layouts = remember(style, lyricTop, density, hasCornerControls) {
         fun bounds(left: Float, top: Float, right: Float, bottom: Float) =
             Rect(left * density, top * density, right * density, bottom * density)
         val lyrics = bounds(style.lyricContentLeft, lyricTop, style.lyricContentRight,
             style.height - if (style.vertical) 0f else 48f)
-        val controlsLeft = if (style.vertical) style.edge else targetCover.left
-        val controlsRight = if (style.vertical) style.width - style.edge else targetCover.right
-        val controlsTop = if (style.vertical) targetCover.bottom + style.em else style.controlsTop
-        val controls = bounds(controlsLeft, controlsTop, controlsRight,
-            if (style.vertical) style.height - 24f else controlsTop + style.controlsHeight)
-        val header = if (style.vertical && !hiddenLyrics)
-            bounds(style.edge + style.smallCover + style.em, style.smallHeaderTop,
-                style.width - style.edge, style.smallHeaderTop + style.smallCover) else controls
         val cornerRight = style.width - style.em * 2
-        buildList {
-            if (!hiddenLyrics) add(lyrics)
-            add(header)
-            if (hasCornerControls) add(bounds(cornerRight - 40, style.height - 56, cornerRight, style.height - 16))
+        listOf(false, true).map { hidden ->
+            val cover = style.cover(hidden)
+            val controlsTop = if (style.vertical) cover.bottom + style.em else style.controlsTop
+            val regions = buildList {
+                if (!hidden) add(lyrics)
+                add(when {
+                    !style.vertical -> bounds(cover.left, controlsTop, cover.right, controlsTop + style.controlsHeight)
+                    hidden -> bounds(style.edge, controlsTop, style.width - style.edge, style.height - 24f)
+                    else -> bounds(style.edge + style.smallCover + style.em, style.smallHeaderTop,
+                        style.width - style.edge, style.smallHeaderTop + style.smallCover)
+                })
+                if (hasCornerControls) add(bounds(cornerRight - 40, style.height - 56, cornerRight, style.height - 16))
+            }
+            ImmersivePaletteLayout(bounds(cover.left, cover.top, cover.right, cover.bottom), regions)
         }
     }
+    fun regionColors(rasters: List<ImmersiveBackdropSamples?>): List<IntArray>? =
+        if (rasters.any { it == null }) null else layouts.flatMapIndexed { index, layout ->
+            val raster = checkNotNull(rasters[index])
+            layout.regions.map(raster::colors)
+        }
     val samples = layers.map { layer ->
         val artwork = layer.artwork
         key(artwork) {
-            remember(artwork, regions, style.width, style.height, targetCover, density, colored, showingReveal) {
+            remember(artwork, layouts, style.width, style.height, density, colored, showingReveal) {
                 fun sample(tone: ImmersiveBackdropTone? = null, materialOnly: Boolean = false) =
-                    if (style.width > 0f && style.height > 0f) runCatching {
-                        ImmersiveBackdropSamples.render(artwork.effect, artwork.cover, style.width * density,
-                            style.height * density, pageAnchor, tone, materialOnly)
-                    }.getOrNull() else null
+                    layouts.map { layout ->
+                        if (style.width > 0f && style.height > 0f) runCatching {
+                            ImmersiveBackdropSamples.render(artwork.effect, artwork.cover, style.width * density,
+                                style.height * density, layout.anchor, tone, materialOnly)
+                        }.getOrNull() else null
+                    }
                 val sampled = sample()
                 val surroundings = artwork.cover.surroundings.toIntArray()
                 val families = if (colored) immersiveInkFamilies(artwork.accent, surroundings) else emptyList()
                 // Hold each artwork's tone mapping steady while the reveal boundary moves.
-                val tone = immersivePagePalette(sampled?.let { raster -> regions.map { raster.colors(it) } }
-                    ?: listOf(surroundings), families).backdropTone
+                val tone = immersivePagePalette(regionColors(sampled) ?: listOf(surroundings), families).backdropTone
                 val displayed = if (tone == null) sampled else sample(tone)
                 val corrected = if (tone == null) surroundings else IntArray(surroundings.size) { tone.color(surroundings[it]) }
-                val material = if (showingReveal) sample(tone, materialOnly = true) else null
-                ImmersiveArtworkColors(displayed, displayed?.let { raster -> regions.map { raster.colors(it) } },
-                    corrected, tone, material)
+                val material = if (showingReveal) sample(tone, materialOnly = true) else emptyList()
+                ImmersiveArtworkColors(displayed, regionColors(displayed), corrected, tone, material)
             }
         }
     }
@@ -144,19 +153,29 @@ internal fun rememberImmersivePlayerPalette(layers: List<ImmersiveArtworkLayer>,
     }
     val tintReady = reveal?.textures?.ready == true
     return remember(layers, samples, colored, contrastProgress, tintReady) {
-        val mask = contrastProgress?.let { ImmersiveRevealMask(style.width * density, style.height * density, pageAnchor, it) }
-        val spatial = mask != null && samples.size == 2 && samples.all { it.raster != null && it.material != null }
+        val masks = layouts.map { layout -> contrastProgress?.let {
+            ImmersiveRevealMask(style.width * density, style.height * density, layout.anchor, it)
+        } }
+        val regions = layouts.flatMap { it.regions }
+        val spatial = contrastProgress != null && samples.size == 2 &&
+            samples.all { it.rasters.none { raster -> raster == null } && it.materials.none { raster -> raster == null } }
         val weights = if (spatial) {
-            val exposed = regions.map { mask.ground(it.center.x, it.center.y) }.average().toFloat()
+            val exposed = layouts.flatMapIndexed { index, layout ->
+                val mask = checkNotNull(masks[index])
+                layout.regions.map { mask.ground(it.center.x, it.center.y) }
+            }.average().toFloat()
             listOf(1f - exposed, exposed)
         } else layers.map { it.weight }
         val surroundings = layers.map { it.artwork.cover.surroundings.toIntArray() }
         val blended = if (spatial) {
-            val outgoing = checkNotNull(samples[0].raster)
-            val incoming = checkNotNull(samples[1].raster)
-            val oldMaterial = checkNotNull(samples[0].material)
-            val newMaterial = checkNotNull(samples[1].material)
-            regions.map { outgoing.revealColors(it, incoming, oldMaterial, newMaterial, mask) }
+            layouts.flatMapIndexed { index, layout ->
+                val outgoing = checkNotNull(samples[0].rasters[index])
+                val incoming = checkNotNull(samples[1].rasters[index])
+                val oldMaterial = checkNotNull(samples[0].materials[index])
+                val newMaterial = checkNotNull(samples[1].materials[index])
+                val mask = checkNotNull(masks[index])
+                layout.regions.map { outgoing.revealColors(it, incoming, oldMaterial, newMaterial, mask) }
+            }
         } else if (samples.all { it.regions != null }) {
             List(regions.size) { region -> blendImmersiveColors(samples.map { checkNotNull(it.regions)[region] }, weights) }
         } else listOf(blendImmersiveColors(samples.map { it.surroundings }, weights))
@@ -247,10 +266,15 @@ internal fun ImmersivePlayerReveal(reveal: ImmersiveArtworkReveal, anchor: Rect,
     } else null
     DisposableEffect(shaders) { onDispose { shaders?.close() } }
     if (transition == null || shaders == null) {
-        val switched = reveal.progress.detail >= .5f
-        val visible = if (switched) new else old
-        if (visible != null) ImmersivePlayerBackground(listOf(ImmersiveArtworkLayer(visible, 1f)),
-            anchor, listOf(if (switched) newTone else oldTone))
+        // During a layout move the prerendered plates may be unavailable. Keep the
+        // live cover anchored and advance with the mix clock until the plates are ready.
+        val incoming = (reveal.progress.ground + reveal.progress.detail) * .5f
+        val visible = listOfNotNull(
+            old?.takeIf { incoming < 1f }?.let { ImmersiveArtworkLayer(it, 1f - incoming) to oldTone },
+            new?.takeIf { incoming > 0f }?.let { ImmersiveArtworkLayer(it, incoming) to newTone },
+        )
+        if (visible.isNotEmpty()) ImmersivePlayerBackground(visible.map { it.first }, anchor,
+            visible.map { it.second }, coverage = visible.sumOf { it.first.weight.toDouble() }.toFloat())
         return
     }
     SideEffect { reveal.textures.prepared() }

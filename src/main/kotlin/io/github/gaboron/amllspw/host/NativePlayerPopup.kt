@@ -6,16 +6,15 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.graphicsLayer
-import androidx.compose.ui.layout.boundsInWindow
-import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.roundToIntRect
 import com.moriafly.salt.ui.popup.PopupState
 import io.github.gaboron.amllspw.ui.LocalPlayerGlassPopups
+import io.github.gaboron.amllspw.ui.LocalPlayerColor
 import io.github.gaboron.amllspw.ui.PlayerGlassPopupEntry
 import io.github.gaboron.amllspw.ui.PlayerIcon
 import io.github.gaboron.amllspw.ui.PlayerMediaButton
+import io.github.gaboron.amllspw.ui.playerGlassAnchor
 
 /** Anchors rebuilt-player popups to their own button and the existing glass backdrop. */
 @Composable
@@ -34,14 +33,18 @@ internal fun NativePlayerPopup(
     val drawContent by rememberUpdatedState(content)
     val draw: @Composable () -> Unit = remember(state) { { drawContent(state) } }
     val host = LocalPlayerGlassPopups.current
+    val color = LocalPlayerColor.current
     DisposableEffect(entry, host) { onDispose { entry.expanded = false } }
-    Box(Modifier.onGloballyPositioned { entry.anchor = it.boundsInWindow().roundToIntRect() }
+    Box(Modifier.playerGlassAnchor(entry)
         .graphicsLayer { alpha = if (entry.sourceHidden) 0f else 1f }) {
-        PlayerMediaButton(label, icon, side, iconSize, enabled && host != null, reducedMotion, state::expend)
-        val expanded = state.expend && enabled
+        PlayerMediaButton(label, icon, side, iconSize, enabled, reducedMotion, onClick = {
+            if (host != null) state.expend()
+        })
+        val expanded = state.expend && enabled && host != null
         SideEffect {
+            entry.sourceColor = color
             entry.expanded = expanded
-            if (expanded && host != null) {
+            if (expanded) {
                 entry.content = draw
                 host.show(entry)
             }

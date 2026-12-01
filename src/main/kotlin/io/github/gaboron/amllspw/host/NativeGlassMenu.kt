@@ -1,14 +1,21 @@
 @file:OptIn(androidx.compose.runtime.InternalComposeApi::class, com.moriafly.salt.ui.UnstableSaltUiApi::class)
 package io.github.gaboron.amllspw.host
 
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.LayoutCoordinates
 import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.toggleableState
+import androidx.compose.ui.state.ToggleableState
 import androidx.compose.ui.unit.dp
 import com.moriafly.salt.ui.popup.PopupMenuScope
 import io.github.gaboron.amllspw.ui.*
@@ -68,16 +75,37 @@ private class MenuRowCoordinates(var value: LayoutCoordinates? = null)
 @Composable
 private fun MenuRow(row: NativeMenuEntries.Row, active: Boolean, modifier: Modifier,
     rotation: () -> Float = { 0f }, onClickLabel: String? = null, onClick: () -> Unit) {
-    PlayerGlassMenuItem(active && row.enabled(), onClick, modifier.then(row.modifier()), onClickLabel) {
+    val checked = row.checked()
+    val selection = if (checked == null) Modifier else Modifier.semantics {
+        toggleableState = ToggleableState(checked)
+    }
+    PlayerGlassMenuItem(active && row.enabled(), onClick, modifier.then(row.modifier()).then(selection), onClickLabel) {
         Row(Modifier.graphicsLayer { alpha = if (row.enabled()) 1f else .4f },
             horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
-            row.checked()?.let { PlayerGlassMenuText("", checked = it) }
-            row.icon()?.invoke(currentComposer, 0)
+            Box(Modifier.size(24.dp), contentAlignment = Alignment.Center) {
+                val icon = row.icon()
+                if (icon != null) icon.invoke(currentComposer, 0)
+                else if (checked == true) NativeMenuCheck()
+            }
             Box(Modifier.weight(1f)) { row.text().invoke(currentComposer, 0) }
+            if (checked != null && row.icon() != null) Box(Modifier.size(24.dp), contentAlignment = Alignment.Center) {
+                if (checked) NativeMenuCheck()
+            }
             row.trailing()?.invoke(currentComposer, 0)
             if (row.children() != null) Box(Modifier.graphicsLayer { rotationZ = rotation() }) {
                 PlayerGlassMenuText("›")
             }
         }
+    }
+}
+
+@Composable
+private fun NativeMenuCheck() {
+    val color = if (LocalPlayerGlassDark.current) Color.White else Color(0xff202020)
+    Canvas(Modifier.size(16.dp)) {
+        val width = size.width
+        val joint = Offset(width * .42f, width * .71f)
+        drawLine(color, Offset(width * .16f, width * .45f), joint, 1.9.dp.toPx(), StrokeCap.Round)
+        drawLine(color, joint, Offset(width * .86f, width * .26f), 1.9.dp.toPx(), StrokeCap.Round)
     }
 }

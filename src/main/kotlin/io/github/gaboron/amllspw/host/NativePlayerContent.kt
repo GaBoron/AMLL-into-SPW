@@ -199,6 +199,7 @@ internal class NativePlayerContent(val target: NativePlayerTarget,
         val mix by runtime.mix.collectAsState()
         PlayerPage(presentation, options, Modifier.fillMaxSize().graphicsLayer { alpha = progress },
             pageExpanded = expanded,
+            autoHidePointer = runCatching { actions?.autoHidePointer() == true }.getOrDefault(false),
             mix = mix,
             readSpectrum = {
                 val sample = runtime.clock.sample(presentation.trackKey)

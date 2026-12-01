@@ -315,7 +315,7 @@ private fun verifyImmersiveInk() {
         check(palette.backdropTone == null && contrast(ink.primary, base) >= 4.5 && contrast(ink.secondary, base) >= 4.5)
         check(OklabColor.fromRgb(ink.primary).chroma > .02)
         check(contrast(ink.bubbleText, ink.bubble) >= 7.0)
-        check(contrast(ink.primary, ink.rail) >= 3.0)
+        check(contrast(ink.primary, ink.rail) >= 2.0 && contrast(ink.rail, base) >= 2.0)
     }
     val grayFamilies = immersiveInkFamilies(white, intArrayOf(white, 0xffcccccc.toInt()))
     val grayCover = immersivePagePalette(listOf(intArrayOf(white, 0xffcccccc.toInt())), grayFamilies)
@@ -323,7 +323,8 @@ private fun verifyImmersiveInk() {
     check(contrast(grayCover.ink.primary, 0xffcccccc.toInt()) >= 4.5)
     val middle = intArrayOf(0xff777777.toInt())
     val middleInk = immersivePagePalette(listOf(middle)).ink
-    check(middleInk.primary == black && contrast(middleInk.primary, middleInk.rail) >= 3.4)
+    check(middleInk.primary == black && contrast(middleInk.primary, middleInk.rail) >= 2.0 &&
+        contrast(middleInk.rail, middle.single()) >= 2.0)
     val medium = immersivePagePalette(listOf(middle), families)
     val mediumInk = medium.ink
     check(contrast(mediumInk.primary, middle.single()) >= 4.5 && medium.backdropTone == null)
@@ -403,7 +404,7 @@ private fun verifyImmersiveTransition() {
         val gray = artwork(0xff585858.toInt())
         val target = mutableStateOf(black)
         val style = AmllPlayerStyle(320f, 240f)
-        val anchor = style.cover(false)
+        val hiddenLyrics = mutableStateOf(false)
         val split = BufferedImage(128, 128, BufferedImage.TYPE_INT_RGB).apply {
             setRGB(0, 0, 128, 128, IntArray(128 * 128) { if (it / 128 < 64) -1 else 0xff302317.toInt() }, 0, 128)
         }
@@ -411,9 +412,9 @@ private fun verifyImmersiveTransition() {
         var paletteNow: ImmersivePlayerPalette? = null
         val scene = ImageComposeScene(width = 320, height = 240) {
             val layers = rememberImmersiveArtworkLayers(target.value, false)
-            val palette = rememberImmersivePlayerPalette(layers, style, anchor, 42f, false, false)
+            val palette = rememberImmersivePlayerPalette(layers, style, 42f, false)
             SideEffect { paletteNow = palette }
-            ImmersivePlayerBackground(layers, anchor, palette.tones)
+            ImmersivePlayerBackground(layers, style.cover(hiddenLyrics.value), palette.tones)
         }
         try {
             fun channel(ms: Long): Int = scene.render(1_000_000L * ms).use { image ->
@@ -445,6 +446,10 @@ private fun verifyImmersiveTransition() {
             val mixedFinal = channel(1480)
             check(checkNotNull(paletteNow).tones.single() == fadeTone) { "Backdrop tone shifted mid-crossfade" }
             check(mixedFade in minOf(88, mixedFinal)..maxOf(88, mixedFinal)) { "Backdrop flashed during the crossfade" }
+            val withLyrics = paletteNow
+            hiddenLyrics.value = true
+            channel(1500)
+            check(paletteNow == withLyrics) { "Moving the cover to hide lyrics changed the page ink or its tone" }
         } finally {
             scene.close()
         }

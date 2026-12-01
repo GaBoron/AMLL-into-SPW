@@ -7,6 +7,8 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.size
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.SideEffect
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.ui.ImageComposeScene
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
@@ -18,6 +20,7 @@ import com.kyant.backdrop.backdrops.rememberLayerBackdrop
 import io.github.gaboron.amllspw.host.NativeGlassMenu
 import io.github.gaboron.amllspw.host.NativePlayerPopup
 import io.github.gaboron.amllspw.ui.LocalPlayerGlassPopups
+import io.github.gaboron.amllspw.ui.LocalPlayerColor
 import io.github.gaboron.amllspw.ui.PlayerGlassPopupHost
 import io.github.gaboron.amllspw.ui.PlayerGlassPopups
 import io.github.gaboron.amllspw.ui.playerGlassBackdrop
@@ -25,10 +28,13 @@ import org.jetbrains.skia.Bitmap
 
 internal fun verifyPlayerMoreMenu() {
     val popups = PlayerGlassPopups()
+    val expanded = mutableStateOf(true)
+    val ink = Color(0xffa0cfd0)
     var toggled: Boolean? = null
     val scene = ImageComposeScene(width = 420, height = 320) {
         val backdrop = rememberLayerBackdrop()
-        CompositionLocalProvider(LocalPlayerGlassPopups provides popups) {
+        SideEffect { popups.setPageExpanded(expanded.value) }
+        CompositionLocalProvider(LocalPlayerGlassPopups provides popups, LocalPlayerColor provides ink) {
             Box(Modifier.fillMaxSize()) {
                 Box(Modifier.fillMaxSize().playerGlassBackdrop(backdrop).background(Color(0xff202020)))
                 Box(Modifier.offset(342.dp, 244.dp)) {
@@ -41,13 +47,14 @@ internal fun verifyPlayerMoreMenu() {
                                 onCheckedChange = { toggled = it },
                                 closeOnClick = false,
                             )
-                            submenu(text = { Box(Modifier.size(20.dp).background(Color.Green)) }) {
+                            submenu(text = { Box(Modifier.size(20.dp).background(Color.Green)) },
+                                leadingIcon = { Box(Modifier.size(16.dp).background(Color.Yellow)) }) {
                                 item(text = { Box(Modifier.size(16.dp).background(Color.Blue)) }, onClick = {})
                             }
                         })
                     }
                 }
-                PlayerGlassPopupHost(popups, backdrop, reducedMotion = true)
+                if (expanded.value) PlayerGlassPopupHost(popups, backdrop, reducedMotion = true)
             }
         }
     }
@@ -73,15 +80,24 @@ internal fun verifyPlayerMoreMenu() {
         check(popups.current?.let { it.label == "更多" && it.expanded && it.hasSubmenus } == true) {
             "The first more-button click must open the rebuilt player's glass popup"
         }
+        val entry = checkNotNull(popups.current)
+        check(entry.sourceColor == ink) { "The popup lost the source button's artwork tint" }
         val toggle = checkNotNull(find(0xffff0000.toInt())) { "The host toggle label must render in the glass popup" }
         click(toggle)
         draw().close()
         check(toggled == true && popups.current?.expanded == true) { "The host toggle must activate without closing" }
-        click(checkNotNull(find(0xff00ff00.toInt())))
+        val submenu = checkNotNull(find(0xff00ff00.toInt()))
+        check(submenu.x == toggle.x) { "A leading icon changed the text alignment" }
+        click(submenu)
         repeat(4) { draw().close() }
         check(find(0xff0000ff.toInt()) != null) { "The host submenu must render in the glass popup" }
+        expanded.value = false
+        draw().close()
+        check(popups.current == null && !entry.sourceHidden && find(0xff0000ff.toInt()) == null) {
+            "The collapsing page retained a glass popup or its source mask"
+        }
     } finally {
         scene.close()
     }
-    println("Player more menu: first open, native toggle and glass submenu passed")
+    println("Player more menu: first open, source tint, aligned rows, native submenu and page collapse passed")
 }

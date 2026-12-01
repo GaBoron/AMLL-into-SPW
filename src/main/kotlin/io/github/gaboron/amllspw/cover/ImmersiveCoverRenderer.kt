@@ -20,6 +20,7 @@ internal class ImmersiveCoverRenderer(effect: RuntimeEffect, cover: ImmersiveCov
         installTexture("original", cover.original)
         installTexture("colorField", cover.colorField)
         installTexture("detailMask", cover.detailMask)
+        installTexture("edgeContinuation", cover.edgeContinuation)
         installTexture("material", cover.material)
         val crop = cover.crop
         builder.uniform("crop", crop.left, crop.top, crop.width, crop.height)
@@ -67,6 +68,7 @@ internal class ImmersiveCoverRenderer(effect: RuntimeEffect, cover: ImmersiveCov
             uniform shader original;
             uniform shader colorField;
             uniform shader detailMask;
+            uniform shader edgeContinuation;
             uniform shader material;
             uniform float4 crop;
             uniform float3 anchor;
@@ -85,19 +87,12 @@ internal class ImmersiveCoverRenderer(effect: RuntimeEffect, cover: ImmersiveCov
                 return fract((h.xxy + h.yzz) * h.zyx);
             }
 
-            half3 swatch(float2 cell, float2 grid, float cellSize) {
+            half3 swatch(float2 cell, float2 grid) {
                 const float columns = ${MATERIAL_COLUMNS}.0;
                 const float tile = ${MATERIAL_TILE}.0;
                 const float swatchSize = ${MATERIAL_SWATCH}.0;
                 float3 random = cellRandom(cell + 19.0);
-                float2 direction = cell * cellSize - anchor.xy;
-                float2 distance = abs(direction);
-                float ratio = min(distance.x, distance.y) / max(1.0, max(distance.x, distance.y));
-                float sector = distance.x >= distance.y ? ratio : 2.0 - ratio;
-                if (direction.x < 0.0) sector = 4.0 - sector;
-                if (direction.y < 0.0) sector = 8.0 - sector;
-                float transition = smoothstep(0.0, 1.0, fract(sector));
-                float column = mod(floor(sector) + columns + step(random.z, transition), columns);
+                float column = floor(random.z * columns);
                 float row = floor(random.x * ${MATERIAL_ROWS}.0);
                 float2 patchOrigin = float2(column, row) * tile;
                 float2 uv = clamp((grid - cell) * 0.5 + 0.5, 0.0, 1.0);
@@ -111,10 +106,24 @@ internal class ImmersiveCoverRenderer(effect: RuntimeEffect, cover: ImmersiveCov
                 float radius = max(abs(p.x), abs(p.y));
                 float2 uv = smoothstep(float2(0.0), float2(1.0), pixel / viewport);
                 half3 tone = mix(mix(surrounding0, surrounding1, uv.x), mix(surrounding2, surrounding3, uv.x), uv.y);
-                float fade = mix(smoothstep(0.56, 1.26, radius), 1.0, profile.x);
+                float fade = mix(smoothstep(0.67, 1.45, radius), 1.0, profile.x);
                 if (fade >= 1.0) return tone;
                 half3 field = colorField.eval((p / 3.0 + 0.5) * ${COVER_FIELD_SIZE}.0).rgb;
                 return mix(field, tone, fade);
+            }
+
+            half3 localContinuation(float2 p, float distance, half3 ground) {
+                const float side = ${COVER_SAMPLE_SIZE}.0;
+                // Reflect each axis independently, including at corners. Compression keeps the
+                // samples in a narrow edge band as the broad color field takes over.
+                float2 outside = max(abs(p) - 0.5, 0.0);
+                float2 reflected = clamp(p, -0.5, 0.5) - sign(p) * (outside / (1.0 + 5.0 * outside));
+                float2 uv = clamp((reflected + 0.5) * side, 0.5, side - 0.5);
+                half3 edge = edgeContinuation.eval(uv).rgb;
+                half3 soft = edgeContinuation.eval(uv + float2(0.0, side)).rgb;
+                float blur = smoothstep(0.0, 0.32, distance);
+                float strength = (1.0 - smoothstep(0.0, 0.62, distance)) * mix(0.82, 0.42, profile.x);
+                return mix(ground, mix(edge, soft, blur), strength);
             }
 
             half3 surfaceDetail(float2 pixel) {
@@ -125,10 +134,10 @@ internal class ImmersiveCoverRenderer(effect: RuntimeEffect, cover: ImmersiveCov
                 float2 grid = pixel / cellSize;
                 float2 cell = floor(grid);
                 float2 weight = smoothstep(float2(0.0), float2(1.0), fract(grid));
-                half3 upper = mix(swatch(cell, grid, cellSize),
-                    swatch(cell + float2(1, 0), grid, cellSize), weight.x);
-                half3 lower = mix(swatch(cell + float2(0, 1), grid, cellSize),
-                    swatch(cell + float2(1, 1), grid, cellSize), weight.x);
+                half3 upper = mix(swatch(cell, grid),
+                    swatch(cell + float2(1, 0), grid), weight.x);
+                half3 lower = mix(swatch(cell + float2(0, 1), grid),
+                    swatch(cell + float2(1, 1), grid), weight.x);
                 return mix(upper, lower, weight.y);
             }
 
@@ -169,7 +178,13 @@ internal class ImmersiveCoverRenderer(effect: RuntimeEffect, cover: ImmersiveCov
                 float textureAmount = profile.y * mix(1.0, farTexture, smoothstep(0.52, 1.30, radius));
                 float joinTexture = mix(0.22, 1.0, matte.g);
                 textureAmount *= mix(joinTexture, 1.0, smoothstep(0.50, 0.76, radius));
-                half3 background = clamp(broadColor(pixel, p) + surfaceDetail(pixel) * textureAmount, 0.0, 1.0);
+                half3 background = broadColor(pixel, p);
+                float distance = length(max(abs(p) - 0.5, 0.0));
+                if (distance < 0.62 && radius > 0.34) {
+                    half3 continuation = localContinuation(p, distance, background);
+                    background = mix(background, continuation, smoothstep(0.34, 0.47, radius));
+                }
+                background = clamp(background + surfaceDetail(pixel) * textureAmount, 0.0, 1.0);
                 // Untagged Skia surfaces can make the working-space transfer functions no-ops.
                 if (backdropTone.z > 0.0) background = half3(encodeSrgb(adjustBackdrop(decodeSrgb(background))));
                 if (weight <= 0.0) return half4(background, 1.0);
