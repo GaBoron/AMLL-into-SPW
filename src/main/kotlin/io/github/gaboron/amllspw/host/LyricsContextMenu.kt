@@ -24,7 +24,7 @@ import kotlin.math.roundToInt
 
 /** Owns the menu outside the scene crossfade so a departing track cannot retain an active menu. */
 @Composable
-internal fun LyricsContextMenu(runtime: AmllRuntime, menu: NativeLyricsMenu?, presentation: LyricsPresentation,
+internal fun LyricsContextMenu(runtime: AmllRuntime, presentation: LyricsPresentation,
     options: RenderOptions, modifier: Modifier, content: @Composable () -> Unit) {
     val clipboard = LocalClipboard.current
     val jobs = rememberCoroutineScope()
@@ -34,10 +34,7 @@ internal fun LyricsContextMenu(runtime: AmllRuntime, menu: NativeLyricsMenu?, pr
     var coordinates by remember { mutableStateOf<LayoutCoordinates?>(null) }
     val dismiss by rememberUpdatedState { anchor = null }
     val open by rememberUpdatedState<(IntOffset) -> Unit>({
-        if (runtime.isActive) {
-            if (glassHost != null || menu != null) anchor = it
-            else reportMenuFailure("当前 SPW 版本的菜单组件不可用")
-        }
+        if (runtime.isActive) anchor = it
     })
     Box(modifier.fillMaxSize().onGloballyPositioned { coordinates = it }
         .lyricContextMenuGesture(presentation.trackKey to presentation.document) {
@@ -83,9 +80,9 @@ internal fun LyricsContextMenu(runtime: AmllRuntime, menu: NativeLyricsMenu?, pr
                 val windowPoint = coordinates?.takeIf { it.isAttached }?.localToWindow(localPoint) ?: localPoint
                 GlassLyricsMenu(glassHost, IntOffset(windowPoint.x.roundToInt(), windowPoint.y.roundToInt()),
                     dismiss, entries)
-            } else if (menu != null) {
+            } else {
                 val position = remember(point) { lyricMenuPosition(point) }
-                menu.Popup(position, dismiss, entries)
+                NativeLyricsMenu(position, dismiss, entries)
             }
         }
     }

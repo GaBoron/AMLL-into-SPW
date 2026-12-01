@@ -12,58 +12,63 @@ import java.util.jar.JarFile
 internal class NativeMixHooks(loader: ClassLoader = WorkshopApi::class.java.classLoader) : AutoCloseable {
     private val handles = mutableListOf<AutoCloseable>()
 
-    // Symbol layout verified against SPW 1.19.3. Validate the Kotlin metadata markers before using it.
-    private val player = Class.forName("com.xuncorp.pisces.Ԩ", false, loader)
-    private val engine = Class.forName("androidx.compose.ui.Р", false, loader)
-    private val prepared = Class.forName("androidx.compose.ui.ѷ", false, loader)
-    private val active = Class.forName("androidx.compose.ui.Ρ", false, loader)
+    // SPW 1.20's AutomixController owns the two transition stages and their lifetime.
+    private val controller = Class.forName("androidx.compose.ui.\u03c4", false, loader)
+    private val player = Class.forName("com.xuncorp.pisces.PiscesPlayer", false, loader)
+    private val engine = Class.forName("androidx.compose.ui.\u0f47", false, loader)
+    private val prepared = Class.forName("androidx.compose.ui.\u0688", false, loader)
+    private val active = Class.forName("androidx.compose.ui.\u07d4", false, loader)
+    private val mixer = Class.forName("androidx.compose.ui.\u05df", false, loader)
     private val media = Class.forName("com.xuncorp.pisces.PiscesMediaItem", false, loader)
-    private val mixer = Class.forName("androidx.compose.ui.ʃ", false, loader)
-    private val preparedOutgoing = prepared.getMethod("Ϳ")
-    private val preparedIncoming = prepared.getMethod("Ԩ")
-    private val preparedStream = prepared.getMethod("Ԫ")
-    private val activeStream = active.getMethod("Ԩ")
-    private val duration = prepared.getMethod("ՠ")
-    private val id = media.getMethod("Ϳ")
-    private val position = player.getMethod("֏")
-    private val playing = player.getMethod("ՠ")
-    private val preparedField = player.getDeclaredField("ބ").apply { check(trySetAccessible()) }
-    private val activeField = player.getDeclaredField("ޅ").apply { check(trySetAccessible()) }
-    private val start = engine.getDeclaredMethod("Ϳ", prepared, mixer, Float::class.javaPrimitiveType,
+    private val preparedOutgoing = prepared.getMethod("\u0529").also { require(it.returnType == media) }
+    private val preparedIncoming = prepared.getMethod("\u052a")
+    private val incomingStream = active.interfaces.single().getMethod("\u0528")
+    private val duration = prepared.getMethod("\u0588")
+    private val id = media.getMethod("\u037f")
+    private val position = player.getMethod("\u0787")
+    private val playing = player.getMethod("\u0786")
+    private val playerField = controller.declaredFields.single { player.isAssignableFrom(it.type) }
+        .apply { check(trySetAccessible()) }
+    private val preparedField = controller.declaredFields.single { it.type == prepared }.apply { check(trySetAccessible()) }
+    private val activeField = controller.declaredFields.single { it.type == active }.apply { check(trySetAccessible()) }
+    private val start = engine.getDeclaredMethod("\u037f", prepared, mixer, Float::class.javaPrimitiveType,
         Function0::class.java, Function0::class.java)
-    private val handoff = player.getDeclaredMethod("Ϳ", active)
-    private val finish = player.getDeclaredMethod("Ԩ", active)
-    private val cancel = player.getDeclaredMethod("Ԭ", Boolean::class.javaPrimitiveType)
+    private val handoff = controller.getDeclaredMethod("\u037f", active)
+    private val finish = controller.getDeclaredMethod("\u0528", active)
+    private val cancel = controller.getDeclaredMethod("\u0528", Boolean::class.javaPrimitiveType)
 
-    fun install(runtime: AmllRuntime) {
-        JarFile(NativeLyricsTarget.hostArchive(player)).use { jar ->
-            checkMarkers(jar, player, "BassPiscesPlayer", "notifyAutomixLoaded", "finishActiveAutomix", "cancelAutomix")
-            checkMarkers(jar, engine, "AutomixExecutionEngine", "onPresentationHandoff", "musical_handoff")
+    init {
+        JarFile(NativeLyricsTarget.hostArchive(controller)).use { jar ->
+            checkMarkers(jar, controller, "AutomixController", "notifyAutomixLoaded", "finishActiveAutomix", "cancelAutomix")
+            checkMarkers(jar, engine, "AutomixExecutionEngine", "onPresentationHandoff")
             checkMarkers(jar, prepared, "PreparedAutomix", "outgoingItem", "incomingItem", "transitionDurationMs")
             checkMarkers(jar, active, "ActiveAutomix", "incomingStream", "loadedNotified")
         }
+    }
+
+    fun install(runtime: AmllRuntime) {
         // This callback can run on the mixer thread. Only submit work there.
         after(start) { call ->
             val snapshot = call.args[0]
             runtime.onMixStart {
-                NativeMixStart(preparedStream.invoke(snapshot), trackId(preparedOutgoing.invoke(snapshot)),
+                NativeMixStart(incomingStream.invoke(snapshot), trackId(preparedOutgoing.invoke(snapshot)),
                     trackId(preparedIncoming.invoke(snapshot)), duration.invoke(snapshot) as Long)
             }
         }
         after(handoff) { call ->
-            val source = call.thisObject
-            val token = activeStream.invoke(call.args[0])
+            val source = playerField.get(call.thisObject)
+            val token = incomingStream.invoke(call.args[0])
             val positionMs = runCatching { position.invoke(source) as Long }.getOrDefault(-1L)
             val isPlaying = runCatching { playing.invoke(source) as Boolean }.getOrNull()
             runtime.onMixHandoff(token, positionMs, isPlaying)
         }
-        after(finish) { call -> runtime.onMixFinish(activeStream.invoke(call.args[0])) }
-        handles += WorkshopApi.hookRegistrar.hookMethod(player.name, cancel.name, listOf("boolean")) {
+        after(finish) { call -> runtime.onMixFinish(incomingStream.invoke(call.args[0])) }
+        handles += WorkshopApi.hookRegistrar.hookMethod(controller.name, cancel.name, listOf("boolean")) {
             before { call ->
                 safely {
                     val source = call.thisObject
-                    val token = activeField.get(source)?.let(activeStream::invoke)
-                        ?: preparedField.get(source)?.let(preparedStream::invoke) ?: return@safely
+                    val token = activeField.get(source)?.let(incomingStream::invoke)
+                        ?: preparedField.get(source)?.let(incomingStream::invoke) ?: return@safely
                     runtime.onMixCancel(token)
                 }
             }

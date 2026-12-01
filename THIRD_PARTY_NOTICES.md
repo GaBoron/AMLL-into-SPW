@@ -48,7 +48,7 @@
 
 `source/` 包含本项目源码及 Jaudiotagger、Backdrop Desktop 和 Shapes Desktop 的对应版本源码 JAR。Jaudiotagger 以未修改的 JAR 分发，可以替换为接口兼容的修改版。
 
-SPW 提供 [Workshop API 0.1.0-dev23](https://github.com/Moriafly/spw-workshop-api/tree/0.1.0-dev23)、PF4J、Kotlin 标准库及 Compose Desktop 和 Skia 运行时。源码归档附带 [Gradle Wrapper](https://docs.gradle.org/current/userguide/gradle_wrapper.html)，适用 [Apache-2.0](licenses/Apache-2.0.txt)。
+SPW 提供 [Workshop API 0.1.0-dev24](https://github.com/Moriafly/spw-workshop-api/tree/0.1.0-dev24)、PF4J、Kotlin 标准库、Compose Desktop、Skia 和 [Salt UI 3.1.0-alpha02](https://github.com/Moriafly/SaltUI/tree/3.1.0-alpha02)。源码归档附带 [Gradle Wrapper](https://docs.gradle.org/current/userguide/gradle_wrapper.html)，适用 [Apache-2.0](licenses/Apache-2.0.txt)。
 
 ### 数据与字体
 

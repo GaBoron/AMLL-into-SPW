@@ -4,11 +4,12 @@ import com.xuncorp.spw.workshop.gradle.PluginPermission
 plugins {
     kotlin("jvm") version "2.4.20"
     id("org.jetbrains.kotlin.plugin.compose") version "2.4.20"
-    id("org.jetbrains.compose") version "1.12.1"
-    id("com.xuncorp.spw.workshop") version "0.1.0-dev23"
+    id("org.jetbrains.compose") version "1.13.0-rc01"
+    id("com.xuncorp.spw.workshop") version "0.1.0-dev24"
 }
 
 group = "io.github.gaboron.amllspw"
+val composeDesktop = "org.jetbrains.compose.desktop:desktop:1.13.0-rc01"
 val dependencySources = configurations.create("dependencySources") { isTransitive = false }
 java { toolchain { languageVersion.set(JavaLanguageVersion.of(25)) } }
 kotlin { compilerOptions {
@@ -18,10 +19,11 @@ kotlin { compilerOptions {
 
 dependencies {
     compileOnly(kotlin("stdlib"))
-    compileOnly("com.github.Moriafly.spw-workshop-api:spw-workshop-api:0.1.0-dev23") { isTransitive = false }
+    compileOnly("com.github.Moriafly.spw-workshop-api:spw-workshop-api:0.1.0-dev24") { isTransitive = false }
     compileOnly("org.pf4j:pf4j:3.12.0")
     // UI hooks share the host composition and its exact runtime. Never ship another Compose runtime.
-    compileOnly(compose.desktop.currentOs)
+    compileOnly(composeDesktop)
+    compileOnly("io.github.moriafly:salt-ui:3.1.0-alpha02")
     implementation("net.jthink:jaudiotagger:3.0.1")
     implementation("org.ow2.asm:asm:9.10.1")
     implementation("com.atilika.kuromoji:kuromoji-ipadic:0.9.0")
@@ -85,7 +87,7 @@ kotlin.sourceSets.named("test") { kotlin.setSrcDirs(listOf("test")) }
 dependencies {
     testImplementation(kotlin("stdlib"))
     // Run the offscreen artwork check with native Skia without bundling it in the plugin.
-    testRuntimeOnly(compose.desktop.currentOs)
+    testRuntimeOnly(composeDesktop)
 }
 configurations.testCompileOnly { extendsFrom(configurations.compileOnly.get()) }
 val regressionTest = tasks.register<JavaExec>("regressionTest") {

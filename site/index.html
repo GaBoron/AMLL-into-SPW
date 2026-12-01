@@ -101,7 +101,7 @@
           </figure>
         </div>
         <p class="film-caption transition-credit">
-          <span>适配 SPW 1.19.3 混音接口</span>
+          <span>适配 SPW 1.20.0 混音接口</span>
           <span><a href="https://esahubble.org/images/heic2007a/">Cosmic Reef · NASA, ESA, and STScI</a> · <a href="https://creativecommons.org/licenses/by/4.0/">CC BY 4.0</a> · 已裁切和调色</span>
         </p>
       </div>
@@ -164,10 +164,10 @@
         <div>
           <p class="section-label">安装</p>
           <h2 id="install-title">打开 SPW，<br>听一首试试。</h2>
-          <p class="install-requirements">基础要求为 SPW 1.19.0 与 Workshop API 0.1.0-dev23。</p>
+          <p class="install-requirements">基础要求为 SPW 1.20.0 与 Workshop API 0.1.0-dev24。</p>
         </div>
         <ol class="install-steps">
-          <li><span><strong>导入插件</strong>在 GitHub Releases 下载 .spmod，再通过 SPW 的插件安装功能导入。</span></li>
+          <li><span><strong>导入插件</strong>使用 JDK 25 在 dev24 分支运行 gradlew plugin，再将 build/libs/ 中的 .spmod 导入 SPW。</span></li>
           <li><span><strong>授予权限</strong>允许插件修改宿主类和读取曲库，然后启用插件。</span></li>
           <li><span><strong>打开播放页</strong>开始播放即可查看歌词。重构播放页与沉浸式封面可在插件设置中开启。</span></li>
         </ol>

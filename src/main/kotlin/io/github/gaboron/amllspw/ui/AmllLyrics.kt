@@ -15,6 +15,7 @@ import androidx.compose.ui.input.pointer.*
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalLayoutDirection
+import androidx.compose.ui.platform.LocalLocaleList
 import androidx.compose.ui.semantics.*
 import androidx.compose.ui.text.*
 import androidx.compose.ui.text.font.createFontFamilyResolver
@@ -68,7 +69,10 @@ internal fun NativeLyricsSurface(presentation: LyricsPresentation, options: Rend
             frameTime = it
         }
     }
-    val cache = remember(presentation.document, density, showSecondary, options.typography, options.translationLanguage) { LayoutCache() }
+    val locales = LocalLocaleList.current
+    val cache = remember(presentation.document, density, locales, showSecondary, options.typography, options.translationLanguage) {
+        LayoutCache()
+    }
     val contentTransition = remember(presentation.trackKey) { LyricContentTransition(options) }
     val lyricColor = foregroundColor ?: if (options.coloredLyrics) Color(presentation.lyricColor) else Color.White
     val glowColor = if (adaptiveInk) lyricColor
@@ -87,7 +91,7 @@ internal fun NativeLyricsSurface(presentation: LyricsPresentation, options: Rend
     LaunchedEffect(cache, canvasWidth, layoutWidth, layoutDirection, contentKey, footerContent) {
         if (canvasWidth <= 0 || cache.width >= 0) return@LaunchedEffect
         initialLayout = withContext(initialLyricLayoutWorker) {
-            val layoutMeasurer = TextMeasurer(createFontFamilyResolver(), density, layoutDirection, cacheSize = 128)
+            val layoutMeasurer = TextMeasurer(createFontFamilyResolver(), locales, density, layoutDirection, cacheSize = 128)
             val groups = layoutLyrics(presentation.document, layoutMeasurer, layoutWidth, initialFontSize,
                 showSecondary, contentKey.romanization, contentKey.translation, options.typography,
                 options.translationLanguage) { ensureActive() }

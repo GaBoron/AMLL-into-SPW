@@ -13,7 +13,6 @@ import io.github.gaboron.amllspw.interop.PlayerExtensionClient
 import io.github.gaboron.amllspw.ui.PlayerPage
 import io.github.gaboron.amllspw.ui.PlayerExtensionButtons
 import io.github.gaboron.amllspw.ui.PlayerMediaButton
-import io.github.gaboron.amllspw.ui.PlayerGlassMenuText
 import io.github.gaboron.amllspw.ui.LocalPlayerGlassDark
 import io.github.gaboron.amllspw.ui.ArtworkFlowRenderer
 import io.github.gaboron.amllspw.ui.immersivePlayerShader
@@ -32,7 +31,7 @@ import kotlinx.coroutines.launch
 
 /** Keeps the host theme provider while selecting either its original content or the rebuilt page. */
 @OptIn(UnstableSpwWorkshopApi::class)
-internal class NativePlayerContent(val target: NativePlayerTarget, private val nativeMenu: NativeLyricsMenu?,
+internal class NativePlayerContent(val target: NativePlayerTarget,
     private val loader: ClassLoader = WorkshopApi::class.java.classLoader) : AutoCloseable {
     private fun method(member: NativePlayerTarget.Member): Method {
         val type = MethodType.fromMethodDescriptorString(member.descriptor, loader)
@@ -41,10 +40,15 @@ internal class NativePlayerContent(val target: NativePlayerTarget, private val n
     }
     private val original = method(target.page)
     private val popups = target.popups.mapNotNull { (role, popup) ->
-        runCatching { role to NativePlayerPopup(popup, loader) }.onFailure {
+        runCatching { role to NativePlayerPopup(method(popup), glassQueue = role == "queue") }.onFailure {
             System.err.println("AMLL: 原生播放器 $role 菜单不可用：${it.message}")
         }.getOrNull()
     }.toMap()
+    private val trackNavigation = target.trackMenu?.let {
+        runCatching { NativeTrackNavigation(method(it.builder), method(it.artists)) }.onFailure { error ->
+            System.err.println("AMLL: 播放器曲目导航不可用：${error.message}")
+        }.getOrNull()
+    }
     private val chrome = target.chrome.associateWith { method(it.member) }
     @Suppress("UNCHECKED_CAST")
     private val sheetLocal = method(target.sheetLocal).invoke(null) as CompositionLocal<Any>
@@ -52,9 +56,6 @@ internal class NativePlayerContent(val target: NativePlayerTarget, private val n
     private val sheetBottom = method(target.sheetBottom)
     private val sheetProgress = method(target.sheetProgress)
     private val actions = runCatching { NativePlayerActions(loader) }.getOrNull()
-    private val trackNavigation = runCatching { NativeTrackNavigation(loader, target.artistNames) }.onFailure {
-        System.err.println("AMLL: 曲目页面跳转不可用：${it.message}")
-    }.getOrNull()
     private val extensions = PlayerExtensionClient()
     private val spectrum = runCatching { NativePlayerSpectrum(loader, extensions) }.onFailure {
         System.err.println("AMLL: 播放频谱不可用：${it.message}")
@@ -90,10 +91,9 @@ internal class NativePlayerContent(val target: NativePlayerTarget, private val n
                 Chrome(runtime, originalLayer, call.arguments)
             }
         }
-        for ((role, popup) in popups) {
-            runCatching { handles += popup.install() }.onFailure {
-                System.err.println("AMLL: 播放器 $role 菜单内容接入失败：${it.message}")
-            }
+        trackNavigation?.let { navigation ->
+            runCatching { handles += navigation.install { rebuilding(runtime) && popups["more"]?.isTrackMenuOpen() == true } }
+                .onFailure { System.err.println("AMLL: 播放器曲目导航接入失败：${it.message}") }
         }
         // Workshop rejects ordinary method hooks on composables. Override the native
         // material-mode getter so the host keeps its layout and content composition intact.
@@ -232,16 +232,9 @@ internal class NativePlayerContent(val target: NativePlayerTarget, private val n
             onMode = { mode -> runtime.localPlayerAction(presentation.trackKey) { actions?.mode(mode) } },
             pageMenu = { size ->
                 val popup = popups["more"]
-                if (popup != null) popup.Button("更多", "icon_more", size, size * .72f,
-                    presentation.trackKey.isNotBlank(), options.reducedMotion) {
-                    remember(presentation.trackKey, presentation.artist, presentation.album, presentation.albumArtist,
-                        presentation.externalPlayback) {
-                        trackNavigation?.entries(presentation, label = { text ->
-                            if (nativeMenu != null) nativeMenu.Label(text) else PlayerGlassMenuText(text)
-                        }) { open ->
-                            runtime.localPlayerAction(presentation.trackKey) { if (rebuilding(runtime)) open() }
-                        }.orEmpty()
-                    }
+                if (popup != null) key(presentation.trackKey) {
+                    popup.Button("更多", "icon_more", size, size * .72f, presentation.trackKey.isNotBlank(),
+                        options.reducedMotion, allowTrackNavigation = !presentation.externalPlayback)
                 }
                 else PlayerMediaButton("更多", "icon_more", size, size * .72f, enabled = false) {}
             },

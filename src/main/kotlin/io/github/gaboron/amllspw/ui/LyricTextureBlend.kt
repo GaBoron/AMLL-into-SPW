@@ -32,7 +32,7 @@ internal class LyricTextureBlend : AutoCloseable {
             val source = own(image.makeShader(FilterTileMode.DECAL, FilterTileMode.DECAL, SamplingMode.LINEAR, matrix))
             // Modulating by premultiplied white scales all four channels together.
             // Complementary weights sum to 255, preserving constant opacity.
-            val filter = own(ColorFilter.makeBlend((weight shl 24) or 0x00ffffff, BlendMode.MODULATE))
+            val filter = own(checkNotNull(ColorFilter.makeBlend((weight shl 24) or 0x00ffffff, BlendMode.MODULATE)))
             return own(source.makeWithColorFilter(filter))
         }
         try {

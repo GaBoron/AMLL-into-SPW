@@ -8,8 +8,8 @@
 
 <p align="center">
   <a href="https://github.com/GaBoron/AMLL-into-SPW/releases/latest"><img alt="最新版本" src="https://img.shields.io/github/v/release/GaBoron/AMLL-into-SPW?label=Release&color=6750A4"></a>
-  <img alt="适配 SPW 1.19.0" src="https://img.shields.io/badge/SPW-1.19.0-3A7AFE">
-  <img alt="Workshop API dev23" src="https://img.shields.io/badge/Workshop_API-dev23-64748B">
+  <img alt="适配 SPW 1.20.0" src="https://img.shields.io/badge/SPW-1.20.0-3A7AFE">
+  <img alt="Workshop API dev24" src="https://img.shields.io/badge/Workshop_API-dev24-64748B">
   <a href="LICENSE"><img alt="许可证" src="https://img.shields.io/badge/License-AGPL--3.0--only-2E8B57"></a>
 </p>
 
@@ -50,9 +50,9 @@
 
 ## 📦 安装与使用
 
-**要求：SPW 1.19.0 / Workshop API 0.1.0-dev23**
+**要求：SPW 1.20.0 / Workshop API 0.1.0-dev24**
 
-1. 从 [Releases](https://github.com/GaBoron/AMLL-into-SPW/releases/latest) 下载 `.spmod` 文件，通过 SPW 的插件安装功能导入。
+1. 使用 JDK 25 在本分支运行 `./gradlew plugin`（Windows 使用 `gradlew.bat plugin`），再通过 SPW 的插件安装功能导入 `build/libs/` 中的 `.spmod`。
 2. 授予“修改宿主类 / 界面”和“读取曲库”权限后启用插件。
 3. 进入 SPW 播放界面即可查看歌词，并可在插件设置中调整显示效果。
 

@@ -299,6 +299,9 @@ internal class AmllRuntime : AutoCloseable {
                 mixHandoff = null
             }
         }
+        if (externalTrack == null && clock.playingState(next) == null) {
+            clock.seed(next, -1L, WorkshopApi.playback.isPlaying())
+        }
         val options = preferences.options.value
         val audio = if (externalTrack == null) localMediaPath(media.path) else null
         val languages = if (options.automaticCantoneseRuby) audio?.let(languageReader::read).orEmpty() else emptyList()
