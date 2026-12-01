@@ -18,6 +18,7 @@ internal data class NativePlayerTarget(
     val sheetBottom: Member,
     val sheetProgress: Member,
     val moreMenu: MoreMenu?,
+    val pointerSetting: PointerSetting?,
 ) {
     data class Member(val owner: String, val name: String, val descriptor: String) {
         val parameters: List<String> get() = Type.getArgumentTypes(descriptor)
@@ -32,6 +33,7 @@ internal data class NativePlayerTarget(
         val playerState: Member,
     )
     data class Chrome(val member: Member, val caller: String)
+    data class PointerSetting(val getter: Member, val callers: Set<Member>)
     private data class Call(val target: Member, val opcode: Int, val defaultMask: Int?)
     private data class Body(val member: Member, val access: Int, val markers: List<String>, val calls: List<Call>)
 
@@ -42,6 +44,7 @@ internal data class NativePlayerTarget(
         private const val SHEET = "com.xuncorp.voxzen.ui.main.surface.PlayerBottomSheet.<anonymous>.<anonymous> (MainSurface.kt:"
         private const val THEME = "com.moriafly.salt.ui.ChangeSaltThemeIsDark (SaltTheme.kt:"
         private const val SURFACE = "com.xuncorp.voxzen.ui.main.surface.MainSurfaceContent (MainSurface.kt:"
+        private const val WINDOW = "com.xuncorp.voxzen.ui.main.ComposableSingletons\$MainWindowContentKt."
         private const val GLASS = "com.xuncorp.voxzen.ui.main.surface.PlayerSurfaceGlass (MainSurface.kt:"
         private const val COVER = "com.xuncorp.voxzen.ui.player.FloatPlaybackCover (FloatPlaybackCover.kt:"
         private const val MINI = "com.xuncorp.voxzen.ui.player.mini.MiniPlayer (MiniPlayerContent.kt:"
@@ -55,7 +58,10 @@ internal data class NativePlayerTarget(
         private const val TRACK = "Lcom/xuncorp/voxzen/data/entity/Track;"
         private const val NAVIGATOR = "Lcom/xuncorp/voxzen/ui/navigation/Navigator;"
         private const val MENU_SCOPE = "Lcom/moriafly/salt/ui/popup/PopupMenuScope;"
-        private val markers = listOf(PAGE, SHEET, THEME, SURFACE, GLASS, COVER, MINI, MORE, QUEUE, LIBRARY_MENU)
+        private val markers = listOf(PAGE, SHEET, THEME, SURFACE, WINDOW, GLASS, COVER, MINI, MORE, QUEUE, LIBRARY_MENU)
+        private val autoHidePointer = Member(
+            "com/xuncorp/voxzen/util/AppConfig", "getAutoHideMousePointerOnPlaybackScreen", "()Z",
+        )
 
         fun discover(host: File = NativeLyricsTarget.hostArchive(WorkshopApi::class.java)): NativePlayerTarget =
             JarFile(host).use { jar ->
@@ -170,8 +176,18 @@ internal data class NativePlayerTarget(
                 NativePlayerTarget(theme.member, page.member.owner, queue(bodies), listOf(
                     Chrome(coverContent, cover.member.owner),
                     Chrome(theme.member, mini.member.owner),
-                ), glassEnabled, glassSite.member, local, expanded, bottom, progress, moreMenu(jar, bodies))
+                ), glassEnabled, glassSite.member, local, expanded, bottom, progress, moreMenu(jar, bodies),
+                    pointerSetting(bodies, surface))
             }
+
+        private fun pointerSetting(bodies: List<Body>, surface: Body): PointerSetting? {
+            fun readsSetting(body: Body) = body.calls.any { it.opcode == Opcodes.INVOKEVIRTUAL && it.target == autoHidePointer }
+            val window = bodies.singleOrNull { body ->
+                body.markers.any { it.startsWith(WINDOW) } && readsSetting(body)
+            } ?: return null
+            if (!readsSetting(surface)) return null
+            return PointerSetting(autoHidePointer, setOf(surface.member, window.member))
+        }
 
         private fun queue(bodies: List<Body>): Member? = runCatching {
             val entry = bodies.marked(QUEUE)

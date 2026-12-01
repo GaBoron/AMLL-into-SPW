@@ -79,7 +79,8 @@ internal fun PlayerPage(presentation: LyricsPresentation, options: RenderOptions
     val pointer = rememberPlayerPointerIdle(autoHidePointer && pageExpanded && !glassPopups.active)
     val pointerIcon = pointer?.icon
     val pointerModifier = if (pointer == null) Modifier
-        else Modifier.trackPlayerPointer(pointer).pointerHoverIcon(pointerIcon ?: PointerIcon.Default)
+        else Modifier.trackPlayerPointer(pointer).pointerHoverIcon(pointerIcon ?: PointerIcon.Default,
+            overrideDescendants = pointerIcon != null)
     CompositionLocalProvider(LocalPlayerColor provides color, LocalPlayerGlassPopups provides glassPopups,
         LocalPlayerIdlePointerIcon provides pointerIcon) {
         Box(modifier.fillMaxSize().then(pointerModifier)) {

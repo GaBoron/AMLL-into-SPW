@@ -9,6 +9,7 @@ import androidx.compose.ui.unit.dp
 import com.xuncorp.spw.workshop.api.WorkshopApi
 import com.xuncorp.spw.workshop.api.hook.HookHandle
 import com.xuncorp.spw.workshop.api.UnstableSpwWorkshopApi
+import com.moriafly.salt.ui.BottomSheetState
 import io.github.gaboron.amllspw.interop.RebuiltPlayerBridge
 import io.github.gaboron.amllspw.interop.PlayerExtensionClient
 import io.github.gaboron.amllspw.ui.PlayerPage
@@ -61,6 +62,7 @@ internal class NativePlayerContent(val target: NativePlayerTarget,
     }.getOrNull()
     private val handles = mutableListOf<HookHandle>()
     private val callStack = StackWalker.getInstance(StackWalker.Option.RETAIN_CLASS_REFERENCE)
+    private var ownsPointer by mutableStateOf(false)
     private var ready by mutableStateOf(false)
     private var rebuildPage by mutableStateOf(false)
     private var sheetState: Any? by mutableStateOf(null)
@@ -94,7 +96,22 @@ internal class NativePlayerContent(val target: NativePlayerTarget,
         // material-mode getter so the host keeps its layout and content composition intact.
         handles += WorkshopApi.hookRegistrar.hookMethod(target.glassEnabled.owner.replace('/', '.'),
             target.glassEnabled.name, emptyList()) {
-            before { call -> if (hideGlass(runtime) && isGlassCallSite()) call.setResult(false) }
+            before { call ->
+                if (hideGlass(runtime) && isHostCallSite(target.glassEnabled) { it == target.glassCaller }) call.setResult(false)
+            }
+        }
+        target.pointerSetting?.takeIf { actions != null }?.let { pointer ->
+            runCatching {
+                handles += WorkshopApi.hookRegistrar.hookMethod(pointer.getter.owner.replace('/', '.'),
+                    pointer.getter.name, emptyList()) {
+                    before { call ->
+                        // The setting UI and the rebuilt page still see the real preference.
+                        if (rebuilding(runtime) && isHostCallSite(pointer.getter) { it in pointer.callers })
+                            call.setResult(false)
+                    }
+                }
+                ownsPointer = true
+            }.onFailure { System.err.println("AMLL: 无法接管播放页鼠标隐藏：${it.message}") }
         }
         handles += WorkshopApi.hookRegistrar.replaceComposable(target.page.owner.replace('/', '.'),
             target.page.name, target.caller.replace('/', '.'), target.parameters) { call ->
@@ -108,6 +125,7 @@ internal class NativePlayerContent(val target: NativePlayerTarget,
 
     override fun close() {
         ready = false
+        ownsPointer = false
         preferenceCollection?.cancel()
         preferenceCollection = null
         sheetState = null
@@ -118,7 +136,7 @@ internal class NativePlayerContent(val target: NativePlayerTarget,
         closePluginResources(bridge, *old, spectrum)
     }
 
-    private fun rebuilding(runtime: AmllRuntime): Boolean = ready && runtime.isActive && rebuildPage
+    private fun rebuilding(runtime: AmllRuntime): Boolean = ready && rebuildPage && runtime.isActive
 
     @Composable
     private fun hideNativeChrome(runtime: AmllRuntime): Boolean {
@@ -138,21 +156,29 @@ internal class NativePlayerContent(val target: NativePlayerTarget,
     private fun sheetVisible(state: Any): Boolean = sheetExpanded.invoke(state) == true ||
         (sheetProgress.invoke(sheetBottom.invoke(state)) as Number).toFloat() > 0f
 
-    private fun reveal(state: Any): Float = (sheetProgress.invoke(sheetBottom.invoke(state)) as Number)
-        .toFloat().takeIf { it.isFinite() }?.coerceIn(0f, 1f) ?: if (sheetExpanded.invoke(state) == true) 1f else 0f
-
-    /** The same mode getter also styles navigation and the collapsed capsule. Leave those calls native. */
-    private fun isGlassCallSite(): Boolean = callStack.walk { frames ->
-        val stack = frames.iterator()
-        fun matches(frame: StackWalker.StackFrame, member: NativePlayerTarget.Member) =
-            frame.className == member.owner.replace('/', '.') && frame.methodName == member.name && frame.descriptor == member.descriptor
-        while (stack.hasNext()) {
-            if (matches(stack.next(), target.glassEnabled)) {
-                return@walk stack.hasNext() && matches(stack.next(), target.glassCaller)
-            }
-        }
-        false
+    @OptIn(com.moriafly.salt.ui.UnstableSaltUiApi::class)
+    private fun reveal(state: Any): Float {
+        val bottom = sheetBottom.invoke(state) as BottomSheetState
+        if (bottom.isFullyExpanded) return 1f
+        return (sheetProgress.invoke(bottom) as Number).toFloat().takeIf { it.isFinite() }?.coerceIn(0f, 1f)
+            ?: if (sheetExpanded.invoke(state) == true) 1f else 0f
     }
+
+    /** Restrict getter overrides to the verified host UI call sites. */
+    private fun isHostCallSite(getter: NativePlayerTarget.Member, caller: (NativePlayerTarget.Member) -> Boolean): Boolean =
+        callStack.walk { frames ->
+            val stack = frames.iterator()
+            val getterClass = getter.owner.replace('/', '.')
+            while (stack.hasNext()) {
+                val frame = stack.next()
+                if (frame.className == getterClass && frame.methodName == getter.name && frame.descriptor == getter.descriptor) {
+                    return@walk stack.hasNext() && stack.next().let {
+                        caller(NativePlayerTarget.Member(it.className.replace('.', '/'), it.methodName, it.descriptor))
+                    }
+                }
+            }
+            false
+        }
 
     @Composable
     private fun Chrome(runtime: AmllRuntime, original: Method, arguments: List<Any?>) {
@@ -199,7 +225,7 @@ internal class NativePlayerContent(val target: NativePlayerTarget,
         val mix by runtime.mix.collectAsState()
         PlayerPage(presentation, options, Modifier.fillMaxSize().graphicsLayer { alpha = progress },
             pageExpanded = expanded,
-            autoHidePointer = runCatching { actions?.autoHidePointer() == true }.getOrDefault(false),
+            autoHidePointer = ownsPointer && runCatching { actions?.autoHidePointer() == true }.getOrDefault(false),
             mix = mix,
             readSpectrum = {
                 val sample = runtime.clock.sample(presentation.trackKey)

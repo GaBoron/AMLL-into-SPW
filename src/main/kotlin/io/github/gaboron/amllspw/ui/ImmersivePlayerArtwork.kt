@@ -334,20 +334,30 @@ private fun rememberPreparedArtwork(input: MixArtwork?, effect: RuntimeEffect,
 internal fun rememberImmersiveArtworkLayers(artwork: ImmersiveArtwork, reducedMotion: Boolean): List<ImmersiveArtworkLayer> {
     var visible by remember(artwork.effect) { mutableStateOf(listOf(ImmersiveArtworkLayer(artwork, 1f))) }
     LaunchedEffect(artwork, reducedMotion) {
-        val incoming = ImmersiveArtworkLayer(artwork, 1f)
-        if (!reducedMotion && visible != listOf(incoming)) {
-            // Retarget from the visible mix when the user skips through several tracks.
-            val outgoing = visible.sortedByDescending { it.weight }.take(3)
-            val total = outgoing.sumOf { it.weight.toDouble() }.toFloat()
-            animate(0f, 1f, animationSpec = tween(480)) { progress, _ ->
-                val weights = outgoing.associate { it.artwork to it.weight / total * (1f - progress) }.toMutableMap()
-                weights[artwork] = (weights[artwork] ?: 0f) + progress
-                visible = weights.mapNotNull { (item, weight) ->
-                    if (weight > 0f) ImmersiveArtworkLayer(item, weight) else null
+        suspend fun fadeTo(target: ImmersiveArtwork, duration: Int) {
+            val other = visible.firstOrNull { it.artwork != target }
+            if (other != null) {
+                val start = visible.firstOrNull { it.artwork == target }?.weight ?: 0f
+                val targetBelow = visible.first().artwork == target
+                animate(start, 1f, animationSpec = tween(duration)) { weight, _ ->
+                    val previous = ImmersiveArtworkLayer(other.artwork, 1f - weight)
+                    val incoming = ImmersiveArtworkLayer(target, weight)
+                    visible = (if (targetBelow) listOf(incoming, previous) else listOf(previous, incoming))
+                        .filter { it.weight > 0f }
                 }
             }
+            visible = listOf(ImmersiveArtworkLayer(target, 1f))
         }
-        visible = listOf(incoming)
+        if (reducedMotion) {
+            visible = listOf(ImmersiveArtworkLayer(artwork, 1f))
+            return@LaunchedEffect
+        }
+        // A fast skip to a third cover settles the visible pair before uploading a
+        // new one. Repeated skips cancel that work without stacking full-page shaders.
+        if (visible.size == 2 && visible.none { it.artwork == artwork }) {
+            fadeTo(visible.maxBy { it.weight }.artwork, 100)
+        }
+        fadeTo(artwork, 480)
     }
     return visible
 }

@@ -410,10 +410,14 @@ private fun verifyImmersiveTransition() {
         }
         val mixedBackdrop = ImmersiveArtwork(effect, prepareImmersiveCover(split.toComposeImageBitmap()) {}, -1)
         var paletteNow: ImmersivePlayerPalette? = null
+        var maxLayers = 0
         val scene = ImageComposeScene(width = 320, height = 240) {
             val layers = rememberImmersiveArtworkLayers(target.value, false)
             val palette = rememberImmersivePlayerPalette(layers, style, 42f, false)
-            SideEffect { paletteNow = palette }
+            SideEffect {
+                paletteNow = palette
+                maxLayers = maxOf(maxLayers, layers.size)
+            }
             ImmersivePlayerBackground(layers, style.cover(hiddenLyrics.value), palette.tones)
         }
         try {
@@ -433,9 +437,9 @@ private fun verifyImmersiveTransition() {
             target.value = gray
             val retargeted = channel(276)
             check(abs(intermediate - retargeted) <= 32) { "Rapid track change discarded the displayed mix" }
-            channel(300)
-            channel(840)
+            for (time in 292L..884L step 16) channel(time)
             check(channel(900) == 88)
+            check(maxLayers == 2) { "An interrupted crossfade stacked $maxLayers full-page cover shaders" }
 
             target.value = mixedBackdrop
             channel(932)

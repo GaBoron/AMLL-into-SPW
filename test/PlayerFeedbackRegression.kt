@@ -96,6 +96,9 @@ private fun verifyPointerHideAndRestore() {
         move(lyric + Offset(1f, 0f), null)
         idle.expire(since)
         check(idle.hidden) { "Layout-driven movement over lyrics must not keep the cursor visible" }
+        scene.sendPointerEvent(PointerEventType.Exit, lyric)
+        scene.sendPointerEvent(PointerEventType.Enter, lyric)
+        check(idle.hidden) { "Changing the lyric hit target woke a stationary desktop pointer" }
         move(lyric, 512)
         check(idle.hidden) { "A stationary pointer event must not reveal the cursor" }
         move(lyric + Offset(3f, 0f), 515)
