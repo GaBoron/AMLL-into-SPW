@@ -103,7 +103,7 @@ internal fun NativeLyricsSurface(presentation: LyricsPresentation, options: Rend
     val scroll = rememberScrollableState { delta -> viewport.scroll(delta); delta }
     val hovering = pointer.position?.let { point -> viewport.hits.any { it.bounds.contains(point) } } == true
     Canvas(modifier.fillMaxSize().onSizeChanged { canvasSize = it }.clipToBounds().lyricHover(pointer)
-        .pointerHoverIcon(if (hovering) PointerIcon.Hand else PointerIcon.Default)
+        .pointerHoverIcon(LocalPlayerIdlePointerIcon.current ?: if (hovering) PointerIcon.Hand else PointerIcon.Default)
         .scrollable(scroll, Orientation.Vertical)
         .lyricPointerScroll(scroll)
         .pointerInput(viewport) {

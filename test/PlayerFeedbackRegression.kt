@@ -5,6 +5,7 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.offset
+import androidx.compose.foundation.layout.size
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.mutableStateOf
@@ -14,10 +15,13 @@ import androidx.compose.ui.ImageComposeScene
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.toComposeImageBitmap
 import androidx.compose.ui.input.pointer.PointerButton
 import androidx.compose.ui.input.pointer.PointerButtons
 import androidx.compose.ui.input.pointer.PointerEventType
+import androidx.compose.ui.input.pointer.PointerIcon
 import androidx.compose.ui.input.pointer.PointerType
+import androidx.compose.ui.input.pointer.pointerHoverIcon
 import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.unit.dp
 import io.github.gaboron.amllspw.cover.inkContrast
@@ -25,13 +29,22 @@ import io.github.gaboron.amllspw.cover.inkLuminance
 import io.github.gaboron.amllspw.lyrics.LyricDocument
 import io.github.gaboron.amllspw.lyrics.LyricLine
 import io.github.gaboron.amllspw.lyrics.LyricWord
+import io.github.gaboron.amllspw.timeline.PlaybackClock
+import io.github.gaboron.amllspw.ui.AmllPlayerStyle
 import io.github.gaboron.amllspw.ui.LineLayout
 import io.github.gaboron.amllspw.ui.LyricLinePainter
+import io.github.gaboron.amllspw.ui.LyricsPresentation
+import io.github.gaboron.amllspw.ui.PlayerPage
+import io.github.gaboron.amllspw.ui.PlayerPointerIdle
 import io.github.gaboron.amllspw.ui.PlayerMediaButtonContent
 import io.github.gaboron.amllspw.ui.RenderOptions
 import io.github.gaboron.amllspw.ui.layoutLyrics
+import io.github.gaboron.amllspw.ui.playerWholeTime
 import io.github.gaboron.amllspw.ui.rememberDisplayedTrackProgress
+import io.github.gaboron.amllspw.ui.trackPlayerPointer
 import org.jetbrains.skia.Bitmap
+import java.awt.event.MouseEvent
+import java.awt.image.BufferedImage
 import kotlin.math.abs
 
 internal fun verifyPlayerFeedback() {
@@ -42,7 +55,108 @@ internal fun verifyPlayerFeedback() {
     verifySkipRoll(-1)
     verifySkipRoll(1)
     verifyProgressHandoff()
-    println("Player feedback: timed lyric contrast, button pull and wrap, and progress handoff passed")
+    verifyRapidPlayerSkips()
+    verifyPlayerClockTicks()
+    verifyPointerHideAndRestore()
+    println("Player feedback: lyric contrast, button motion, rapid skips, shared clock ticks and pointer idle passed")
+}
+
+private fun verifyPlayerClockTicks() {
+    val duration = 256_540L
+    val before = playerWholeTime(33_999L, duration)
+    check(before.elapsed == 33L && before.remaining == 223L)
+    check(playerWholeTime(33_001L, duration) == before)
+    val after = playerWholeTime(34_000L, duration)
+    check(after.elapsed == before.elapsed + 1 && after.remaining == before.remaining - 1)
+    check(playerWholeTime(duration, duration).remaining == 0L)
+}
+
+@OptIn(ExperimentalComposeUiApi::class)
+private fun verifyPointerHideAndRestore() {
+    val idle = PlayerPointerIdle(nowNanos = 0)
+    val mouseSource = java.awt.Canvas()
+    val lyric = Offset(140f, 80f)
+    val scene = ImageComposeScene(width = 160, height = 100) {
+        Box(Modifier.fillMaxSize().trackPlayerPointer(idle)) {
+            Box(Modifier.fillMaxSize().pointerHoverIcon(PointerIcon.Hand))
+        }
+    }
+    try {
+        scene.render(0).close()
+        fun move(position: Offset, screenX: Int?) {
+            val native = screenX?.let {
+                MouseEvent(mouseSource, MouseEvent.MOUSE_MOVED, 0L, 0, position.x.toInt(), position.y.toInt(),
+                    it, 141, 0, false, MouseEvent.NOBUTTON)
+            }
+            scene.sendPointerEvent(PointerEventType.Move, position, nativeEvent = native)
+        }
+        move(lyric, 512)
+        val since = checkNotNull(idle.idleSince)
+        check(since != 0L)
+        move(lyric + Offset(1f, 0f), null)
+        idle.expire(since)
+        check(idle.hidden) { "Layout-driven movement over lyrics must not keep the cursor visible" }
+        move(lyric, 512)
+        check(idle.hidden) { "A stationary pointer event must not reveal the cursor" }
+        move(lyric + Offset(3f, 0f), 515)
+        idle.expire(since)
+        check(!idle.hidden && idle.idleSince != since) { "The first motion should reveal and restart the pointer timer" }
+    } finally { scene.close() }
+}
+
+@OptIn(ExperimentalComposeUiApi::class)
+private fun verifyRapidPlayerSkips() {
+    val firstColor = 0xff34105a.toInt()
+    val covers = (0 until 8).map { index ->
+        val color = if (index == 0) firstColor else 0xff000000.toInt() or ((32 * index) shl 8) or (25 * index)
+        BufferedImage(128, 128, BufferedImage.TYPE_INT_RGB).apply {
+            setRGB(0, 0, width, height, IntArray(width * height) { color }, 0, width)
+        }.toComposeImageBitmap()
+    }
+    fun track(index: Int, loading: Boolean = false) = LyricsPresentation(trackKey = "track-$index",
+        title = "Track $index", artist = "Artist", durationMs = 230_000L + index * 1_000L,
+        artwork = covers[index], backgroundArtwork = covers[index], artworkLoading = loading)
+    val current = mutableStateOf(track(0))
+    val marker = Color.Magenta
+    val scene = ImageComposeScene(width = 640, height = 360) {
+        val presentation = current.value
+        PlayerPage(presentation, RenderOptions(immersiveCover = true), Modifier,
+            onPlayback = { PlaybackClock.Sample(if (presentation.trackKey == "track-0") 144_000L else 0L, true, 0, 1f) },
+            onSeek = {}, onTransport = {}, readVolume = { .65f },
+            pageMenu = { Box(Modifier.size(12.dp).background(marker)) },
+            lyrics = { Box(Modifier.size(24.dp).background(marker)) })
+    }
+    try {
+        var time = 0L
+        val coverCenter = AmllPlayerStyle(640f, 360f).cover(false).center
+        fun frame() = scene.render(time.also { time += 16_666_667L }).use { image ->
+            Bitmap.makeFromImage(image).use { bitmap ->
+                fun visible(x: IntRange, y: IntRange) =
+                    x.any { col -> y.any { row -> bitmap.getColor(col, row) == 0xffff00ff.toInt() } }
+                check(visible(0..270, 150..300) && visible(250..620, 0..150)) {
+                    "The rebuilt player lost its controls or lyrics while switching tracks"
+                }
+                bitmap.getColor(coverCenter.x.toInt(), coverCenter.y.toInt())
+            }
+        }
+        val deadline = System.nanoTime() + 5_000_000_000L
+        var initial = frame()
+        while (initial != firstColor && System.nanoTime() < deadline) {
+            Thread.sleep(12)
+            initial = frame()
+        }
+        check(initial == firstColor) { "The immersive layer was never drawn before the fast skips" }
+        for (index in listOf(1, 2, 1, 3, 4, 3, 5, 6, 3, 0, 7, 6)) {
+            current.value = track(index, loading = true)
+            frame()
+            current.value = track(index)
+            repeat(3) {
+                frame()
+                Thread.sleep(12)
+            }
+        }
+        repeat(36) { frame() }
+    } finally { scene.close() }
 }
 
 @OptIn(ExperimentalComposeUiApi::class)

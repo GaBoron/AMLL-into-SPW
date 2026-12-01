@@ -10,11 +10,17 @@ import org.jetbrains.skia.Rect
 import org.jetbrains.skia.RuntimeEffect
 import org.jetbrains.skia.RuntimeShaderBuilder
 import org.jetbrains.skia.SamplingMode
+import org.jetbrains.skia.Shader
 
 /** Draws the cover and its extension in one coordinate system as the layout moves or resizes. */
 internal class ImmersiveCoverRenderer(effect: RuntimeEffect, cover: ImmersiveCover) : AutoCloseable {
+    private data class Frame(val width: Float, val height: Float, val anchor: Rect,
+        val tone: ImmersiveBackdropTone?, val materialOnly: Boolean)
+
     private val builder = RuntimeShaderBuilder(effect)
     private val paint = Paint()
+    private var frame: Frame? = null
+    private var shader: Shader? = null
 
     init {
         installTexture("original", cover.original)
@@ -40,7 +46,21 @@ internal class ImmersiveCoverRenderer(effect: RuntimeEffect, cover: ImmersiveCov
     }
 
     fun draw(canvas: Canvas, width: Float, height: Float, anchor: Rect, tone: ImmersiveBackdropTone? = null,
-        materialOnly: Boolean = false) {
+        materialOnly: Boolean = false, opacity: Float = 1f) {
+        val next = Frame(width, height, anchor, tone, materialOnly)
+        if (frame != next) {
+            val replacement = makeShader(next)
+            paint.shader = replacement
+            shader?.close()
+            shader = replacement
+            frame = next
+        }
+        paint.setAlphaf(opacity)
+        canvas.drawRect(Rect.makeWH(width, height), paint)
+    }
+
+    private fun makeShader(frame: Frame): Shader {
+        val (width, height, anchor, tone, materialOnly) = frame
         // A narrow viewport can collapse the layout slot. Keep the background defined in that case.
         builder.uniform("anchor", (anchor.left + anchor.right) / 2f, (anchor.top + anchor.bottom) / 2f,
             anchor.width.coerceAtLeast(1f))
@@ -48,18 +68,12 @@ internal class ImmersiveCoverRenderer(effect: RuntimeEffect, cover: ImmersiveCov
         builder.uniform("materialOnly", if (materialOnly) 1f else 0f)
         builder.uniform("backdropTone", if (tone?.darken == true) 1f else 0f,
             tone?.knee?.toFloat() ?: 0f, tone?.compression?.toFloat() ?: 0f)
-        builder.makeShader().use { shader ->
-            paint.shader = shader
-            try {
-                canvas.drawRect(Rect.makeWH(width, height), paint)
-            } finally {
-                paint.shader = null
-            }
-        }
+        return builder.makeShader()
     }
 
     override fun close() {
         paint.close()
+        shader?.close()
         builder.close()
     }
 

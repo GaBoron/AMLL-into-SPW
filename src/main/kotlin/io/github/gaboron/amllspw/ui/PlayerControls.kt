@@ -33,6 +33,7 @@ import androidx.compose.ui.zIndex
 import io.github.gaboron.amllspw.timeline.PlaybackClock
 import kotlinx.coroutines.delay
 import kotlin.math.roundToInt
+import kotlin.math.roundToLong
 
 @Composable
 internal fun PlayerControls(presentation: LyricsPresentation, style: AmllPlayerStyle, options: RenderOptions,
@@ -64,13 +65,14 @@ internal fun PlayerControls(presentation: LyricsPresentation, style: AmllPlayerS
             delay(100)
         }
     }
-    val sourceProgress = if (duration > 0) (playback.positionMs.toDouble() / duration).toFloat().coerceIn(0f, 1f) else 0f
+    val sourcePosition = playback.positionMs.coerceIn(0L, duration)
+    val sourceProgress = if (duration > 0) (sourcePosition.toDouble() / duration).toFloat() else 0f
     val progress = seekValue.value(sourceProgress)
     var progressInterrupted by remember(presentation.trackKey) { mutableStateOf(false) }
     val displayedProgress = rememberDisplayedTrackProgress(presentation.trackKey, progress,
         options.reducedMotion || progressInterrupted)
-    val position = (progress.toDouble() * duration).toLong()
-    val rest = (duration - progress.toDouble() * duration).toLong()
+    val position = if (progress == sourceProgress) sourcePosition else (progress.toDouble() * duration).roundToLong()
+    val time = playerWholeTime(position, duration)
     val enabled = presentation.trackKey.isNotBlank()
     val transportEnabled = enabled && presentation.transportAvailable
     BoxWithConstraints(modifier) {
@@ -95,9 +97,13 @@ internal fun PlayerControls(presentation: LyricsPresentation, style: AmllPlayerS
                 }
                 Row(Modifier.fillMaxWidth().padding(top = if (style.height > 768) 4.dp else 0.dp),
                     horizontalArrangement = Arrangement.SpaceBetween) {
-                    TimeLabel(playerTime(position), position, style, options.reducedMotion)
-                    TimeLabel(if (duration <= 0) "--:--" else if (remaining) "−${playerTime(rest)}" else playerTime(duration),
-                        if (remaining) -rest else duration, style, options.reducedMotion,
+                    TimeLabel(formatPlayerSeconds(time.elapsed), time.elapsed, style, options.reducedMotion)
+                    val right = when {
+                        duration <= 0 -> "--:--"
+                        remaining -> "−${formatPlayerSeconds(time.remaining)}"
+                        else -> formatPlayerSeconds(time.total)
+                    }
+                    TimeLabel(right, if (remaining) -time.remaining else time.total, style, options.reducedMotion,
                         Modifier.clickable { remaining = !remaining })
                 }
             }
@@ -145,11 +151,11 @@ internal fun PlayerControls(presentation: LyricsPresentation, style: AmllPlayerS
 }
 
 @Composable
-private fun TimeLabel(value: String, milliseconds: Long, style: AmllPlayerStyle, reducedMotion: Boolean,
+private fun TimeLabel(value: String, seconds: Long, style: AmllPlayerStyle, reducedMotion: Boolean,
     modifier: Modifier = Modifier) {
     val ink = LocalImmersiveControlInk.current
     val textStyle = playerTimeStyle(style.timeSize, LocalPlayerColor.current)
-    PlayerClockText(value, milliseconds / 1000, if (ink != null) textStyle.copy(color = Color(ink.secondary)) else textStyle,
+    PlayerClockText(value, seconds, if (ink != null) textStyle.copy(color = Color(ink.secondary)) else textStyle,
         modifier, reducedMotion)
 }
 
@@ -161,8 +167,9 @@ private fun playerModeLabel(mode: String?) = when (mode) {
     "CircleEnd" -> "顺序播放"; "Circle" -> "列表循环"; "RepeatOne" -> "单曲循环"; "Random" -> "随机播放"; else -> "不可用"
 }
 
-internal fun playerTime(milliseconds: Long): String {
-    val seconds = milliseconds.coerceAtLeast(0) / 1000
+internal fun playerTime(milliseconds: Long): String = formatPlayerSeconds(milliseconds.coerceAtLeast(0) / 1000)
+
+private fun formatPlayerSeconds(seconds: Long): String {
     return if (seconds >= 3600) "%d:%02d:%02d".format(seconds / 3600, seconds / 60 % 60, seconds % 60)
     else "%d:%02d".format(seconds / 60, seconds % 60)
 }

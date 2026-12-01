@@ -45,6 +45,16 @@ internal fun rememberDisplayedTrackProgress(track: String, progress: Float, snap
 
 private data class ClockDigit(val glyph: Char, val seconds: Long)
 
+internal data class PlayerWholeTime(val elapsed: Long, val total: Long) {
+    val remaining: Long get() = total - elapsed
+}
+
+internal fun playerWholeTime(positionMs: Long, durationMs: Long): PlayerWholeTime {
+    val duration = durationMs.coerceAtLeast(0L)
+    // Derive both moving labels from one tick even when the duration has a fractional tail.
+    return PlayerWholeTime(positionMs.coerceIn(0L, duration) / 1_000L, duration / 1_000L)
+}
+
 @Composable
 internal fun PlayerClockText(value: String, seconds: Long, style: TextStyle, modifier: Modifier, reducedMotion: Boolean) {
     val tabular = style.copy(fontFeatureSettings = "tnum")

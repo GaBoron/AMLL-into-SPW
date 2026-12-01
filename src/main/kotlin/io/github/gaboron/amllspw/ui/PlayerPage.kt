@@ -21,6 +21,8 @@ import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.input.pointer.PointerIcon
+import androidx.compose.ui.input.pointer.pointerHoverIcon
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.platform.LocalDensity
@@ -74,8 +76,13 @@ internal fun PlayerPage(presentation: LyricsPresentation, options: RenderOptions
     val color = if (options.coloredLyrics) animatedColor else Color.White
     val measurer = rememberTextMeasurer()
     val density = LocalDensity.current
-    CompositionLocalProvider(LocalPlayerColor provides color, LocalPlayerGlassPopups provides glassPopups) {
-        Box(modifier.fillMaxSize().then(playerIdlePointer(autoHidePointer && pageExpanded && !glassPopups.active))) {
+    val pointer = rememberPlayerPointerIdle(autoHidePointer && pageExpanded && !glassPopups.active)
+    val pointerIcon = pointer?.icon
+    val pointerModifier = if (pointer == null) Modifier
+        else Modifier.trackPlayerPointer(pointer).pointerHoverIcon(pointerIcon ?: PointerIcon.Default)
+    CompositionLocalProvider(LocalPlayerColor provides color, LocalPlayerGlassPopups provides glassPopups,
+        LocalPlayerIdlePointerIcon provides pointerIcon) {
+        Box(modifier.fillMaxSize().then(pointerModifier)) {
             BoxWithConstraints(Modifier.fillMaxSize().clipToBounds()) {
                 val preferred = AmllPlayerStyle(maxWidth.value, maxHeight.value)
                 val title = playerTrackTitle(presentation)

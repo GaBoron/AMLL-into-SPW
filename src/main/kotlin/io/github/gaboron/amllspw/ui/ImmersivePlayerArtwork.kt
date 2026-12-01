@@ -22,7 +22,6 @@ import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.drawscope.drawIntoCanvas
-import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.skiaCanvas
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.Role
@@ -218,6 +217,10 @@ internal fun rememberPlayerImmersiveArtwork(presentation: LyricsPresentation, mi
             progress.ground >= 1f && progress.detail >= 1f ->
                 PlayerImmersiveArtwork(listOfNotNull(new?.let { ImmersiveArtworkLayer(it, 1f) }))
             old == null && new == null -> PlayerImmersiveArtwork()
+            old != null && new != null && old.cover === new.cover -> {
+                val visible = if (presentation.trackKey == mix.outgoingKey) old else new
+                PlayerImmersiveArtwork(listOf(ImmersiveArtworkLayer(visible, 1f)))
+            }
             else -> PlayerImmersiveArtwork(
                 listOfNotNull(old, new).map { ImmersiveArtworkLayer(it, 1f) }, ImmersiveArtworkReveal(old, new, progress, textures),
             )
@@ -268,7 +271,7 @@ internal fun ImmersivePlayerReveal(reveal: ImmersiveArtworkReveal, anchor: Rect,
     if (transition == null || shaders == null) {
         // During a layout move the prerendered plates may be unavailable. Keep the
         // live cover anchored and advance with the mix clock until the plates are ready.
-        val incoming = (reveal.progress.ground + reveal.progress.detail) * .5f
+        val incoming = ((reveal.progress.ground + reveal.progress.detail) * .5f).coerceIn(0f, 1f)
         val visible = listOfNotNull(
             old?.takeIf { incoming < 1f }?.let { ImmersiveArtworkLayer(it, 1f - incoming) to oldTone },
             new?.takeIf { incoming > 0f }?.let { ImmersiveArtworkLayer(it, incoming) to newTone },
@@ -352,22 +355,28 @@ internal fun rememberImmersiveArtworkLayers(artwork: ImmersiveArtwork, reducedMo
 @Composable
 internal fun ImmersivePlayerBackground(layers: List<ImmersiveArtworkLayer>, anchor: Rect,
     tones: List<ImmersiveBackdropTone?>, coverage: Float = 1f) {
-    Box(Modifier.fillMaxSize().graphicsLayer { alpha = coverage }) {
-        var covered = 0f
-        for ((index, layer) in layers.withIndex()) {
-            val (artwork, weight) = layer
-            covered += weight
-            // SrcOver opacity is conditional on the weight already below this layer.
-            val opacity = (weight / covered).coerceIn(0f, 1f)
-            key(artwork) {
-                val renderer = remember(artwork.effect, artwork.cover) { ImmersiveCoverRenderer(artwork.effect, artwork.cover) }
-                DisposableEffect(renderer) { onDispose { renderer.close() } }
-                val modifier = if (opacity == 1f) Modifier else Modifier.graphicsLayer { alpha = opacity }
-                Canvas(modifier.fillMaxSize()) {
-                    val bounds = SkiaRect.makeLTRB(anchor.left.dp.toPx(), anchor.top.dp.toPx(),
-                        anchor.right.dp.toPx(), anchor.bottom.dp.toPx())
-                    drawIntoCanvas { renderer.draw(it.skiaCanvas, size.width, size.height, bounds, tones[index]) }
-                }
+    val renderers = layers.map { (artwork) ->
+        key(artwork) {
+            val renderer = remember(artwork.effect, artwork.cover) { ImmersiveCoverRenderer(artwork.effect, artwork.cover) }
+            DisposableEffect(renderer) { onDispose { renderer.close() } }
+            renderer
+        }
+    }
+    // Each shader paints an opaque plate. Blend by paint alpha on the same canvas so that
+    // interrupted fades do not build and reorder full-window offscreen surfaces.
+    Canvas(Modifier.fillMaxSize()) {
+        if (renderers.isEmpty() || coverage <= 0f) return@Canvas
+        val bounds = SkiaRect.makeLTRB(anchor.left.dp.toPx(), anchor.top.dp.toPx(),
+            anchor.right.dp.toPx(), anchor.bottom.dp.toPx())
+        val opacityBudget = coverage.coerceAtMost(1f)
+        val weightScale = opacityBudget / layers.sumOf { it.weight.toDouble() }.toFloat()
+        var covered = 1f - opacityBudget
+        drawIntoCanvas { canvas ->
+            for (index in renderers.indices) {
+                val weight = layers[index].weight * weightScale
+                covered += weight
+                val opacity = (weight / covered).coerceIn(0f, 1f)
+                renderers[index].draw(canvas.skiaCanvas, size.width, size.height, bounds, tones[index], opacity = opacity)
             }
         }
     }
