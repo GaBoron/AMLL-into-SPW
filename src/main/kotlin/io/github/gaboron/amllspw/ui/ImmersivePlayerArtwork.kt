@@ -73,6 +73,9 @@ internal class ImmersiveRevealReadiness {
 internal data class PlayerImmersiveArtwork(val layers: List<ImmersiveArtworkLayer> = emptyList(),
     val reveal: ImmersiveArtworkReveal? = null)
 
+private fun settledArtwork(artwork: ImmersiveArtwork?) =
+    PlayerImmersiveArtwork(listOfNotNull(artwork?.let { ImmersiveArtworkLayer(it, 1f) }))
+
 private data class ImmersiveArtworkColors(
     val rasters: List<ImmersiveBackdropSamples?>, val regions: List<IntArray>?, val surroundings: IntArray,
     val tone: ImmersiveBackdropTone?, val materials: List<ImmersiveBackdropSamples?>,
@@ -200,30 +203,30 @@ internal fun rememberPlayerImmersiveArtwork(presentation: LyricsPresentation, mi
         if (current != null) rememberImmersiveArtworkLayers(current, reducedMotion) else emptyList(),
     )
     return key(mix.sequence) {
-        val outgoing = rememberPreparedArtwork(mix.outgoingArtwork, effect, cache)?.artwork
+        val held = remember { current }
+        val outgoing = rememberPreparedArtwork(mix.outgoingArtwork, effect, cache)
         val incoming = rememberPreparedArtwork(mix.incomingArtwork, effect, cache)
-        val ready = incoming != null && incoming.input == mix.incomingArtwork
-        val old = outgoing ?: current.takeIf { presentation.trackKey == mix.outgoingKey }
-        val new = incoming?.artwork
-        val textures = remember(old, new) { ImmersiveRevealReadiness() }
-        val progress = rememberImmersiveMixProgress(mix, ready && textures.ready)
-        when {
-            !ready -> {
-                val visible = if (mix.phase == MixPhase.Finished) current else old
-                PlayerImmersiveArtwork(listOfNotNull(visible?.let { ImmersiveArtworkLayer(it, 1f) }))
+        val old = held ?: outgoing?.artwork
+        // A clock handoff may arrive before cover IO. Keep the visible plate until
+        // both sides have settled, including a confirmed absence of cover art.
+        if (incoming == null || incoming.input != mix.incomingArtwork ||
+            held == null && outgoing?.input != mix.outgoingArtwork) {
+            settledArtwork(old)
+        } else {
+            val new = incoming.artwork
+            val textures = remember(old, new) { ImmersiveRevealReadiness() }
+            val progress = rememberImmersiveMixProgress(mix, textures.ready)
+            when {
+                mix.phase == MixPhase.Finished && !textures.ready -> settledArtwork(new)
+                progress.ground >= 1f && progress.detail >= 1f -> settledArtwork(new)
+                old == null && new == null -> PlayerImmersiveArtwork()
+                old != null && new != null && old.cover === new.cover ->
+                    settledArtwork(if (presentation.trackKey == mix.outgoingKey) old else new)
+                else -> PlayerImmersiveArtwork(
+                    listOfNotNull(old, new).map { ImmersiveArtworkLayer(it, 1f) },
+                    ImmersiveArtworkReveal(old, new, progress, textures),
+                )
             }
-            mix.phase == MixPhase.Finished && !textures.ready ->
-                PlayerImmersiveArtwork(listOfNotNull(new?.let { ImmersiveArtworkLayer(it, 1f) }))
-            progress.ground >= 1f && progress.detail >= 1f ->
-                PlayerImmersiveArtwork(listOfNotNull(new?.let { ImmersiveArtworkLayer(it, 1f) }))
-            old == null && new == null -> PlayerImmersiveArtwork()
-            old != null && new != null && old.cover === new.cover -> {
-                val visible = if (presentation.trackKey == mix.outgoingKey) old else new
-                PlayerImmersiveArtwork(listOf(ImmersiveArtworkLayer(visible, 1f)))
-            }
-            else -> PlayerImmersiveArtwork(
-                listOfNotNull(old, new).map { ImmersiveArtworkLayer(it, 1f) }, ImmersiveArtworkReveal(old, new, progress, textures),
-            )
         }
     }
 }

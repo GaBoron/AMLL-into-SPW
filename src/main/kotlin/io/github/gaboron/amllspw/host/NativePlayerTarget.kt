@@ -5,10 +5,11 @@ import org.objectweb.asm.*
 import java.io.File
 import java.util.jar.JarFile
 
-/** Replaces the page's explicit content slot; Workshop skips replacements with nonzero default masks. */
+/** Replaces the sheet's explicit player call; Workshop skips replacements with nonzero default masks. */
 internal data class NativePlayerTarget(
     val page: Member,
     val caller: String,
+    val theme: Member,
     val queue: Member?,
     val chrome: List<Chrome>,
     val glassEnabled: Member,
@@ -92,7 +93,7 @@ internal data class NativePlayerTarget(
                     body.markers.any { it.startsWith(THEME) } && body.access and Opcodes.ACC_STATIC != 0 &&
                         body.member.descriptor == "(ZLkotlin/jvm/functions/Function2;${COMPOSER}I)V"
                 } ?: error("无法唯一确认播放页面内容容器")
-                // Keep the host player screen and its theme. Only replace its inner content.
+                // Reuse the same Salt theme when replacing the sheet's PlayerScreen call.
                 val contentSites = bodies.filter { it.member.owner == page.member.owner }.flatMap { body ->
                     body.calls.filter { it.target == theme.member }.map { body to it }
                 }
@@ -173,7 +174,7 @@ internal data class NativePlayerTarget(
                     body.calls.any { it.target == bottom } && body.calls.any { it.target == progress } }) {
                     "播放页滑动进度来源已改变"
                 }
-                NativePlayerTarget(theme.member, page.member.owner, queue(bodies), listOf(
+                NativePlayerTarget(page.member, caller.member.owner, theme.member, queue(bodies), listOf(
                     Chrome(coverContent, cover.member.owner),
                     Chrome(theme.member, mini.member.owner),
                 ), glassEnabled, glassSite.member, local, expanded, bottom, progress, moreMenu(jar, bodies),

@@ -41,6 +41,7 @@ internal class NativePlayerContent(val target: NativePlayerTarget,
             .getDeclaredMethod(member.name, *type.parameterArray()).also { check(it.trySetAccessible()) }
     }
     private val original = method(target.page)
+    private val theme = method(target.theme)
     private val queue = target.queue?.let { runCatching { method(it) }.onFailure { error ->
         System.err.println("AMLL: 播放列表不可用：${error.message}")
     }.getOrNull() }
@@ -204,26 +205,30 @@ internal class NativePlayerContent(val target: NativePlayerTarget,
     @Composable
     fun Content(runtime: AmllRuntime, arguments: List<Any?>) {
         if (!hideNativeChrome(runtime)) {
-            original.invoke(null, arguments[0], arguments[1], currentComposer, 0)
+            original.invoke(null, *(arguments + currentComposer + listOf(0, 0)).toTypedArray())
             return
         }
         val state = currentComposer.consume(sheetLocal)
         val progress = reveal(state)
         val expanded = sheetExpanded.invoke(state) == true
+        // PlayerScreen receives the sheet's modifier, including the source for the
+        // host's window glass. The theme call alone carries neither that source nor its layout.
+        val modifier = arguments[3] as Modifier
         val content: @Composable () -> Unit = {
-            CompositionLocalProvider(LocalPlayerGlassDark provides (arguments[0] as Boolean)) {
-                RebuiltPage(runtime, progress, expanded)
+            CompositionLocalProvider(LocalPlayerGlassDark provides true) {
+                RebuiltPage(runtime, modifier, progress, expanded)
             }
         }
-        original.invoke(null, arguments[0], content, currentComposer, 0)
+        // The native PlayerScreen always uses the dark Salt theme for its controls.
+        theme.invoke(null, true, content, currentComposer, 0)
     }
 
     @Composable
-    private fun RebuiltPage(runtime: AmllRuntime, progress: Float, expanded: Boolean) {
+    private fun RebuiltPage(runtime: AmllRuntime, modifier: Modifier, progress: Float, expanded: Boolean) {
         val options by runtime.preferences.options.collectAsState()
         val presentation by runtime.presentation.collectAsState()
         val mix by runtime.mix.collectAsState()
-        PlayerPage(presentation, options, Modifier.fillMaxSize().graphicsLayer { alpha = progress },
+        PlayerPage(presentation, options, modifier.graphicsLayer { alpha = progress },
             pageExpanded = expanded,
             autoHidePointer = ownsPointer && runCatching { actions?.autoHidePointer() == true }.getOrDefault(false),
             mix = mix,

@@ -37,12 +37,16 @@ import io.github.gaboron.amllspw.ui.ImmersiveArtwork
 import io.github.gaboron.amllspw.ui.ImmersivePlayerBackground
 import io.github.gaboron.amllspw.ui.ImmersivePlayerPalette
 import io.github.gaboron.amllspw.ui.ImmersiveRevealReadiness
+import io.github.gaboron.amllspw.ui.LyricsPresentation
 import io.github.gaboron.amllspw.ui.MixArtwork
 import io.github.gaboron.amllspw.ui.MixPhase
+import io.github.gaboron.amllspw.ui.PlayerImmersiveArtwork
 import io.github.gaboron.amllspw.ui.PlayerMix
+import io.github.gaboron.amllspw.ui.immersivePlayerShader
 import io.github.gaboron.amllspw.ui.rememberImmersiveArtworkLayers
 import io.github.gaboron.amllspw.ui.rememberImmersiveMixProgress
 import io.github.gaboron.amllspw.ui.rememberImmersivePlayerPalette
+import io.github.gaboron.amllspw.ui.rememberPlayerImmersiveArtwork
 import org.jetbrains.skia.Bitmap
 import org.jetbrains.skia.Rect
 import org.jetbrains.skia.Shader
@@ -77,9 +81,54 @@ internal fun verifyImmersiveCover() {
     verifyImmersiveRendering()
     verifyImmersiveInk()
     verifyImmersiveTransition()
+    verifyImmersiveHandoffWhileLoading()
     verifyImmersiveMixReveal()
     verifyImmersiveMixTiming()
-    println("Immersive cover: edge matting, adaptive texture, spatial mix reveal and shared foreground contrast passed")
+    println("Immersive cover: edge matting, contrast, spatial mix reveal and loading handoff passed")
+}
+
+@OptIn(ExperimentalComposeUiApi::class)
+private fun verifyImmersiveHandoffWhileLoading() {
+    fun cover(color: Int) = BufferedImage(128, 128, BufferedImage.TYPE_INT_RGB).apply {
+        setRGB(0, 0, width, height, IntArray(width * height) { color }, 0, width)
+    }.toComposeImageBitmap()
+    val outgoing = cover(0xff36204a.toInt())
+    val incoming = cover(0xffc7ab62.toInt())
+    val presentation = mutableStateOf(LyricsPresentation(trackKey = "old|path", artwork = outgoing))
+    val mix = mutableStateOf<PlayerMix?>(null)
+    var visible = PlayerImmersiveArtwork()
+    immersivePlayerShader.preload()
+    val scene = ImageComposeScene(width = 16, height = 16) {
+        val artwork = rememberPlayerImmersiveArtwork(presentation.value, mix.value, reducedMotion = false)
+        SideEffect { visible = artwork }
+    }
+    try {
+        var time = 0L
+        fun draw() { scene.render(time.also { time += 16_666_667L }).close() }
+        fun await(condition: () -> Boolean) {
+            val deadline = System.nanoTime() + 4_000_000_000L
+            do {
+                draw()
+                if (condition()) return
+                Thread.sleep(5)
+            } while (System.nanoTime() < deadline)
+            error("Cover preparation did not reach the expected state")
+        }
+        await { visible.layers.isNotEmpty() }
+        val shown = visible.layers.single().artwork
+        val handoff = PlayerMix(1, "old|path", "new", MixArtwork(null, null), 4_000, phase = MixPhase.Handoff)
+        presentation.value = LyricsPresentation(trackKey = "new|path", artworkLoading = true)
+        mix.value = handoff
+        repeat(4) {
+            draw()
+            check(visible.layers.singleOrNull()?.artwork === shown && visible.reveal == null) {
+                "A playback handoff replaced the visible cover before the incoming artwork was ready"
+            }
+        }
+        mix.value = handoff.copy(incomingArtwork = MixArtwork(incoming, null))
+        await { visible.reveal?.incoming != null }
+        check(visible.reveal?.outgoing === shown)
+    } finally { scene.close() }
 }
 
 @OptIn(ExperimentalComposeUiApi::class)
