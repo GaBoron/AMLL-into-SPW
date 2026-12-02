@@ -21,6 +21,7 @@ internal data class NativePlayerTarget(
     val moreMenu: MoreMenu?,
     val pointerSetting: PointerSetting?,
     val sheetClipLayer: Member?,
+    val windowPlayerMount: WindowPlayerMount?,
 ) {
     data class Member(val owner: String, val name: String, val descriptor: String) {
         val parameters: List<String> get() = Type.getArgumentTypes(descriptor)
@@ -35,6 +36,7 @@ internal data class NativePlayerTarget(
         val playerState: Member,
     )
     data class Chrome(val member: Member, val caller: String)
+    data class WindowPlayerMount(val scaffold: Member, val caller: Member)
     data class PointerSetting(val getter: Member, val callers: Set<Member>)
     private data class Call(val target: Member, val opcode: Int, val defaultMask: Int?)
     private data class Body(val member: Member, val access: Int, val markers: List<String>, val calls: List<Call>,
@@ -181,8 +183,22 @@ internal data class NativePlayerTarget(
                     Chrome(coverContent, cover.member.owner),
                     Chrome(theme.member, mini.member.owner),
                 ), glassEnabled, glassSite.member, local, expanded, bottom, progress, moreMenu(jar, bodies),
-                    pointerSetting(bodies, surface), sheetClip(jar, bodies))
+                    pointerSetting(bodies, surface), sheetClip(jar, bodies), windowPlayerMount(bodies))
             }
+
+        private fun windowPlayerMount(bodies: List<Body>): WindowPlayerMount? {
+            val container = bodies.singleOrNull { body ->
+                body.markers.any { it.startsWith(SHEET_SCAFFOLD) } &&
+                    body.calls.any { it.target.owner == "androidx/compose/foundation/layout/BoxKt" }
+            } ?: return null
+            val scaffold = container.calls.singleOrNull { call ->
+                call.opcode == Opcodes.INVOKESTATIC &&
+                    call.target.owner == "com/moriafly/salt/ui/BottomSheetScaffoldKt" &&
+                    call.target.name.startsWith("BottomSheetScaffold-") &&
+                    call.target.descriptor.endsWith("${COMPOSER}II)V")
+            }?.target ?: return null
+            return WindowPlayerMount(scaffold, container.member)
+        }
 
         private fun sheetClip(jar: JarFile, bodies: List<Body>): Member? = runCatching {
             val scaffold = bodies.marked(SHEET_SCAFFOLD)

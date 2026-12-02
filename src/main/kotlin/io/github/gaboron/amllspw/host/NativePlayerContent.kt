@@ -1,13 +1,18 @@
 @file:OptIn(androidx.compose.runtime.InternalComposeApi::class)
 package io.github.gaboron.amllspw.host
 
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.*
+import androidx.compose.ui.ExperimentalComposeUiApi
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.CompositingStrategy
 import androidx.compose.ui.graphics.GraphicsLayerScope
 import androidx.compose.ui.graphics.RectangleShape
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.platform.LocalWindowInfo
+import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import com.xuncorp.spw.workshop.api.WorkshopApi
 import com.xuncorp.spw.workshop.api.hook.HookHandle
@@ -16,6 +21,7 @@ import com.moriafly.salt.ui.BottomSheetState
 import io.github.gaboron.amllspw.interop.RebuiltPlayerBridge
 import io.github.gaboron.amllspw.interop.PlayerExtensionClient
 import io.github.gaboron.amllspw.ui.PlayerPage
+import io.github.gaboron.amllspw.ui.WindowPlayerPage
 import io.github.gaboron.amllspw.ui.PlayerExtensionButtons
 import io.github.gaboron.amllspw.ui.PlayerMediaButton
 import io.github.gaboron.amllspw.ui.LocalPlayerGlassDark
@@ -71,6 +77,7 @@ internal class NativePlayerContent(val target: NativePlayerTarget,
     private var ready by mutableStateOf(false)
     private var rebuildPage by mutableStateOf(false)
     private var sheetState: Any? by mutableStateOf(null)
+    private var windowPlayerSheet: Any? by mutableStateOf(null)
     @Volatile private var appliedViewportClip: Boolean? = null
     private var preferenceCollection: Job? = null
     private var pageBridge: RebuiltPlayerBridge? = null
@@ -114,7 +121,7 @@ internal class NativePlayerContent(val target: NativePlayerTarget,
                         val scope = call.args.getOrNull(1) as? GraphicsLayerScope ?: return@after
                         // The host morph uses mini-player geometry. A fully open sheet uses the viewport.
                         // Let the lambda return normally: this host's advice drops replacement return values.
-                        val viewport = rebuilding(runtime) && sheetState?.let {
+                        val viewport = rebuilding(runtime) && windowPlayerSheet == null && sheetState?.let {
                             sheetExpanded.invoke(it) == true && reveal(it) == 1f
                         } == true
                         if (viewport) scope.shape = RectangleShape
@@ -140,6 +147,15 @@ internal class NativePlayerContent(val target: NativePlayerTarget,
             target.page.name, target.caller.replace('/', '.'), target.parameters) { call ->
             Content(runtime, call.arguments)
         }
+        target.windowPlayerMount?.let { mount ->
+            runCatching {
+                val scaffold = mount.scaffold
+                handles += WorkshopApi.hookRegistrar.afterComposable(scaffold.owner.replace('/', '.'), scaffold.name,
+                    mount.caller.owner.replace('/', '.'), scaffold.parameters) {
+                    WindowContent(runtime)
+                }
+            }.onFailure { System.err.println("AMLL: 独立播放页挂载不可用：${it.message}") }
+        }
         ready = true
         pageBridge = runCatching { RebuiltPlayerBridge(active = { rebuilding(runtime) }) }.onFailure {
             System.err.println("AMLL: 播放页联动接口不可用：" + it.message)
@@ -152,6 +168,7 @@ internal class NativePlayerContent(val target: NativePlayerTarget,
         preferenceCollection?.cancel()
         preferenceCollection = null
         sheetState = null
+        windowPlayerSheet = null
         appliedViewportClip = null
         val old = handles.asReversed().toTypedArray()
         handles.clear()
@@ -232,31 +249,72 @@ internal class NativePlayerContent(val target: NativePlayerTarget,
             return
         }
         val state = currentComposer.consume(sheetLocal)
+        if (windowPlayerSheet === state) {
+            // Preserve the native sheet's anchors while the sibling draws the visible page.
+            Spacer(Modifier.fillMaxSize())
+            return
+        }
         val progress = reveal(state)
         val expanded = sheetExpanded.invoke(state) == true
         // PlayerScreen receives the sheet's modifier, including the source for the
         // host's window glass. The theme call alone carries neither that source nor its layout.
         val modifier = arguments[3] as Modifier
-        val content: @Composable () -> Unit = {
-            CompositionLocalProvider(LocalPlayerGlassDark provides true) {
-                RebuiltPage(runtime, modifier, progress, expanded)
+        PlayerTheme {
+            RebuiltPage(runtime, modifier, progress, expanded)
+        }
+    }
+
+    @OptIn(ExperimentalComposeUiApi::class)
+    @Composable
+    private fun WindowContent(runtime: AmllRuntime) {
+        if (!rebuilding(runtime)) return
+        val options by runtime.preferences.options.collectAsState()
+        if (!options.windowPlayerPage) return
+        val state = currentComposer.consume(sheetLocal)
+        val expanded = sheetExpanded.invoke(state) == true
+        val windowSize = LocalWindowInfo.current.containerSize
+        var laidOutSize by remember(state) { mutableStateOf(IntSize.Zero) }
+        // Draw beside the scaffold in its full-window Box, below the host's title bar.
+        WindowPlayerPage(expanded, options.reducedMotion, Modifier.onSizeChanged { laidOutSize = it }) { interactive ->
+            DisposableEffect(state) {
+                onDispose { if (windowPlayerSheet === state) windowPlayerSheet = null }
+            }
+            var laidOutSize by remember { mutableStateOf(IntSize.Zero) }
+            SideEffect {
+                // Keep the in-sheet page as a fallback until the sibling has its own viewport.
+                if (windowSize.width > 0 && windowSize.height > 0 &&
+                    laidOutSize.width >= windowSize.width - 1 && laidOutSize.height >= windowSize.height - 1) {
+                    windowPlayerSheet = state
+                } else if (windowPlayerSheet === state) {
+                    windowPlayerSheet = null
+                }
+            }
+            PlayerTheme {
+                RebuiltPage(runtime, Modifier, 1f, interactive, windowContent = true)
             }
         }
-        // The native PlayerScreen always uses the dark Salt theme for its controls.
-        theme.invoke(null, true, content, currentComposer, 0)
     }
 
     @Composable
-    private fun RebuiltPage(runtime: AmllRuntime, modifier: Modifier, progress: Float, expanded: Boolean) {
+    private fun PlayerTheme(content: @Composable () -> Unit) {
+        val themed: @Composable () -> Unit = { CompositionLocalProvider(LocalPlayerGlassDark provides true, content = content) }
+        // The native PlayerScreen always uses the dark Salt theme for its controls.
+        theme.invoke(null, true, themed, currentComposer, 0)
+    }
+
+    @Composable
+    private fun RebuiltPage(runtime: AmllRuntime, modifier: Modifier, progress: Float, expanded: Boolean,
+        windowContent: Boolean = false) {
         val options by runtime.preferences.options.collectAsState()
         val presentation by runtime.presentation.collectAsState()
         val mix by runtime.mix.collectAsState()
         val hostGlass = remember(modifier) { NativePlayerGlass(modifier) }
         val bypassGlass = options.bypassHostPlayerGlass
         val background = options.playerBackgroundMode.setting
-        val directSurface = options.directPlayerSurface
+        val directSurface = options.directPlayerSurface || windowContent
         val surface = hostGlass.modifier(bypassGlass).monitorPlayerSurface(
             presentation, mix?.phase, expanded, progress, bypassGlass, hostGlass.status(bypassGlass), background, directSurface,
+            windowContent,
         ) { appliedViewportClip }.then(playerSurfaceLayer(progress, directSurface))
         PlayerPage(presentation, options, surface,
             pageExpanded = expanded,

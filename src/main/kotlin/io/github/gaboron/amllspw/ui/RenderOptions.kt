@@ -29,6 +29,7 @@ internal data class RenderOptions(
     val automaticKoreanRuby: Boolean = false,
     val automaticVocalRoles: Boolean = false,
     val rebuildPlayerPage: Boolean = false,
+    val windowPlayerPage: Boolean = false,
     val bypassHostPlayerGlass: Boolean = false,
     val playerBackgroundMode: PlayerBackgroundMode = PlayerBackgroundMode.NORMAL,
     val directPlayerSurface: Boolean = false,

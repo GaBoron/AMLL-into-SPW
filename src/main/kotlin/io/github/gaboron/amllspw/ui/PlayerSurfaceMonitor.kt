@@ -65,14 +65,14 @@ private class PlayerSurfaceProbe {
 @Composable
 internal fun Modifier.monitorPlayerSurface(presentation: LyricsPresentation, mixPhase: MixPhase?,
     expanded: Boolean, sheetAlpha: Float, bypassHostGlass: Boolean, hostGlass: String, background: String,
-    directSurface: Boolean, viewportClipApplied: () -> Boolean?): Modifier {
+    directSurface: Boolean, windowContent: Boolean, viewportClipApplied: () -> Boolean?): Modifier {
     val window = LocalAwtWindow.current as? ComposeWindow ?: return this
     val info = LocalWindowInfo.current
     val windowSize = info.containerSize
     if (!expanded || !info.isWindowFocused || windowSize.width <= 0 || windowSize.height <= 0) return this
     if (bypassHostGlass || background != PlayerBackgroundMode.NORMAL.setting || directSurface) CapturePlayerComposition(window)
     val loading = presentation.artworkLoading
-    val probe = remember(windowSize, presentation.trackKey, loading, mixPhase, bypassHostGlass, hostGlass, background, directSurface) {
+    val probe = remember(windowSize, presentation.trackKey, loading, mixPhase, bypassHostGlass, hostGlass, background, directSurface, windowContent) {
         PlayerSurfaceProbe()
     }
     val alpha by rememberUpdatedState(sheetAlpha)
@@ -96,6 +96,7 @@ internal fun Modifier.monitorPlayerSurface(presentation: LyricsPresentation, mix
         }
         val line = "${Instant.now()} backend=$backend window=${windowSize.width}x${windowSize.height} " +
             "mode=${if (bypassHostGlass) "B" else "A"} hostGlass=$hostGlass background=$background " +
+            "mount=${if (windowContent) "window-content" else "host-sheet"} " +
             "surface=${if (directSurface && alpha == 1f) "direct" else "layered"} sheetClip=$sheetClip " +
             "loading=$loading mix=${mixPhase ?: "none"} alpha=$alpha retry=$retry recordingCoversViewport=${probe.full != null} " +
             (paint?.describe() ?: "no-draw")

@@ -41,6 +41,10 @@
           "summary": "参考 AMLL Player 重新排布封面、曲目信息、播放控制和歌词；关闭可恢复原版。入口不可用时保留原版播放页。"
         },
         {
+          "type": "switch", "key": "window_player_page", "title": "独立播放页渲染（试验）", "default_value": false,
+          "summary": "在 SPW 窗口内容层绘制重构播放页，使用独立展开和收起动画。开启后请重新打开播放页。"
+        },
+        {
           "type": "switch", "key": "immersive_cover", "title": "沉浸式封面", "default_value": false,
           "summary": "将封面与取自原图的底色和细纹理衔接，延展至全屏。仅在重构播放页中生效。"
         },

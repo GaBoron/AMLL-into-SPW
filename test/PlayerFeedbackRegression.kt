@@ -4,6 +4,8 @@ import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.size
 import androidx.compose.runtime.DisposableEffect
@@ -25,6 +27,7 @@ import androidx.compose.ui.input.pointer.PointerEventType
 import androidx.compose.ui.input.pointer.PointerIcon
 import androidx.compose.ui.input.pointer.PointerType
 import androidx.compose.ui.input.pointer.pointerHoverIcon
+import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
@@ -49,6 +52,7 @@ import io.github.gaboron.amllspw.ui.PlayerPointerIdle
 import io.github.gaboron.amllspw.ui.PlayerSurfacePaint
 import io.github.gaboron.amllspw.ui.PlayerMediaButtonContent
 import io.github.gaboron.amllspw.ui.RenderOptions
+import io.github.gaboron.amllspw.ui.WindowPlayerPage
 import io.github.gaboron.amllspw.ui.layoutLyrics
 import io.github.gaboron.amllspw.ui.playerWholeTime
 import io.github.gaboron.amllspw.ui.rememberDisplayedTrackProgress
@@ -69,9 +73,50 @@ internal fun verifyPlayerFeedback() {
     verifyRapidPlayerSkips()
     verifyPlayerSurfaceCoverage()
     verifyHostPlayerGlassComparison()
+    verifyWindowPlayerPage()
     verifyPlayerClockTicks()
     verifyPointerHideAndRestore()
-    println("Player feedback: lyric contrast, button motion, rapid skips, background diagnostics, shared clock ticks and pointer idle passed")
+    println("Player feedback: lyric contrast, button motion, window animation, rapid skips, background diagnostics, clock and pointer passed")
+}
+
+@OptIn(ExperimentalComposeUiApi::class)
+private fun verifyWindowPlayerPage() {
+    val expanded = mutableStateOf(false)
+    val cover = mutableStateOf(Color.Magenta)
+    var viewport = IntSize.Zero
+    var interactive = false
+    val scene = ImageComposeScene(width = 160, height = 100) {
+        Box(Modifier.fillMaxSize().background(Color.Black)) {
+            Box(Modifier.size(48.dp, 8.dp).background(Color.Blue))
+            WindowPlayerPage(expanded.value, reducedMotion = false, Modifier.onSizeChanged { viewport = it }) { open ->
+                SideEffect { interactive = open }
+                Box(Modifier.fillMaxSize().background(cover.value))
+            }
+            Box(Modifier.fillMaxWidth().height(4.dp).background(Color.Green))
+        }
+    }
+    try {
+        var time = 0L
+        fun frame() = scene.render(time.also { time += 16_666_667L }).use { image ->
+            Bitmap.makeFromImage(image).use { pixels ->
+                check(pixels.getColor(150, 1) == 0xff00ff00.toInt()) { "The host title bar must stay above the page" }
+                pixels.getColor(156, 96)
+            }
+        }
+        check(frame() == 0xff000000.toInt())
+        expanded.value = true
+        frame()
+        check(viewport == IntSize(160, 100) && !interactive)
+        repeat(24) { frame() }
+        check(frame() == 0xffff00ff.toInt() && interactive)
+        cover.value = Color.Red
+        check(frame() == 0xffff0000.toInt()) { "Track updates must cover the entire window content layer" }
+        expanded.value = false
+        frame()
+        check(!interactive)
+        repeat(18) { frame() }
+        check(frame() == 0xff000000.toInt())
+    } finally { scene.close() }
 }
 
 @OptIn(UnstableSaltUiApi::class)
