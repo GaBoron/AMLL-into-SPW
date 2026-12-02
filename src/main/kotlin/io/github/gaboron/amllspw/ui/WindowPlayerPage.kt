@@ -1,19 +1,15 @@
 package io.github.gaboron.amllspw.ui
 
-import androidx.compose.animation.AnimatedVisibility
-import androidx.compose.animation.EnterExitState
-import androidx.compose.animation.EnterTransition
-import androidx.compose.animation.ExitTransition
+import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.FastOutSlowInEasing
-import androidx.compose.animation.core.MutableTransitionState
-import androidx.compose.animation.core.animateFloat
-import androidx.compose.animation.core.snap
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.SideEffect
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -53,31 +49,29 @@ internal fun WindowPlayerPage(expanded: Boolean, reducedMotion: Boolean, windowS
 private fun WindowPlayerAnimation(expanded: Boolean, reducedMotion: Boolean, viewport: IntSize,
     dockInWindow: Rect?, origin: () -> Offset,
     content: @Composable (Boolean) -> Unit) {
-    val visibility = remember { MutableTransitionState(false) }
+    // The animation belongs to the window mount. Closing can remove the page
+    // without removing the state that drives its next opening.
+    val motion = remember { Animatable(0f) }
     val shader = if (reducedMotion) null else playerGenieShader.rememberValue()
-    visibility.targetState = expanded
-    AnimatedVisibility(visibility, Modifier.fillMaxSize(), enter = EnterTransition.None, exit = ExitTransition.None) {
-        val progress by transition.animateFloat(transitionSpec = {
-            if (reducedMotion) snap() else tween(400, easing = FastOutSlowInEasing)
-        }, label = "player genie") { if (it == EnterExitState.Visible) 1f else 0f }
+    LaunchedEffect(expanded, reducedMotion) {
+        val target = if (expanded) 1f else 0f
+        if (reducedMotion) motion.snapTo(target)
+        else motion.animateTo(target, tween(400, easing = FastOutSlowInEasing))
+    }
+    val hasVisibleFrame by remember { derivedStateOf { motion.value > 0f } }
+    val fullyOpen by remember { derivedStateOf { motion.value == 1f } }
+    if (expanded || (!reducedMotion && hasVisibleFrame)) {
         // Hold the origin for the entire round trip. The host moves the mini cover during its own sheet animation.
         val dock = remember(viewport) { dockInWindow }
-        val effect = if (visibility.currentState) shader else remember(viewport) { shader }
-        val interactive = expanded && (reducedMotion || visibility.isIdle)
+        val interactive = expanded && (reducedMotion || fullyOpen)
         val input = if (interactive) Modifier else Modifier.pointerInput(Unit) {
             awaitPointerEventScope {
                 while (true) awaitPointerEvent(PointerEventPass.Initial).changes.forEach { it.consume() }
             }
         }
         Box(Modifier.fillMaxSize().then(input).playerGenieMotion(
-            progress = {
-                when {
-                    !reducedMotion -> progress
-                    expanded -> 1f
-                    else -> 0f
-                }
-            },
-            effect = effect,
+            progress = { if (reducedMotion) 1f else motion.value },
+            effect = shader,
             dock = { dock?.translate(-origin()) },
         )) {
             content(interactive)

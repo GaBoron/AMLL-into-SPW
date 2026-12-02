@@ -17,9 +17,25 @@ private const val GENIE_SHADER = """
     uniform float4 dock;
     uniform float progress;
 
+    float fold(float column, float2 bounds, float peak) {
+        float u = (column - bounds.x) / (bounds.y - bounds.x);
+        return smoothstep(0.0, peak, u) * (1.0 - smoothstep(peak, 1.0, u));
+    }
+
     half4 main(float2 pixel) {
-        float top = dock.y * pow(1.0 - progress, 1.5);
-        float bottom = mix(dock.w, viewport.y, progress);
+        float topSpread = pow(progress, 0.44);
+        float bottomSpread = pow(progress, 1.9);
+        float2 topWidth = mix(dock.xz, float2(0.0, viewport.x), topSpread);
+        float2 bottomWidth = mix(dock.xz, float2(0.0, viewport.x), bottomSpread);
+        float flatTop = dock.y * pow(1.0 - progress, 1.5);
+        float flatBottom = mix(dock.w, viewport.y, progress);
+
+        // Pull the middle of the upper edge down and lift the lower corners
+        // around the part still held at the cover. Both folds relax at the endpoints.
+        float peak = mix(0.24, 0.76, (dock.x + dock.z) / (2.0 * viewport.x));
+        float bend = (flatBottom - flatTop) * sin(3.14159265 * progress);
+        float top = flatTop + bend * 0.30 * fold(pixel.x, topWidth, peak);
+        float bottom = flatBottom - bend * 0.31 * (1.0 - fold(pixel.x, bottomWidth, peak));
         float row = clamp((pixel.y - top) / (bottom - top), 0.0, 1.0);
 
         // The far edge opens first while the rows near the dock stay pinched.

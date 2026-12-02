@@ -111,6 +111,26 @@ private fun verifyWindowPlayerPage() {
             val lower = span(86)
             return lower.size in 24..80 && upper.size > lower.size + 24 && lower.average() < 70
         }
+        fun bowedEdges(pixels: Bitmap): Boolean {
+            fun column(x: Int) = (4 until 100).filter { y -> (pixels.getColor(x, y) and 0xff0000) > 0x700000 }
+            val side = column(18)
+            val pulled = column(41)
+            return side.size > 20 && pulled.size > 20 &&
+                pulled.first() >= side.first() + 5 && pulled.last() >= side.last() + 5
+        }
+        fun finishMotion(label: String, settled: Int) {
+            var hasTaper = false
+            var hasBowedEdges = false
+            repeat(31) {
+                check(frame { pixels ->
+                    hasTaper = hasTaper || curvedFrame(pixels)
+                    hasBowedEdges = hasBowedEdges || bowedEdges(pixels)
+                } and 0xff == 0) { "$label must keep the original page out of the animation" }
+            }
+            check(hasTaper) { "$label must render a tapered intermediate frame" }
+            check(hasBowedEdges) { "$label must bend the top and bottom edges towards the cover" }
+            check(frame() == settled) { "$label must reach its final frame" }
+        }
         check(frame() == 0xff000000.toInt())
         expanded.value = true
         check(frame() == 0xffff00ff.toInt() && !mounted.value) { "An incomplete viewport must keep the host fallback" }
@@ -122,27 +142,24 @@ private fun verifyWindowPlayerPage() {
         hostStillAnimating.value = true
         frame()
         check(viewport == IntSize(160, 100) && !interactive)
-        var bent = false
-        repeat(29) {
-            check(frame { bent = bent || curvedFrame(it) } and 0xff == 0) {
-                "The host page must never show through the opening animation"
-            }
-        }
-        check(bent) { "Opening must spread the upper rows before the rows near the cover" }
-        check(frame() == 0xffff0000.toInt() && interactive)
+        finishMotion("First opening", 0xffff0000.toInt())
+        check(interactive)
         cover.value = Color.Yellow
         check(frame() == 0xffffff00.toInt()) { "Track updates must cover the entire window content layer" }
         expanded.value = false
         frame()
         check(!interactive)
-        bent = false
-        repeat(29) {
-            check(frame { bent = bent || curvedFrame(it) } and 0xff == 0) {
-                "The host page must never show through the closing animation"
-            }
+        finishMotion("First closing", 0xff000000.toInt())
+        check(mounted.value)
+
+        repeat(12) { index ->
+            expanded.value = true
+            finishMotion("Repeated opening ${index + 1}", 0xffffff00.toInt())
+            check(interactive)
+            expanded.value = false
+            finishMotion("Repeated closing ${index + 1}", 0xff000000.toInt())
+            check(!interactive && mounted.value)
         }
-        check(bent) { "Closing must curve the page into the same off-center cover" }
-        check(frame() == 0xff000000.toInt() && mounted.value)
 
         expanded.value = true
         repeat(10) { frame() }
