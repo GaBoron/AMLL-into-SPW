@@ -6,7 +6,12 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.*
 import androidx.compose.ui.ExperimentalComposeUiApi
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.layout.positionInWindow
 import androidx.compose.ui.platform.LocalWindowInfo
+import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import com.xuncorp.spw.workshop.api.WorkshopApi
 import com.xuncorp.spw.workshop.api.hook.HookHandle
@@ -21,6 +26,7 @@ import io.github.gaboron.amllspw.ui.PlayerMediaButton
 import io.github.gaboron.amllspw.ui.LocalPlayerGlassDark
 import io.github.gaboron.amllspw.ui.ArtworkFlowRenderer
 import io.github.gaboron.amllspw.ui.immersivePlayerShader
+import io.github.gaboron.amllspw.ui.playerGenieShader
 import io.github.gaboron.amllspw.ui.preloadPlayerIcons
 import java.lang.invoke.MethodType
 import java.lang.reflect.Method
@@ -70,6 +76,8 @@ internal class NativePlayerContent(val target: NativePlayerTarget,
     private var ready by mutableStateOf(false)
     private var rebuildPage by mutableStateOf(false)
     private var windowPlayerSheet: Any? by mutableStateOf(null)
+    private data class MiniCoverAnchor(val windowSize: IntSize, val bounds: Rect)
+    private var miniCoverAnchor: MiniCoverAnchor? by mutableStateOf(null)
     private var preferenceCollection: Job? = null
     private var pageBridge: RebuiltPlayerBridge? = null
 
@@ -83,6 +91,7 @@ internal class NativePlayerContent(val target: NativePlayerTarget,
                 // Let the host finish its initial composition before optional rendering work.
                 delay(400)
                 runtime.preferences.options.first { it.rebuildPlayerPage }
+                playerGenieShader.preload()
                 preloadPlayerIcons { ensureActive() }
                 ArtworkFlowRenderer.shader.preload()
                 runtime.preferences.options.first { it.rebuildPlayerPage && it.immersiveCover }
@@ -140,6 +149,7 @@ internal class NativePlayerContent(val target: NativePlayerTarget,
         preferenceCollection?.cancel()
         preferenceCollection = null
         windowPlayerSheet = null
+        miniCoverAnchor = null
         val old = handles.asReversed().toTypedArray()
         handles.clear()
         val bridge = pageBridge
@@ -176,15 +186,33 @@ internal class NativePlayerContent(val target: NativePlayerTarget,
             false
         }
 
+    @OptIn(ExperimentalComposeUiApi::class)
     @Composable
     private fun Chrome(runtime: AmllRuntime, original: Method, arguments: List<Any?>) {
         val flags = List(original.parameterCount - arguments.size - 1) { 0 }
+        var actual = arguments
         if (rebuilding(runtime)) {
             val state = currentComposer.consume(sheetLocal)
             if (windowPlayerSheet === state && (sheetExpanded.invoke(state) == true || reveal(state) == 1f)) return
+            if (windowPlayerSheet === state && original != theme) {
+                val windowInfo = LocalWindowInfo.current
+                actual = arguments.toMutableList().apply {
+                    // FloatPlaybackCover supplies its layout modifier as the fifth argument.
+                    this[4] = (this[4] as Modifier).onGloballyPositioned { coordinates ->
+                        if (windowPlayerSheet === state && sheetExpanded.invoke(state) != true && reveal(state) == 0f) {
+                            val size = coordinates.size
+                            val position = coordinates.positionInWindow()
+                            if (size.width > 0 && size.height > 0 && position.x.isFinite() && position.y.isFinite()) {
+                                miniCoverAnchor = MiniCoverAnchor(windowInfo.containerSize,
+                                    Rect(position, Size(size.width.toFloat(), size.height.toFloat())))
+                            }
+                        }
+                    }
+                }
+            }
         }
         // Keep the host's BoxScope alignment when restoring its mini player.
-        original.invoke(null, *(arguments + currentComposer + flags).toTypedArray())
+        original.invoke(null, *(actual + currentComposer + flags).toTypedArray())
     }
 
     @Composable
@@ -210,8 +238,17 @@ internal class NativePlayerContent(val target: NativePlayerTarget,
         // Draw beside the scaffold in its full-window Box, below the host's title bar.
         key(state) {
             WindowPlayerPage(expanded, options.reducedMotion, windowSize, windowPlayerSheet === state,
-                onMount = { windowPlayerSheet = state },
-                onUnmount = { if (windowPlayerSheet === state) windowPlayerSheet = null }) { interactive ->
+                onMount = {
+                    miniCoverAnchor = null
+                    windowPlayerSheet = state
+                },
+                onUnmount = {
+                    if (windowPlayerSheet === state) {
+                        windowPlayerSheet = null
+                        miniCoverAnchor = null
+                    }
+                },
+                dockInWindow = miniCoverAnchor?.takeIf { it.windowSize == windowSize }?.bounds) { interactive ->
                 PlayerTheme {
                     RebuiltPage(runtime, interactive)
                 }
