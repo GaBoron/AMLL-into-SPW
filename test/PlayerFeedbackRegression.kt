@@ -17,6 +17,7 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.toComposeImageBitmap
 import androidx.compose.ui.input.pointer.PointerButton
 import androidx.compose.ui.input.pointer.PointerButtons
@@ -27,8 +28,12 @@ import androidx.compose.ui.input.pointer.pointerHoverIcon
 import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
+import com.moriafly.salt.ui.UnstableSaltUiApi
+import com.moriafly.salt.ui.material.GlassSource
+import com.moriafly.salt.ui.material.glassSource
 import io.github.gaboron.amllspw.cover.inkContrast
 import io.github.gaboron.amllspw.cover.inkLuminance
+import io.github.gaboron.amllspw.host.NativePlayerGlass
 import io.github.gaboron.amllspw.lyrics.LyricDocument
 import io.github.gaboron.amllspw.lyrics.LyricLine
 import io.github.gaboron.amllspw.lyrics.LyricWord
@@ -61,9 +66,28 @@ internal fun verifyPlayerFeedback() {
     verifyProgressHandoff()
     verifyRapidPlayerSkips()
     verifyPlayerSurfaceCoverage()
+    verifyHostPlayerGlassComparison()
     verifyPlayerClockTicks()
     verifyPointerHideAndRestore()
     println("Player feedback: lyric contrast, button motion, rapid skips, shared clock ticks and pointer idle passed")
+}
+
+@OptIn(UnstableSaltUiApi::class)
+private fun verifyHostPlayerGlassComparison() {
+    val layout = Modifier.size(320.dp, 240.dp)
+    val pageAlpha = Modifier.graphicsLayer(alpha = .6f)
+    val source = GlassSource::class.java.getConstructor().newInstance()
+    val withHostGlass = layout.glassSource(source).then(pageAlpha)
+    val present = NativePlayerGlass(withHostGlass)
+    check(present.modifier(bypass = false) === withHostGlass && present.status(bypass = false) == "present")
+    check(present.modifier(bypass = true) == layout.then(pageAlpha) && present.status(bypass = true) == "bypassed")
+
+    val absent = NativePlayerGlass(layout)
+    check(absent.modifier(bypass = true) === layout && absent.status(bypass = true) == "absent")
+
+    val ambiguousChain = withHostGlass.glassSource(source)
+    val ambiguous = NativePlayerGlass(ambiguousChain)
+    check(ambiguous.modifier(bypass = true) === ambiguousChain && ambiguous.status(bypass = true) == "unsupported")
 }
 
 private fun verifyPlayerSurfaceCoverage() {

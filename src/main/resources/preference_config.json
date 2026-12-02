@@ -43,6 +43,10 @@
         {
           "type": "switch", "key": "immersive_cover", "title": "沉浸式封面", "default_value": false,
           "summary": "将封面与取自原图的底色和细纹理衔接，延展至全屏。仅在重构播放页中生效。"
+        },
+        {
+          "type": "switch", "key": "bypass_host_player_glass", "title": "切歌诊断 · 绕过宿主玻璃源", "default_value": false,
+          "summary": "用于对照测试。关闭时保留宿主玻璃取样，开启时绕过重构播放页的宿主玻璃取样。"
         }
       ]
     },

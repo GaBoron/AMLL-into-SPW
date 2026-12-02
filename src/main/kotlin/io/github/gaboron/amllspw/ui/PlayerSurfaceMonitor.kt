@@ -33,7 +33,7 @@ internal data class PlayerSurfacePaint(val size: Size, val clip: Rect, val attem
     }
 
     fun describe() = "size=${size.width.roundToInt()}x${size.height.roundToInt()} " +
-        "clip=${clip.left.roundToInt()},${clip.top.roundToInt()},${clip.right.roundToInt()},${clip.bottom.roundToInt()} " +
+        "recordingClip=${clip.left.roundToInt()},${clip.top.roundToInt()},${clip.right.roundToInt()},${clip.bottom.roundToInt()} " +
         "attempt=$attempt"
 }
 
@@ -54,13 +54,15 @@ private class PlayerSurfaceProbe {
 @OptIn(ExperimentalComposeUiApi::class)
 @Composable
 internal fun Modifier.monitorPlayerSurface(presentation: LyricsPresentation, mixPhase: MixPhase?,
-    expanded: Boolean, sheetAlpha: Float): Modifier {
+    expanded: Boolean, sheetAlpha: Float, bypassHostGlass: Boolean, hostGlass: String): Modifier {
     val window = LocalAwtWindow.current as? ComposeWindow ?: return this
     val info = LocalWindowInfo.current
     val windowSize = info.containerSize
     if (!expanded || !info.isWindowFocused || windowSize.width <= 0 || windowSize.height <= 0) return this
     val loading = presentation.artworkLoading
-    val probe = remember(windowSize, presentation.trackKey, loading, mixPhase) { PlayerSurfaceProbe() }
+    val probe = remember(windowSize, presentation.trackKey, loading, mixPhase, bypassHostGlass, hostGlass) {
+        PlayerSurfaceProbe()
+    }
     val alpha by rememberUpdatedState(sheetAlpha)
     LaunchedEffect(probe) {
         delay(240)
@@ -75,7 +77,8 @@ internal fun Modifier.monitorPlayerSurface(presentation: LyricsPresentation, mix
         val paint = probe.full ?: probe.latest
         val backend = window.renderApi.name
         val line = "${Instant.now()} backend=$backend window=${windowSize.width}x${windowSize.height} " +
-            "loading=$loading mix=${mixPhase ?: "none"} alpha=$alpha retry=$retry full=${probe.full != null} " +
+            "mode=${if (bypassHostGlass) "B" else "A"} hostGlass=$hostGlass " +
+            "loading=$loading mix=${mixPhase ?: "none"} alpha=$alpha retry=$retry recordingCoversViewport=${probe.full != null} " +
             (paint?.describe() ?: "no-draw")
         withContext(Dispatchers.IO) { PlayerSurfaceTrace.record(line) }
     }
