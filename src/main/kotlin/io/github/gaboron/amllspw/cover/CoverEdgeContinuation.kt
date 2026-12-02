@@ -1,10 +1,17 @@
 package io.github.gaboron.amllspw.cover
 
-/** Two prefiltered levels for a short, distance-dependent reflection across the crop edge. */
+internal const val COVER_CONTINUATION_LEVELS = 7
+
+/** Keep the original two levels, followed by five ordered scales for the slower transition. */
 internal fun coverEdgeContinuation(source: IntArray): IntArray {
     val fine = blurCover(source, radius = 2)
     val soft = blurCover(blurCover(fine, radius = 7), radius = 7)
-    return fine + soft
+    val medium = blurCover(fine, radius = 3)
+    val coarse = blurCover(medium, radius = 5)
+    return IntArray(source.size * COVER_CONTINUATION_LEVELS).also { atlas ->
+        listOf(fine, soft, blurCover(source, radius = 1), fine, medium, coarse, soft)
+            .forEachIndexed { level, pixels -> pixels.copyInto(atlas, level * source.size) }
+    }
 }
 
 private fun blurCover(source: IntArray, radius: Int): IntArray {
