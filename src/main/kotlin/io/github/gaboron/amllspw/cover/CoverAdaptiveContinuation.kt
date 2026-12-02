@@ -1,13 +1,11 @@
 package io.github.gaboron.amllspw.cover
 
 import kotlin.math.abs
-import kotlin.math.floor
 import kotlin.math.roundToInt
-import kotlin.math.sqrt
 
 internal const val COVER_ADAPTIVE_ROWS = 3
 
-/** Each side stores the gradient, direction and color confidence, then material and source-margin confidence. */
+/** Each side stores the color gradient, reflection and color confidence, then material and source-margin confidence. */
 internal fun adaptiveCoverEdges(
     source: IntArray,
     background: BooleanArray,
@@ -31,12 +29,12 @@ internal fun adaptiveCoverEdges(
             val support = minOf(near.support, middle.support, inner.support)
             val colorConfidence = ramp(.13f, .62f, support) * (1f - ramp(4f, 15f, error)) *
                 ramp(.13f, .8f, gradient.maxOf { abs(it) })
-            val (slope, directionConfidence) = strip.direction(along)
+            val reflection = strip.reflectionConfidence(along)
             val (grain, grainConfidence) = strip.grain(along)
             val marginConfidence = margins[side]?.let { strip.marginConfidence(along, it) } ?: 0f
             fun encodeGradient(channel: Int) = 128f + 24f * gradient[channel].coerceIn(-4f, 4f)
             atlas[row] = pack(encodeGradient(0), encodeGradient(1), encodeGradient(2))
-            atlas[row + size] = pack(128f + slope * 96f, directionConfidence * 255f, colorConfidence * 255f)
+            atlas[row + size] = pack(reflection * 255f, 0f, colorConfidence * 255f)
             atlas[row + 2 * size] = pack(grain * 255f, grainConfidence * 255f, marginConfidence * 255f)
         }
     }
@@ -60,7 +58,7 @@ internal enum class CoverSide {
 
 private class EdgeStrip(source: IntArray, background: BooleanArray, edge: CoverSide) {
     private val width = COVER_SAMPLE_SIZE
-    private val depthCount = 13
+    private val depthCount = 17
     private val pixels = IntArray(width * depthCount) { edge.index(it / width, it % width).let(source::get) }
     private val eligible = BooleanArray(pixels.size) { background[edge.index(it / width, it % width)] }
     private val luma = FloatArray(pixels.size) {
@@ -88,43 +86,22 @@ private class EdgeStrip(source: IntArray, background: BooleanArray, edge: CoverS
         return Band(mean, weight / full)
     }
 
-    fun direction(along: Int): Pair<Float, Float> {
-        var nn = 0f
-        var nt = 0f
-        var tt = 0f
-        for (depth in 2..10) for (offset in -6..6) {
-            val at = along + offset
-            val normal = luma[index(depth + 1, at)] - luma[index(depth - 1, at)]
-            val tangent = luma[index(depth, at + 1)] - luma[index(depth, at - 1)]
-            nn += normal * normal
-            nt += normal * tangent
-            tt += tangent * tangent
+    /** A strong change across depth indicates that reflection would copy an object from inside the crop. */
+    fun reflectionConfidence(along: Int): Float {
+        var contrast = 0
+        for (offset in -5..5) {
+            val edge = pixels[index(0, along + offset)]
+            var peak = 0
+            for (depth in 2 until depthCount step 2) {
+                val inner = pixels[index(depth, along + offset)]
+                val difference = (0..16 step 8).maxOf { shift ->
+                    abs(component(edge, shift) - component(inner, shift))
+                }
+                peak = maxOf(peak, difference)
+            }
+            contrast += peak
         }
-        val energy = nn + tt
-        val coherence = sqrt((nn - tt) * (nn - tt) + 4f * nt * nt) / (energy + .01f)
-        val slope = -nt / (tt + .01f)
-        val safeSlope = slope.coerceIn(-1.25f, 1.25f)
-        val support = ramp(.5f, .87f, coherence) * ramp(1000f, 9000f, energy) *
-            ramp(.1f, .38f, abs(slope)) * (1f - ramp(1.15f, 1.65f, abs(slope)))
-        if (support == 0f) return 0f to 0f
-        // Check that the estimated direction reconstructs the edge from deeper known rows.
-        var reflectedError = 0f
-        var directedError = 0f
-        for (depth in 0..3) for (offset in -5..5) {
-            val at = along + offset
-            val reference = depth + 5
-            val sample = luma[index(depth, at)]
-            val shifted = at + safeSlope * 5f
-            val left = floor(shifted).toInt()
-            val fraction = shifted - left
-            val a = luma[index(reference, left)]
-            val b = luma[index(reference, left + 1)]
-            reflectedError += abs(sample - luma[index(reference, at)])
-            directedError += abs(sample - (a + (b - a) * fraction))
-        }
-        val improvement = (reflectedError - directedError) / (reflectedError + .01f)
-        val confidence = support * ramp(.15f, .62f, improvement) * (1f - ramp(7f, 22f, directedError / 44f))
-        return safeSlope to confidence
+        return 1f - ramp(22f, 75f, contrast / 11f)
     }
 
     fun grain(along: Int): Pair<Float, Float> {

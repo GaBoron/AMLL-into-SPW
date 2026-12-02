@@ -36,12 +36,12 @@ internal class ImmersiveCoverRenderer(
         installTexture("adaptiveEdges", cover.adaptiveEdges ?: cover.detailMask)
         installTexture("material", cover.material)
         val mode = if (extension == CoverExtension.ADAPTIVE && cover.adaptiveEdges == null)
-            CoverExtension.ORIGINAL else extension
+            CoverExtension.GRADUAL else extension
         builder.uniform("extension", mode.ordinal.toFloat())
         builder.uniform("originalSize", cover.original.width.toFloat(), cover.original.height.toFloat())
         val crop = cover.crop
         builder.uniform("crop", crop.left, crop.top, crop.width, crop.height)
-        builder.uniform("profile", cover.profile.groundWeight, cover.profile.textureGain)
+        builder.uniform("profile", cover.profile.groundWeight, cover.profile.textureGain, cover.profile.perimeterContrast)
         cover.surroundings.forEachIndexed { index, color ->
             builder.uniform("surrounding$index", component(color, 16) / 255f,
                 component(color, 8) / 255f, component(color, 0) / 255f)
@@ -100,7 +100,7 @@ internal class ImmersiveCoverRenderer(
             uniform float2 originalSize;
             uniform float3 anchor;
             uniform float2 viewport;
-            uniform float2 profile;
+            uniform float3 profile;
             uniform float3 backdropTone;
             uniform float materialOnly;
             uniform float extension;
@@ -147,16 +147,11 @@ internal class ImmersiveCoverRenderer(
                 return mix(field, tone, fade);
             }
 
-            float2 reflectedCover(float2 p) {
-                // Reflect each axis independently, including at corners. Compression keeps the
-                // samples in a narrow edge band as the broad color field takes over.
-                float2 outside = max(abs(p) - 0.5, 0.0);
-                return clamp(p, -0.5, 0.5) - sign(p) * (outside / (1.0 + 5.0 * outside));
-            }
-
             half3 originalContinuation(float2 p, float distance, half3 ground) {
                 const float side = ${COVER_SAMPLE_SIZE}.0;
-                float2 uv = clamp((reflectedCover(p) + 0.5) * side, 0.5, side - 0.5);
+                float2 outside = max(abs(p) - 0.5, 0.0);
+                float2 reflected = clamp(p, -0.5, 0.5) - sign(p) * (outside / (1.0 + 5.0 * outside));
+                float2 uv = clamp((reflected + 0.5) * side, 0.5, side - 0.5);
                 half3 edge = edgeContinuation.eval(uv + float2(0.0, ${COVER_CONTINUATION_FINE}.0 * side)).rgb;
                 half3 soft = edgeContinuation.eval(uv + float2(0.0, ${COVER_CONTINUATION_SOFT}.0 * side)).rgb;
                 float blur = smoothstep(0.0, 0.32, distance);
@@ -164,11 +159,11 @@ internal class ImmersiveCoverRenderer(
                 return mix(ground, mix(edge, soft, blur), strength);
             }
 
-            half3 gradualContinuation(float2 reflected, float blur) {
+            half3 sampleContinuation(float2 position, float blur) {
                 const float side = ${COVER_SAMPLE_SIZE}.0;
-                float2 uv = clamp((reflected + 0.5) * side, 0.5, side - 0.5);
+                float2 uv = clamp((position + 0.5) * side, 0.5, side - 0.5);
                 float first = floor(blur);
-                float second = min(first + 1.0, ${COVER_CONTINUATION_SOFT}.0);
+                float second = min(first + 1.0, ${COVER_CONTINUATION_DIFFUSE}.0);
                 half3 a = edgeContinuation.eval(uv + float2(0.0, first * side)).rgb;
                 half3 b = edgeContinuation.eval(uv + float2(0.0, second * side)).rgb;
                 return mix(a, b, fract(blur));
@@ -195,36 +190,43 @@ internal class ImmersiveCoverRenderer(
                 return mix(fill, actual, weight * (1.0 - smoothstep(0.16, 0.34, disagreement)));
             }
 
-            // Near a corner, directional continuation fades to the original two-axis reflection.
+            half3 edgeFill(float2 p, float distance, float reflectionWeight) {
+                float2 boundary = clamp(p, -0.5, 0.5);
+                float blur = ${COVER_CONTINUATION_SOFT}.0 * smoothstep(0.035, 0.72, distance);
+                // The narrow reflected band keeps its original scale. Farther away, the
+                // source position stays on the edge while progressively broader color takes over.
+                if (reflectionWeight >= 1.0) return sampleContinuation(2.0 * boundary - p, blur);
+                float edgeBlur = max(blur, mix(1.8, ${COVER_CONTINUATION_SOFT}.0, smoothstep(0.11, 0.68, distance)));
+                float diffusion = profile.z * smoothstep(0.035, 0.29, distance);
+                edgeBlur = mix(edgeBlur, ${COVER_CONTINUATION_DIFFUSE}.0, diffusion);
+                half3 edge = sampleContinuation(boundary, edgeBlur);
+                if (reflectionWeight <= 0.0) return edge;
+                return mix(edge, sampleContinuation(2.0 * boundary - p, blur), reflectionWeight);
+            }
+
             half3 extendedContinuation(float2 p, float distance, out float2 localGrain) {
                 const float side = ${COVER_SAMPLE_SIZE}.0;
-                float2 reflected = reflectedCover(p);
-                float blur = ${COVER_CONTINUATION_SOFT}.0 * smoothstep(0.035, 0.72, distance);
+                float reflectionWeight = 1.0 - smoothstep(0.025, 0.15, distance);
                 localGrain = float2(0.0);
                 if (extension < 1.5 || distance <= 0.0 || distance >= 0.64)
-                    return gradualContinuation(reflected, blur);
+                    return edgeFill(p, distance, reflectionWeight);
 
                 bool vertical = abs(p.x) > abs(p.y);
                 float along = (vertical ? p.y : p.x) + 0.5;
                 float corner = smoothstep(0.0, 0.12, min(along, 1.0 - along));
                 float support = corner * smoothstep(0.0, 0.05, distance) *
                     (1.0 - smoothstep(0.18, 0.64, distance));
-                if (support <= 0.0) return gradualContinuation(reflected, blur);
+                if (support <= 0.0) return edgeFill(p, distance, reflectionWeight);
                 float edge = vertical ? (p.x < 0.0 ? 0.0 : 1.0) : (p.y < 0.0 ? 2.0 : 3.0);
                 float2 row = float2(clamp(along * side, 0.5, side - 0.5), edge * ${COVER_ADAPTIVE_ROWS}.0 + 0.5);
-                float3 structure = adaptiveEdges.eval(row + float2(0.0, 1.0)).rgb;
+                float3 confidence = adaptiveEdges.eval(row + float2(0.0, 1.0)).rgb;
                 float3 materialInfo = adaptiveEdges.eval(row + float2(0.0, 2.0)).rgb;
-                float slope = (structure.r * 255.0 - 128.0) / 96.0;
-                float inward = 0.5 - abs(vertical ? reflected.x : reflected.y);
-                float travel = min(distance + inward, 0.19);
-                float tangent = slope * travel * structure.g * support * (1.0 - smoothstep(0.11, 0.30, distance));
-                reflected += vertical ? float2(0.0, tangent) : float2(tangent, 0.0);
-
-                half3 fill = gradualContinuation(reflected, blur);
+                reflectionWeight *= mix(1.0, confidence.r, support);
+                half3 fill = edgeFill(p, distance, reflectionWeight);
                 float3 gradient = (adaptiveEdges.eval(row).rgb * 255.0 - 128.0) / (24.0 * 255.0);
-                // Low-frequency color continuation compensates for the reversed reflected gradient.
-                float3 correction = clamp(gradient * (travel * side), -0.14, 0.14);
-                fill = clamp(fill + half3(correction * structure.b * support), 0.0, 1.0);
+                float travel = min(distance * (1.0 + reflectionWeight), 0.19);
+                float3 correction = clamp(gradient * (travel * side), -0.12, 0.12);
+                fill = clamp(fill + half3(correction * confidence.b * support), 0.0, 1.0);
                 localGrain = float2(materialInfo.r, materialInfo.g * support);
                 return extendRealMargin(fill, p, distance, materialInfo.b * support);
             }
@@ -290,7 +292,9 @@ internal class ImmersiveCoverRenderer(
                         background = mix(background, originalContinuation(p, distance, background), seam);
                     } else if (extension >= 0.5 && distance < 0.89) {
                         half3 continuation = extendedContinuation(p, distance, localGrain);
-                        float strength = (1.0 - smoothstep(0.20, 0.89, distance)) * mix(0.82, 0.42, profile.x);
+                        float fadeStart = mix(0.20, 0.09, profile.z);
+                        float fadeEnd = mix(0.89, 0.69, profile.z);
+                        float strength = (1.0 - smoothstep(fadeStart, fadeEnd, distance)) * mix(0.82, 0.42, profile.x);
                         background = mix(background, continuation, strength * seam);
                     }
                 }

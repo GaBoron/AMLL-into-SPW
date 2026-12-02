@@ -3,7 +3,12 @@ package io.github.gaboron.amllspw.cover
 import kotlin.math.abs
 import kotlin.math.roundToInt
 
-internal data class CoverBackdropProfile(val ground: Int, val groundWeight: Float, val textureGain: Float) {
+internal data class CoverBackdropProfile(
+    val ground: Int,
+    val groundWeight: Float,
+    val textureGain: Float,
+    val perimeterContrast: Float,
+) {
     fun blendGround(color: Int): Int {
         fun blend(shift: Int): Int {
             val from = component(color, shift)
@@ -19,6 +24,7 @@ internal fun coverBackdropProfile(source: IntArray): CoverBackdropProfile {
     val candidates = ArrayList<Int>()
     val histogram = IntArray(4096)
     var microtexture = 0
+    var perimeterContrast = 0
     for (y in 2 until size - 2 step 3) for (x in 2 until size - 2 step 3) {
         if (minOf(x, y, size - 1 - x, size - 1 - y) > 16) continue
         val index = y * size + x
@@ -31,6 +37,12 @@ internal fun coverBackdropProfile(source: IntArray): CoverBackdropProfile {
         val dy = colorDistance(color, source[index + size])
         // Small changes on both axes indicate material. Steps across isolated ink edges do not.
         if (dx in 7..62 && dy in 7..62) microtexture++
+        val across = colorDistance(source[y * size + (x - 5).coerceAtLeast(0)],
+            source[y * size + (x + 5).coerceAtMost(size - 1)])
+        val down = colorDistance(source[(y - 5).coerceAtLeast(0) * size + x],
+            source[(y + 5).coerceAtMost(size - 1) * size + x])
+        // Dense detail varies on both axes. A skyline or a single set of parallel lines can fade more slowly.
+        perimeterContrast += minOf(across, down, 80)
     }
     val bin = histogram.indices.maxBy { histogram[it] }
     val target = ((bin and 0xf00) shl 12) or ((bin and 0xf0) shl 8) or ((bin and 0xf) shl 4) or 0x080808
@@ -56,7 +68,8 @@ internal fun coverBackdropProfile(source: IntArray): CoverBackdropProfile {
     val uniform = if (neutralGround) ease(.48f, .68f, coverage) else ease(.56f, .78f, coverage)
     // A few busy boundaries should not turn the whole backdrop into a textured surface.
     val texture = ease(.26f, .57f, microtexture.toFloat() / candidates.size)
-    return CoverBackdropProfile(ground, uniform, .12f + texture * .92f)
+    val contrast = ease(5f, 20f, perimeterContrast.toFloat() / candidates.size)
+    return CoverBackdropProfile(ground, uniform, .12f + texture * .92f, contrast)
 }
 
 private fun colorDistance(a: Int, b: Int): Int = maxOf(

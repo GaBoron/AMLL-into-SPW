@@ -54,16 +54,18 @@ internal fun verifyAdaptiveCoverExtension() {
         "Switching blur scales introduced a visible step"
     }
 
-    val diagonal = renderExtensions { x, y -> stripe(y - .65 * (x - PAINTED_SIDE)) }
-    val diagonalErrors = diagonal.mapValues { (_, frame) ->
-        (16..30).sumOf { distance ->
-            (75..185).sumOf { y ->
-                abs(frame[COVER_RIGHT + distance, COVER_TOP + y] - stripe(y - .65 * distance))
-            }
-        }
+    // A thin shape set back from the edge used to be reflected into a much wider exterior stripe.
+    val insetShape = renderExtensions { x, y -> if (x in 222..235 && y in 60..195) 231 else 66 }
+    val ghostPeaks = insetShape.mapValues { (_, frame) ->
+        (52..126).maxOf { distance -> frame[COVER_RIGHT + distance, COVER_TOP + 128] - 66 }
     }
-    check(diagonalErrors.getValue(CoverExtension.ADAPTIVE) < diagonalErrors.getValue(CoverExtension.GRADUAL) * .85) {
-        "Directed continuation failed to improve the diagonal: $diagonalErrors"
+    check(ghostPeaks.getValue(CoverExtension.ORIGINAL) >= 24 &&
+        ghostPeaks.getValue(CoverExtension.GRADUAL) <= 10 && ghostPeaks.getValue(CoverExtension.ADAPTIVE) <= 10) {
+        "A shape within the artwork was stretched into the backdrop: $ghostPeaks"
+    }
+    val adaptiveShape = insetShape.getValue(CoverExtension.ADAPTIVE)
+    check(adaptiveShape[COVER_RIGHT + 28, COVER_TOP + 128] <= 82) {
+        "Reflection copied a high-contrast inset shape into the seam"
     }
 
     val square = renderExtensions { x, _ -> (66 + x * .49).roundToInt() }
@@ -83,7 +85,7 @@ internal fun verifyAdaptiveCoverExtension() {
         square.getValue(CoverExtension.ADAPTIVE)[probeX, probeY] + 4) {
         "The adaptive renderer failed to recover the continuous pixels outside the square crop"
     }
-    println("Cover extension: original/gradual/adaptive comparison, continuous blur, gradient, structure, and source margins passed")
+    println("Cover extension: continuous blur, bounded geometry, gradient, and source margins passed")
 }
 
 private fun verifyLocalEvidence() {
@@ -108,7 +110,7 @@ private fun verifyLocalEvidence() {
     check(read(CoverSide.RIGHT, 2, textured, 16) > 150 && read(CoverSide.RIGHT, 2, quiet, 16) == 0)
     check(read(CoverSide.RIGHT, 2, quiet, 8) >= 245) { "Flat regions should actively suppress borrowed grain" }
     check(read(CoverSide.RIGHT, 2, quiet, 0) >= 245 && read(CoverSide.LEFT, 2, quiet, 0) == 0)
-    check(read(CoverSide.RIGHT, 1, textured, 8) == 0) { "Noise was misidentified as a directional feature" }
+    check(read(CoverSide.RIGHT, 1, quiet, 16) >= 245) { "A smooth edge should retain its short reflection" }
 }
 
 private fun stripe(phase: Double) = (128 + 53 * sin(phase * 2 * PI / 56)).roundToInt()

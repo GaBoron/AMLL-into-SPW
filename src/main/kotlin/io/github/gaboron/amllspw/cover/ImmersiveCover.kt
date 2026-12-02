@@ -52,7 +52,7 @@ internal fun prepareImmersiveCover(artwork: ImageBitmap, checkCancellation: () -
     } catch (cancelled: CancellationException) {
         throw cancelled
     } catch (_: IllegalStateException) {
-        // Keep the original extension if the optional source-strip readback failed.
+        // The gradual extension can still render without the optional edge-strip measurements.
         null
     }
     checkCancellation()
