@@ -18,9 +18,11 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clipToBounds
+import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.draw.paint
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.drawscope.clipRect
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.painter.BitmapPainter
 import androidx.compose.ui.input.pointer.PointerIcon
@@ -88,7 +90,11 @@ internal fun PlayerPage(presentation: LyricsPresentation, options: RenderOptions
     CompositionLocalProvider(LocalPlayerColor provides color, LocalPlayerGlassPopups provides glassPopups,
         LocalPlayerIdlePointerIcon provides pointerIcon) {
         Box(modifier.fillMaxSize().then(pointerModifier)) {
-            BoxWithConstraints(Modifier.fillMaxSize().clipToBounds()) {
+            val viewport = Modifier.fillMaxSize()
+            val clippedViewport = if (options.directPlayerSurface) viewport.drawWithContent {
+                clipRect { this@drawWithContent.drawContent() }
+            } else viewport.clipToBounds()
+            BoxWithConstraints(clippedViewport) {
                 val preferred = AmllPlayerStyle(maxWidth.value, maxHeight.value)
                 val title = playerTrackTitle(presentation)
                 val artist = playerTrackArtist(presentation)

@@ -31,6 +31,7 @@ internal data class RenderOptions(
     val rebuildPlayerPage: Boolean = false,
     val bypassHostPlayerGlass: Boolean = false,
     val playerBackgroundMode: PlayerBackgroundMode = PlayerBackgroundMode.NORMAL,
+    val directPlayerSurface: Boolean = false,
     val immersiveCover: Boolean = false,
     val reducedMotion: Boolean = false,
     val coloredLyrics: Boolean = false,

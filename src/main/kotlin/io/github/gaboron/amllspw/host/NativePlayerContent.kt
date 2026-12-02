@@ -233,13 +233,10 @@ internal class NativePlayerContent(val target: NativePlayerTarget,
         val hostGlass = remember(modifier) { NativePlayerGlass(modifier) }
         val bypassGlass = options.bypassHostPlayerGlass
         val background = options.playerBackgroundMode.setting
+        val directSurface = options.directPlayerSurface
         val surface = hostGlass.modifier(bypassGlass).monitorPlayerSurface(
-            presentation, mix?.phase, expanded, progress, bypassGlass, hostGlass.status(bypassGlass), background,
-        ).graphicsLayer {
-            alpha = progress
-            // Keep recording the playback body separate from the host's title-bar cutout passes.
-            compositingStrategy = CompositingStrategy.Offscreen
-        }
+            presentation, mix?.phase, expanded, progress, bypassGlass, hostGlass.status(bypassGlass), background, directSurface,
+        ).then(playerSurfaceLayer(progress, directSurface))
         PlayerPage(presentation, options, surface,
             pageExpanded = expanded,
             autoHidePointer = ownsPointer && runCatching { actions?.autoHidePointer() == true }.getOrDefault(false),
@@ -294,5 +291,13 @@ internal class NativePlayerContent(val target: NativePlayerTarget,
                 PlayerExtensionButtons(extensions, size, context, options.reducedMotion)
             },
             lyrics = { NativeLyricsContent(runtime, Modifier.fillMaxSize(), true) })
+    }
+}
+
+internal fun playerSurfaceLayer(progress: Float, direct: Boolean): Modifier {
+    if (direct && progress == 1f) return Modifier
+    return Modifier.graphicsLayer {
+        alpha = progress
+        compositingStrategy = if (direct) CompositingStrategy.Auto else CompositingStrategy.Offscreen
     }
 }

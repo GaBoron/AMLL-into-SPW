@@ -34,6 +34,7 @@ import com.moriafly.salt.ui.material.glassSource
 import io.github.gaboron.amllspw.cover.inkContrast
 import io.github.gaboron.amllspw.cover.inkLuminance
 import io.github.gaboron.amllspw.host.NativePlayerGlass
+import io.github.gaboron.amllspw.host.playerSurfaceLayer
 import io.github.gaboron.amllspw.lyrics.LyricDocument
 import io.github.gaboron.amllspw.lyrics.LyricLine
 import io.github.gaboron.amllspw.lyrics.LyricWord
@@ -98,6 +99,9 @@ private fun verifyPlayerSurfaceCoverage() {
     check(!PlayerSurfacePaint(viewport, title).covers(window))
     check(!PlayerSurfacePaint(title.size, Rect(0f, 0f, viewport.width, viewport.height)).covers(window))
     check(PlayerSurfacePaint(viewport, Rect(0f, 0f, viewport.width, viewport.height)).covers(window))
+    check(playerSurfaceLayer(1f, direct = true) === Modifier)
+    check(playerSurfaceLayer(.9f, direct = true) !== Modifier)
+    check(playerSurfaceLayer(1f, direct = false) !== Modifier)
 }
 
 private fun verifyPlayerClockTicks() {
@@ -160,10 +164,13 @@ private fun verifyRapidPlayerSkips() {
         artwork = covers[index], backgroundArtwork = covers[index], artworkLoading = loading)
     val current = mutableStateOf(track(0))
     val backgroundMode = mutableStateOf(PlayerBackgroundMode.NORMAL)
+    val directSurface = mutableStateOf(false)
     val marker = Color.Magenta
     val scene = ImageComposeScene(width = 640, height = 360) {
         val presentation = current.value
-        PlayerPage(presentation, RenderOptions(immersiveCover = true, playerBackgroundMode = backgroundMode.value), Modifier,
+        val direct = directSurface.value
+        val options = RenderOptions(immersiveCover = true, playerBackgroundMode = backgroundMode.value, directPlayerSurface = direct)
+        PlayerPage(presentation, options, playerSurfaceLayer(1f, direct),
             onPlayback = { PlaybackClock.Sample(if (presentation.trackKey == "track-0") 144_000L else 0L, true, 0, 1f) },
             onSeek = {}, onTransport = {}, readVolume = { .65f },
             pageMenu = { Box(Modifier.size(12.dp).background(marker)) },
@@ -208,6 +215,9 @@ private fun verifyRapidPlayerSkips() {
         check(frame() == firstColor) { "Static mode must draw the source cover without waiting for a transition" }
         current.value = track(1)
         check(frame() == 0xff002019.toInt()) { "Static mode must immediately display the new cover" }
+        directSurface.value = true
+        current.value = track(0)
+        check(frame() == firstColor) { "Direct drawing must retain the cover, controls and lyrics" }
     } finally { scene.close() }
 }
 

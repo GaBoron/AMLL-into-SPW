@@ -53,6 +53,10 @@
           "entries": ["正常", "仅纯色背景", "纯色背景与静态封面"],
           "entry_values": ["normal", "solid", "static-cover"], "default_value": "normal",
           "summary": "仅在重构播放页生效。纯色模式暂停背景效果，静态封面模式额外显示原始封面。"
+        },
+        {
+          "type": "switch", "key": "direct_player_surface", "title": "切歌诊断 · 直接绘制播放页", "default_value": false,
+          "summary": "对照整页图层故障。开启任一切歌诊断后，在播放页按 Ctrl+Shift+F8 可保存 Compose 画面。"
         }
       ]
     },

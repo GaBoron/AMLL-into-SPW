@@ -1,11 +1,14 @@
 package io.github.gaboron.amllspw.ui
 
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.tooling.ComposeToolingApi
 import androidx.compose.ui.ExperimentalComposeUiApi
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.awt.ComposeWindow
@@ -18,10 +21,17 @@ import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.unit.IntSize
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.isActive
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import java.awt.EventQueue
+import java.awt.KeyEventDispatcher
+import java.awt.KeyboardFocusManager
+import java.awt.event.KeyEvent
 import java.nio.file.Files
 import java.nio.file.Path
 import java.time.Instant
+import javax.imageio.ImageIO
 import kotlin.math.roundToInt
 
 /** Observe the canvas inherited from the host before entering the player's own layer. */
@@ -54,13 +64,15 @@ private class PlayerSurfaceProbe {
 @OptIn(ExperimentalComposeUiApi::class)
 @Composable
 internal fun Modifier.monitorPlayerSurface(presentation: LyricsPresentation, mixPhase: MixPhase?,
-    expanded: Boolean, sheetAlpha: Float, bypassHostGlass: Boolean, hostGlass: String, background: String): Modifier {
+    expanded: Boolean, sheetAlpha: Float, bypassHostGlass: Boolean, hostGlass: String, background: String,
+    directSurface: Boolean): Modifier {
     val window = LocalAwtWindow.current as? ComposeWindow ?: return this
     val info = LocalWindowInfo.current
     val windowSize = info.containerSize
     if (!expanded || !info.isWindowFocused || windowSize.width <= 0 || windowSize.height <= 0) return this
+    if (bypassHostGlass || background != PlayerBackgroundMode.NORMAL.setting || directSurface) CapturePlayerComposition(window)
     val loading = presentation.artworkLoading
-    val probe = remember(windowSize, presentation.trackKey, loading, mixPhase, bypassHostGlass, hostGlass, background) {
+    val probe = remember(windowSize, presentation.trackKey, loading, mixPhase, bypassHostGlass, hostGlass, background, directSurface) {
         PlayerSurfaceProbe()
     }
     val alpha by rememberUpdatedState(sheetAlpha)
@@ -78,6 +90,7 @@ internal fun Modifier.monitorPlayerSurface(presentation: LyricsPresentation, mix
         val backend = window.renderApi.name
         val line = "${Instant.now()} backend=$backend window=${windowSize.width}x${windowSize.height} " +
             "mode=${if (bypassHostGlass) "B" else "A"} hostGlass=$hostGlass background=$background " +
+            "surface=${if (directSurface && alpha == 1f) "direct" else "layered"} " +
             "loading=$loading mix=${mixPhase ?: "none"} alpha=$alpha retry=$retry recordingCoversViewport=${probe.full != null} " +
             (paint?.describe() ?: "no-draw")
         withContext(Dispatchers.IO) { PlayerSurfaceTrace.record(line) }
@@ -92,17 +105,52 @@ internal fun Modifier.monitorPlayerSurface(presentation: LyricsPresentation, mix
     }
 }
 
+@OptIn(ComposeToolingApi::class)
+@Composable
+private fun CapturePlayerComposition(window: ComposeWindow) {
+    val scope = rememberCoroutineScope()
+    DisposableEffect(window) {
+        val focus = KeyboardFocusManager.getCurrentKeyboardFocusManager()
+        val dispatcher = KeyEventDispatcher { event ->
+            if (!window.isFocused || event.keyCode != KeyEvent.VK_F8 ||
+                !event.isControlDown || !event.isShiftDown || event.isAltDown || event.isMetaDown) {
+                return@KeyEventDispatcher false
+            }
+            if (event.id == KeyEvent.KEY_RELEASED) EventQueue.invokeLater {
+                if (!scope.isActive || !window.isFocused) return@invokeLater
+                // Compose redraws the scene into a CPU image independently of window presentation.
+                val frame = runCatching { window.captureContentToImage() }.getOrNull()
+                scope.launch(Dispatchers.IO) {
+                    val folder = playerDiagnosticsDirectory()
+                    val output = folder?.resolve("player-compose-frame.png")
+                    val saved = frame != null && output != null && runCatching {
+                        Files.createDirectories(folder)
+                        ImageIO.write(frame, "png", output.toFile())
+                    }.getOrDefault(false)
+                    PlayerSurfaceTrace.record("${Instant.now()} composeCapture=${if (saved) "saved" else "failed"}")
+                }
+            }
+            true
+        }
+        focus.addKeyEventDispatcher(dispatcher)
+        onDispose { focus.removeKeyEventDispatcher(dispatcher) }
+    }
+}
+
+private fun playerDiagnosticsDirectory(): Path? =
+    System.getenv("LOCALAPPDATA")?.takeIf(String::isNotBlank)?.let { Path.of(it, "amll-into-spw") }
+
 /** Keep a small local sample of the last cover handoffs, with no track names or paths. */
 private object PlayerSurfaceTrace {
     private val history = ArrayDeque<String>()
 
     @Synchronized
     fun record(line: String) {
-        val appData = System.getenv("LOCALAPPDATA")?.takeIf(String::isNotBlank) ?: return
+        val folder = playerDiagnosticsDirectory() ?: return
         if (history.size >= 24) history.removeFirst()
         history.addLast(line)
         runCatching {
-            val folder = Files.createDirectories(Path.of(appData, "amll-into-spw"))
+            Files.createDirectories(folder)
             Files.writeString(folder.resolve("player-render.log"), history.joinToString("\n", postfix = "\n"))
         }
     }

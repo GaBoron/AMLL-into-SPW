@@ -154,6 +154,7 @@ internal class AmllPreferences : AutoCloseable {
         rebuildPlayerPage = c.get("rebuild_player_page", false),
         bypassHostPlayerGlass = c.get("bypass_host_player_glass", false),
         playerBackgroundMode = PlayerBackgroundMode.fromSetting(c.get("player_background_mode", "normal")),
+        directPlayerSurface = c.get("direct_player_surface", false),
         immersiveCover = c.get("immersive_cover", false),
         coloredLyrics = c.get("colored_lyrics", false),
         typography = LyricTypography.fromPreferences(c.get("font_weight", LyricFontWeight.DEFAULT.value), c.get("font_size", "auto")),
