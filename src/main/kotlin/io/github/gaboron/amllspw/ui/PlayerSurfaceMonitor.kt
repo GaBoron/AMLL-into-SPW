@@ -65,7 +65,7 @@ private class PlayerSurfaceProbe {
 @Composable
 internal fun Modifier.monitorPlayerSurface(presentation: LyricsPresentation, mixPhase: MixPhase?,
     expanded: Boolean, sheetAlpha: Float, bypassHostGlass: Boolean, hostGlass: String, background: String,
-    directSurface: Boolean): Modifier {
+    directSurface: Boolean, viewportClipApplied: () -> Boolean?): Modifier {
     val window = LocalAwtWindow.current as? ComposeWindow ?: return this
     val info = LocalWindowInfo.current
     val windowSize = info.containerSize
@@ -76,6 +76,7 @@ internal fun Modifier.monitorPlayerSurface(presentation: LyricsPresentation, mix
         PlayerSurfaceProbe()
     }
     val alpha by rememberUpdatedState(sheetAlpha)
+    val readViewportClip by rememberUpdatedState(viewportClipApplied)
     LaunchedEffect(probe) {
         delay(240)
         val retry = probe.full == null
@@ -88,9 +89,14 @@ internal fun Modifier.monitorPlayerSurface(presentation: LyricsPresentation, mix
         probe.finished = true
         val paint = probe.full ?: probe.latest
         val backend = window.renderApi.name
+        val sheetClip = when (readViewportClip()) {
+            true -> "viewport"
+            false -> "native"
+            null -> "unobserved"
+        }
         val line = "${Instant.now()} backend=$backend window=${windowSize.width}x${windowSize.height} " +
             "mode=${if (bypassHostGlass) "B" else "A"} hostGlass=$hostGlass background=$background " +
-            "surface=${if (directSurface && alpha == 1f) "direct" else "layered"} " +
+            "surface=${if (directSurface && alpha == 1f) "direct" else "layered"} sheetClip=$sheetClip " +
             "loading=$loading mix=${mixPhase ?: "none"} alpha=$alpha retry=$retry recordingCoversViewport=${probe.full != null} " +
             (paint?.describe() ?: "no-draw")
         withContext(Dispatchers.IO) { PlayerSurfaceTrace.record(line) }

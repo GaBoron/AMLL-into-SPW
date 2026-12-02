@@ -5,6 +5,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.CompositingStrategy
+import androidx.compose.ui.graphics.RectangleShape
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.unit.dp
 import com.xuncorp.spw.workshop.api.WorkshopApi
@@ -69,6 +70,7 @@ internal class NativePlayerContent(val target: NativePlayerTarget,
     private var ready by mutableStateOf(false)
     private var rebuildPage by mutableStateOf(false)
     private var sheetState: Any? by mutableStateOf(null)
+    @Volatile private var appliedViewportClip: Boolean? = null
     private var preferenceCollection: Job? = null
     private var pageBridge: RebuiltPlayerBridge? = null
 
@@ -103,6 +105,22 @@ internal class NativePlayerContent(val target: NativePlayerTarget,
                 if (hideGlass(runtime) && isHostCallSite(target.glassEnabled) { it == target.glassCaller }) call.setResult(false)
             }
         }
+        target.sheetClip?.let { clip ->
+            runCatching {
+                handles += WorkshopApi.hookRegistrar.hookMethod(clip.shapeGetter.owner.replace('/', '.'),
+                    clip.shapeGetter.name, emptyList()) {
+                    before { call ->
+                        // The host morph uses mini-player geometry. A fully open sheet uses the viewport.
+                        if (!isHostCallSite(clip.shapeGetter) { it == clip.layer }) return@before
+                        val viewport = rebuilding(runtime) && sheetState?.let {
+                            sheetExpanded.invoke(it) == true && reveal(it) == 1f
+                        } == true
+                        if (viewport) call.setResult(RectangleShape)
+                        appliedViewportClip = viewport
+                    }
+                }
+            }.onFailure { System.err.println("AMLL: 无法适配播放页外层裁剪：${it.message}") }
+        }
         target.pointerSetting?.takeIf { actions != null }?.let { pointer ->
             runCatching {
                 handles += WorkshopApi.hookRegistrar.hookMethod(pointer.getter.owner.replace('/', '.'),
@@ -132,6 +150,7 @@ internal class NativePlayerContent(val target: NativePlayerTarget,
         preferenceCollection?.cancel()
         preferenceCollection = null
         sheetState = null
+        appliedViewportClip = null
         val old = handles.asReversed().toTypedArray()
         handles.clear()
         val bridge = pageBridge
@@ -236,7 +255,7 @@ internal class NativePlayerContent(val target: NativePlayerTarget,
         val directSurface = options.directPlayerSurface
         val surface = hostGlass.modifier(bypassGlass).monitorPlayerSurface(
             presentation, mix?.phase, expanded, progress, bypassGlass, hostGlass.status(bypassGlass), background, directSurface,
-        ).then(playerSurfaceLayer(progress, directSurface))
+        ) { appliedViewportClip }.then(playerSurfaceLayer(progress, directSurface))
         PlayerPage(presentation, options, surface,
             pageExpanded = expanded,
             autoHidePointer = ownsPointer && runCatching { actions?.autoHidePointer() == true }.getOrDefault(false),

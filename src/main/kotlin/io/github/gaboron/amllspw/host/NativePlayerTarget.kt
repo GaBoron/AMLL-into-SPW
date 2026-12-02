@@ -20,6 +20,7 @@ internal data class NativePlayerTarget(
     val sheetProgress: Member,
     val moreMenu: MoreMenu?,
     val pointerSetting: PointerSetting?,
+    val sheetClip: SheetClip?,
 ) {
     data class Member(val owner: String, val name: String, val descriptor: String) {
         val parameters: List<String> get() = Type.getArgumentTypes(descriptor)
@@ -35,14 +36,17 @@ internal data class NativePlayerTarget(
     )
     data class Chrome(val member: Member, val caller: String)
     data class PointerSetting(val getter: Member, val callers: Set<Member>)
+    data class SheetClip(val shapeGetter: Member, val layer: Member)
     private data class Call(val target: Member, val opcode: Int, val defaultMask: Int?)
-    private data class Body(val member: Member, val access: Int, val markers: List<String>, val calls: List<Call>)
+    private data class Body(val member: Member, val access: Int, val markers: List<String>, val calls: List<Call>,
+        val lambdas: List<Member>)
 
     val parameters: List<String> get() = page.parameters
 
     companion object {
         private const val PAGE = "com.xuncorp.voxzen.ui.player.PlayerScreen (PlayerScreen.kt:"
         private const val SHEET = "com.xuncorp.voxzen.ui.main.surface.PlayerBottomSheet.<anonymous>.<anonymous> (MainSurface.kt:"
+        private const val SHEET_SCAFFOLD = "com.xuncorp.voxzen.ui.main.surface.PlayerBottomSheet (MainSurface.kt:"
         private const val THEME = "com.moriafly.salt.ui.ChangeSaltThemeIsDark (SaltTheme.kt:"
         private const val SURFACE = "com.xuncorp.voxzen.ui.main.surface.MainSurfaceContent (MainSurface.kt:"
         private const val WINDOW = "com.xuncorp.voxzen.ui.main.ComposableSingletons\$MainWindowContentKt."
@@ -178,8 +182,28 @@ internal data class NativePlayerTarget(
                     Chrome(coverContent, cover.member.owner),
                     Chrome(theme.member, mini.member.owner),
                 ), glassEnabled, glassSite.member, local, expanded, bottom, progress, moreMenu(jar, bodies),
-                    pointerSetting(bodies, surface))
+                    pointerSetting(bodies, surface), sheetClip(jar, bodies))
             }
+
+        private fun sheetClip(jar: JarFile, bodies: List<Body>): SheetClip? = runCatching {
+            val scaffold = bodies.marked(SHEET_SCAFFOLD)
+            require(scaffold.calls.any { it.target.owner == "com/moriafly/salt/ui/BottomSheetScaffoldKt" })
+            val scope = "androidx/compose/ui/graphics/GraphicsLayerScope"
+            val shape = "Landroidx/compose/ui/graphics/Shape;"
+            val layer = bodies.single { body ->
+                body.member in scaffold.lambdas && body.access and Opcodes.ACC_STATIC != 0 &&
+                    body.calls.any { it.target == Member(scope, "setShape", "($shape)V") } &&
+                    body.calls.any { it.target == Member(scope, "setClip", "(Z)V") && it.defaultMask == 1 }
+            }
+            val getter = layer.calls.single { call ->
+                call.opcode == Opcodes.INVOKEVIRTUAL && call.target.descriptor == "()$shape" &&
+                    Type.getArgumentTypes(layer.member.descriptor).firstOrNull()?.descriptor == "L${call.target.owner};"
+            }.target
+            require(jar.bodies(getter.owner).single { it.member == getter }.calls.any {
+                it.target == Member("androidx/compose/runtime/State", "getValue", "()Ljava/lang/Object;")
+            })
+            SheetClip(getter, layer.member)
+        }.onFailure { System.err.println("AMLL: 播放页外层裁剪适配不可用：${it.message}") }.getOrNull()
 
         private fun pointerSetting(bodies: List<Body>, surface: Body): PointerSetting? {
             fun readsSetting(body: Body) = body.calls.any { it.opcode == Opcodes.INVOKEVIRTUAL && it.target == autoHidePointer }
@@ -260,7 +284,8 @@ internal data class NativePlayerTarget(
                     signature: String?, exceptions: Array<out String>?): MethodVisitor {
                     val markers = mutableListOf<String>()
                     val calls = mutableListOf<Call>()
-                    bodies += Body(Member(reader.className, name, descriptor), access, markers, calls)
+                    val lambdas = mutableListOf<Member>()
+                    bodies += Body(Member(reader.className, name, descriptor), access, markers, calls, lambdas)
                     return object : MethodVisitor(Opcodes.ASM9) {
                         var constant: Int? = null
                         override fun visitInsn(opcode: Int) { constant = if (opcode in Opcodes.ICONST_0..Opcodes.ICONST_5) opcode - Opcodes.ICONST_0 else null }
@@ -274,6 +299,15 @@ internal data class NativePlayerTarget(
                         }
                         override fun visitMethodInsn(opcode: Int, owner: String, name: String, descriptor: String, isInterface: Boolean) {
                             calls += Call(Member(owner, name, descriptor), opcode, constant)
+                            constant = null
+                        }
+                        override fun visitInvokeDynamicInsn(name: String, descriptor: String, bootstrap: Handle,
+                            vararg arguments: Any?) {
+                            if (bootstrap.owner == "java/lang/invoke/LambdaMetafactory") {
+                                val implementation = arguments.getOrNull(1) as? Handle
+                                if (implementation != null)
+                                    lambdas += Member(implementation.owner, implementation.name, implementation.desc)
+                            }
                             constant = null
                         }
                     }
