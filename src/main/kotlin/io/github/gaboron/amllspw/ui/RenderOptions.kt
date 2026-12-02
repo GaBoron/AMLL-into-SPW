@@ -2,6 +2,16 @@ package io.github.gaboron.amllspw.ui
 
 import io.github.gaboron.amllspw.lyrics.TranslationSelection
 
+internal enum class PlayerBackgroundMode(val setting: String) {
+    NORMAL("normal"),
+    SOLID("solid"),
+    STATIC_COVER("static-cover");
+
+    companion object {
+        fun fromSetting(value: String): PlayerBackgroundMode = entries.firstOrNull { it.setting == value } ?: NORMAL
+    }
+}
+
 internal data class RenderOptions(
     val blur: Boolean = true,
     val scale: Boolean = true,
@@ -20,6 +30,7 @@ internal data class RenderOptions(
     val automaticVocalRoles: Boolean = false,
     val rebuildPlayerPage: Boolean = false,
     val bypassHostPlayerGlass: Boolean = false,
+    val playerBackgroundMode: PlayerBackgroundMode = PlayerBackgroundMode.NORMAL,
     val immersiveCover: Boolean = false,
     val reducedMotion: Boolean = false,
     val coloredLyrics: Boolean = false,

@@ -47,6 +47,12 @@
         {
           "type": "switch", "key": "bypass_host_player_glass", "title": "切歌诊断 · 绕过宿主玻璃源", "default_value": false,
           "summary": "用于对照测试。关闭时保留宿主玻璃取样，开启时绕过重构播放页的宿主玻璃取样。"
+        },
+        {
+          "type": "list", "key": "player_background_mode", "title": "切歌诊断 · 播放页背景",
+          "entries": ["正常", "仅纯色背景", "纯色背景与静态封面"],
+          "entry_values": ["normal", "solid", "static-cover"], "default_value": "normal",
+          "summary": "仅在重构播放页生效。纯色模式暂停背景效果，静态封面模式额外显示原始封面。"
         }
       ]
     },

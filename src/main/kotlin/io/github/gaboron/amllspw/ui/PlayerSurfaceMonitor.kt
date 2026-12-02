@@ -54,13 +54,13 @@ private class PlayerSurfaceProbe {
 @OptIn(ExperimentalComposeUiApi::class)
 @Composable
 internal fun Modifier.monitorPlayerSurface(presentation: LyricsPresentation, mixPhase: MixPhase?,
-    expanded: Boolean, sheetAlpha: Float, bypassHostGlass: Boolean, hostGlass: String): Modifier {
+    expanded: Boolean, sheetAlpha: Float, bypassHostGlass: Boolean, hostGlass: String, background: String): Modifier {
     val window = LocalAwtWindow.current as? ComposeWindow ?: return this
     val info = LocalWindowInfo.current
     val windowSize = info.containerSize
     if (!expanded || !info.isWindowFocused || windowSize.width <= 0 || windowSize.height <= 0) return this
     val loading = presentation.artworkLoading
-    val probe = remember(windowSize, presentation.trackKey, loading, mixPhase, bypassHostGlass, hostGlass) {
+    val probe = remember(windowSize, presentation.trackKey, loading, mixPhase, bypassHostGlass, hostGlass, background) {
         PlayerSurfaceProbe()
     }
     val alpha by rememberUpdatedState(sheetAlpha)
@@ -77,7 +77,7 @@ internal fun Modifier.monitorPlayerSurface(presentation: LyricsPresentation, mix
         val paint = probe.full ?: probe.latest
         val backend = window.renderApi.name
         val line = "${Instant.now()} backend=$backend window=${windowSize.width}x${windowSize.height} " +
-            "mode=${if (bypassHostGlass) "B" else "A"} hostGlass=$hostGlass " +
+            "mode=${if (bypassHostGlass) "B" else "A"} hostGlass=$hostGlass background=$background " +
             "loading=$loading mix=${mixPhase ?: "none"} alpha=$alpha retry=$retry recordingCoversViewport=${probe.full != null} " +
             (paint?.describe() ?: "no-draw")
         withContext(Dispatchers.IO) { PlayerSurfaceTrace.record(line) }

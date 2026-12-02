@@ -42,6 +42,7 @@ import io.github.gaboron.amllspw.ui.AmllPlayerStyle
 import io.github.gaboron.amllspw.ui.LineLayout
 import io.github.gaboron.amllspw.ui.LyricLinePainter
 import io.github.gaboron.amllspw.ui.LyricsPresentation
+import io.github.gaboron.amllspw.ui.PlayerBackgroundMode
 import io.github.gaboron.amllspw.ui.PlayerPage
 import io.github.gaboron.amllspw.ui.PlayerPointerIdle
 import io.github.gaboron.amllspw.ui.PlayerSurfacePaint
@@ -69,7 +70,7 @@ internal fun verifyPlayerFeedback() {
     verifyHostPlayerGlassComparison()
     verifyPlayerClockTicks()
     verifyPointerHideAndRestore()
-    println("Player feedback: lyric contrast, button motion, rapid skips, shared clock ticks and pointer idle passed")
+    println("Player feedback: lyric contrast, button motion, rapid skips, background diagnostics, shared clock ticks and pointer idle passed")
 }
 
 @OptIn(UnstableSaltUiApi::class)
@@ -158,10 +159,11 @@ private fun verifyRapidPlayerSkips() {
         title = "Track $index", artist = "Artist", durationMs = 230_000L + index * 1_000L,
         artwork = covers[index], backgroundArtwork = covers[index], artworkLoading = loading)
     val current = mutableStateOf(track(0))
+    val backgroundMode = mutableStateOf(PlayerBackgroundMode.NORMAL)
     val marker = Color.Magenta
     val scene = ImageComposeScene(width = 640, height = 360) {
         val presentation = current.value
-        PlayerPage(presentation, RenderOptions(immersiveCover = true), Modifier,
+        PlayerPage(presentation, RenderOptions(immersiveCover = true, playerBackgroundMode = backgroundMode.value), Modifier,
             onPlayback = { PlaybackClock.Sample(if (presentation.trackKey == "track-0") 144_000L else 0L, true, 0, 1f) },
             onSeek = {}, onTransport = {}, readVolume = { .65f },
             pageMenu = { Box(Modifier.size(12.dp).background(marker)) },
@@ -197,6 +199,15 @@ private fun verifyRapidPlayerSkips() {
             }
         }
         repeat(36) { frame() }
+
+        backgroundMode.value = PlayerBackgroundMode.SOLID
+        check(frame() == 0xff233149.toInt())
+        current.value = track(0)
+        check(frame() == 0xff233149.toInt()) { "Solid mode must stay free of cover pixels after a track change" }
+        backgroundMode.value = PlayerBackgroundMode.STATIC_COVER
+        check(frame() == firstColor) { "Static mode must draw the source cover without waiting for a transition" }
+        current.value = track(1)
+        check(frame() == 0xff002019.toInt()) { "Static mode must immediately display the new cover" }
     } finally { scene.close() }
 }
 

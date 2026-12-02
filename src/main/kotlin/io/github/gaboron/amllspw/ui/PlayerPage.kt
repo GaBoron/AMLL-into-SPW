@@ -18,11 +18,14 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clipToBounds
+import androidx.compose.ui.draw.paint
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.painter.BitmapPainter
 import androidx.compose.ui.input.pointer.PointerIcon
 import androidx.compose.ui.input.pointer.pointerHoverIcon
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.platform.LocalDensity
@@ -68,7 +71,8 @@ internal fun PlayerPage(presentation: LyricsPresentation, options: RenderOptions
     val lyricVisibility by animateFloatAsState(if (hiddenLyrics) 0f else 1f,
         if (options.reducedMotion) snap() else tween(560, easing = FastOutSlowInEasing))
     val activeMix = mix?.takeIf { !options.reducedMotion && it.contains(presentation.trackKey) }
-    val immersive = if (options.immersiveCover)
+    val diagnosticBackground = options.playerBackgroundMode != PlayerBackgroundMode.NORMAL
+    val immersive = if (options.immersiveCover && !diagnosticBackground)
         rememberPlayerImmersiveArtwork(presentation, activeMix, options.reducedMotion) else PlayerImmersiveArtwork()
     val immersiveLayers = immersive.layers
     val animatedColor by animateColorAsState(if (options.coloredLyrics) Color(presentation.lyricColor) else Color.White,
@@ -114,8 +118,8 @@ internal fun PlayerPage(presentation: LyricsPresentation, options: RenderOptions
                 val ink = palette?.ink
                 Box(Modifier.fillMaxSize().then(
                     if (glassPopups.active && pageExpanded) Modifier.playerGlassBackdrop(backdrop) else Modifier)
-                    .background(Color.Black)) {
-                    if (immersiveLayers.isEmpty() || immersive.reveal?.needsBackground == true)
+                    .background(if (diagnosticBackground) Color(0xff233149) else Color.Black)) {
+                    if (!diagnosticBackground && (immersiveLayers.isEmpty() || immersive.reveal?.needsBackground == true))
                         PlayerBackground(presentation, options.reducedMotion)
                     if (palette != null) {
                         if (immersive.reveal != null) ImmersivePlayerReveal(immersive.reveal, cover, settledCover, style,
@@ -134,11 +138,23 @@ internal fun PlayerPage(presentation: LyricsPresentation, options: RenderOptions
                 )
                 val toggleLabel = if (hiddenLyrics) "显示歌词" else "隐藏歌词"
                 val toggleLyrics = { hiddenLyrics = !hiddenLyrics }
-                if (immersiveLayers.isNotEmpty()) ImmersiveCoverButton(coverSlot, toggleLabel, toggleLyrics)
-                else PlayerArtwork(presentation, coverSlot, viewportHeight = style.height, coverSize = cover.width,
-                    onPlayback = readPlayback, reducedMotion = options.reducedMotion, direction = coverDirection,
-                    toggleLabel = toggleLabel, onToggleLyrics = toggleLyrics, mix = activeMix.takeUnless { options.immersiveCover },
-                    mixOverflow = (mixRight - cover.right).coerceAtLeast(0f))
+                when {
+                    diagnosticBackground -> {
+                        val artwork = presentation.artwork.takeIf {
+                            options.playerBackgroundMode == PlayerBackgroundMode.STATIC_COVER
+                        }
+                        val slot = if (artwork != null) {
+                            val painter = remember(artwork) { BitmapPainter(artwork) }
+                            coverSlot.paint(painter, sizeToIntrinsics = false, contentScale = ContentScale.Crop)
+                        } else coverSlot
+                        ImmersiveCoverButton(slot, toggleLabel, toggleLyrics)
+                    }
+                    immersiveLayers.isNotEmpty() -> ImmersiveCoverButton(coverSlot, toggleLabel, toggleLyrics)
+                    else -> PlayerArtwork(presentation, coverSlot, viewportHeight = style.height, coverSize = cover.width,
+                        onPlayback = readPlayback, reducedMotion = options.reducedMotion, direction = coverDirection,
+                        toggleLabel = toggleLabel, onToggleLyrics = toggleLyrics, mix = activeMix.takeUnless { options.immersiveCover },
+                        mixOverflow = (mixRight - cover.right).coerceAtLeast(0f))
+                }
                 if (!style.vertical || movement > .001f) {
                     val controlsWidth = if (style.vertical) style.width - style.edge * 2f else style.coverSize
                     val controlsHeight = if (style.vertical) (style.height - controlsTop - 24f).coerceAtLeast(style.verticalControlsHeight)

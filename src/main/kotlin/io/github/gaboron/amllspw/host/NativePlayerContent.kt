@@ -232,8 +232,9 @@ internal class NativePlayerContent(val target: NativePlayerTarget,
         val mix by runtime.mix.collectAsState()
         val hostGlass = remember(modifier) { NativePlayerGlass(modifier) }
         val bypassGlass = options.bypassHostPlayerGlass
+        val background = options.playerBackgroundMode.setting
         val surface = hostGlass.modifier(bypassGlass).monitorPlayerSurface(
-            presentation, mix?.phase, expanded, progress, bypassGlass, hostGlass.status(bypassGlass),
+            presentation, mix?.phase, expanded, progress, bypassGlass, hostGlass.status(bypassGlass), background,
         ).graphicsLayer {
             alpha = progress
             // Keep recording the playback body separate from the host's title-bar cutout passes.
