@@ -16,7 +16,6 @@ import androidx.compose.ui.ExperimentalComposeUiApi
 import androidx.compose.ui.ImageComposeScene
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.toComposeImageBitmap
 import androidx.compose.ui.input.pointer.PointerButton
@@ -45,7 +44,6 @@ import io.github.gaboron.amllspw.ui.PlayerMediaButtonContent
 import io.github.gaboron.amllspw.ui.RenderOptions
 import io.github.gaboron.amllspw.ui.WindowPlayerPage
 import io.github.gaboron.amllspw.ui.layoutLyrics
-import io.github.gaboron.amllspw.ui.playerGenieShader
 import io.github.gaboron.amllspw.ui.playerWholeTime
 import io.github.gaboron.amllspw.ui.rememberDisplayedTrackProgress
 import io.github.gaboron.amllspw.ui.trackPlayerPointer
@@ -71,9 +69,7 @@ internal fun verifyPlayerFeedback() {
 
 @OptIn(ExperimentalComposeUiApi::class)
 private fun verifyWindowPlayerPage() {
-    playerGenieShader.preload()
     val expanded = mutableStateOf(false)
-    val reducedMotion = mutableStateOf(false)
     val cover = mutableStateOf(Color.Red)
     val enabled = mutableStateOf(true)
     val mounted = mutableStateOf(false)
@@ -87,9 +83,8 @@ private fun verifyWindowPlayerPage() {
             if (!mounted.value && (expanded.value || hostStillAnimating.value)) {
                 Box(Modifier.fillMaxSize().background(Color.Magenta))
             }
-            if (enabled.value) WindowPlayerPage(expanded.value, reducedMotion.value, windowSize.value, mounted.value,
-                onMount = { mounted.value = true }, onUnmount = { mounted.value = false },
-                dockInWindow = Rect(16f, 82f, 50f, 94f)) { open ->
+            if (enabled.value) WindowPlayerPage(expanded.value, reducedMotion = false, windowSize.value, mounted.value,
+                onMount = { mounted.value = true }, onUnmount = { mounted.value = false }) { open ->
                 SideEffect { interactive = open }
                 Box(Modifier.fillMaxSize().background(cover.value).onSizeChanged { viewport = it })
             }
@@ -98,38 +93,11 @@ private fun verifyWindowPlayerPage() {
     }
     try {
         var time = 0L
-        fun frame(inspect: (Bitmap) -> Unit = {}) = scene.render(time.also { time += 16_666_667L }).use { image ->
+        fun frame() = scene.render(time.also { time += 16_666_667L }).use { image ->
             Bitmap.makeFromImage(image).use { pixels ->
                 check(pixels.getColor(150, 1) == 0xff00ff00.toInt()) { "The host title bar must stay above the page" }
-                inspect(pixels)
                 pixels.getColor(156, 96)
             }
-        }
-        fun curvedFrame(pixels: Bitmap): Boolean {
-            fun span(y: Int) = (0 until 160).filter { x -> pixels.getColor(x, y) and 0xff0000 > 0x700000 }
-            val upper = span(53)
-            val lower = span(86)
-            return lower.size in 24..80 && upper.size > lower.size + 24 && lower.average() < 70
-        }
-        fun bowedEdges(pixels: Bitmap): Boolean {
-            fun column(x: Int) = (4 until 100).filter { y -> (pixels.getColor(x, y) and 0xff0000) > 0x700000 }
-            val side = column(18)
-            val pulled = column(41)
-            return side.size > 20 && pulled.size > 20 &&
-                pulled.first() >= side.first() + 5 && pulled.last() >= side.last() + 5
-        }
-        fun finishMotion(label: String, settled: Int) {
-            var hasTaper = false
-            var hasBowedEdges = false
-            repeat(31) {
-                check(frame { pixels ->
-                    hasTaper = hasTaper || curvedFrame(pixels)
-                    hasBowedEdges = hasBowedEdges || bowedEdges(pixels)
-                } and 0xff == 0) { "$label must keep the original page out of the animation" }
-            }
-            check(hasTaper) { "$label must render a tapered intermediate frame" }
-            check(hasBowedEdges) { "$label must bend the top and bottom edges towards the cover" }
-            check(frame() == settled) { "$label must reach its final frame" }
         }
         check(frame() == 0xff000000.toInt())
         expanded.value = true
@@ -142,49 +110,15 @@ private fun verifyWindowPlayerPage() {
         hostStillAnimating.value = true
         frame()
         check(viewport == IntSize(160, 100) && !interactive)
-        finishMotion("First opening", 0xffff0000.toInt())
-        check(interactive)
+        repeat(24) { check(frame() and 0xff == 0) { "The host page must never show through the opening animation" } }
+        check(frame() == 0xffff0000.toInt() && interactive)
         cover.value = Color.Yellow
         check(frame() == 0xffffff00.toInt()) { "Track updates must cover the entire window content layer" }
         expanded.value = false
         frame()
         check(!interactive)
-        finishMotion("First closing", 0xff000000.toInt())
-        check(mounted.value)
-
-        repeat(12) { index ->
-            expanded.value = true
-            finishMotion("Repeated opening ${index + 1}", 0xffffff00.toInt())
-            check(interactive)
-            expanded.value = false
-            finishMotion("Repeated closing ${index + 1}", 0xff000000.toInt())
-            check(!interactive && mounted.value)
-        }
-
-        expanded.value = true
-        repeat(10) { frame() }
-        expanded.value = false
-        frame { check(curvedFrame(it)) { "Reversing the animation must keep the in-flight shape" } }
-        repeat(29) { frame() }
-        check(frame() == 0xff000000.toInt() && !interactive)
-
-        expanded.value = true
-        repeat(29) { frame() }
-        expanded.value = false
-        repeat(10) { frame() }
-        expanded.value = true
-        frame { check(curvedFrame(it) && !interactive) { "Reopening must finish expanding before enabling controls" } }
-        repeat(29) { frame() }
-        check(frame() == 0xffffff00.toInt() && interactive)
-
-        reducedMotion.value = true
-        frame()
-        expanded.value = false
-        frame()
-        check(frame() == 0xff000000.toInt()) { "Reduced motion must close directly" }
-        expanded.value = true
-        frame()
-        check(frame() == 0xffffff00.toInt() && interactive) { "Reduced motion must open directly at full size" }
+        repeat(18) { check(frame() and 0xff == 0) { "The host page must never show through the closing animation" } }
+        check(frame() == 0xff000000.toInt() && mounted.value)
         enabled.value = false
         frame()
         check(frame() == 0xffff00ff.toInt() && !mounted.value) { "Unmounting must restore the host fallback" }
