@@ -1,15 +1,17 @@
 package io.github.gaboron.amllspw.cover
 
-internal const val COVER_CONTINUATION_LEVELS = 7
+internal const val COVER_CONTINUATION_LEVELS = 5
+internal const val COVER_CONTINUATION_FINE = 1
+internal const val COVER_CONTINUATION_SOFT = 4
 
-/** Keep the original two levels, followed by five ordered scales for the slower transition. */
+/** Five ordered scales, including the two textures used by the original transition. */
 internal fun coverEdgeContinuation(source: IntArray): IntArray {
     val fine = blurCover(source, radius = 2)
     val soft = blurCover(blurCover(fine, radius = 7), radius = 7)
     val medium = blurCover(fine, radius = 3)
     val coarse = blurCover(medium, radius = 5)
     return IntArray(source.size * COVER_CONTINUATION_LEVELS).also { atlas ->
-        listOf(fine, soft, blurCover(source, radius = 1), fine, medium, coarse, soft)
+        listOf(blurCover(source, radius = 1), fine, medium, coarse, soft)
             .forEachIndexed { level, pixels -> pixels.copyInto(atlas, level * source.size) }
     }
 }

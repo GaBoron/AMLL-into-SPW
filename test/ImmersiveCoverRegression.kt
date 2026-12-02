@@ -79,6 +79,7 @@ internal fun verifyImmersiveCover() {
     verifyCoverMaterial()
     verifyCoverEdgeMatte()
     verifyImmersiveRendering()
+    verifyAdaptiveCoverExtension()
     verifyImmersiveInk()
     verifyImmersiveTransition()
     verifyImmersiveHandoffWhileLoading()
