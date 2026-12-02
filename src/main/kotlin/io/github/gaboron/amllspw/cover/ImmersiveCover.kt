@@ -16,7 +16,7 @@ internal class ImmersiveCover(
     val crop: Rect,
     val colorField: ImageBitmap,
     val detailMask: ImageBitmap,
-    val edgeContinuation: ImageBitmap,
+    val ambient: ImageBitmap,
     val adaptiveEdges: ImageBitmap?,
     val material: ImageBitmap,
     val surroundings: List<Int>,
@@ -42,17 +42,17 @@ internal fun prepareImmersiveCover(artwork: ImageBitmap, checkCancellation: () -
     checkCancellation()
     val edge = COVER_PLATE_SIZE
     val colors = coverBitmap(COVER_FIELD_SIZE, COVER_FIELD_SIZE, field.pixels())
-    val continuation = coverBitmap(COVER_SAMPLE_SIZE, COVER_SAMPLE_SIZE * COVER_CONTINUATION_LEVELS,
-        coverEdgeContinuation(source))
+    val ambient = coverBitmap(COVER_AMBIENT_PLATE, COVER_AMBIENT_PLATE * COVER_AMBIENT_LEVELS,
+        coverAmbientAtlas(source, matte.background, field, checkCancellation))
     val material = coverBitmap(MATERIAL_COLUMNS * MATERIAL_TILE, MATERIAL_ROWS * MATERIAL_TILE, extractCoverMaterial(source))
     val adaptiveEdges = try {
         val margins = CoverSide.entries.map { sampleCoverMargin(artwork, fullCrop, crop, it) }
         val pixels = adaptiveCoverEdges(source, matte.background, margins, checkCancellation)
-        coverBitmap(COVER_SAMPLE_SIZE, COVER_ADAPTIVE_ROWS * CoverSide.entries.size, pixels)
+        coverBitmap(COVER_SAMPLE_SIZE, CoverSide.entries.size, pixels)
     } catch (cancelled: CancellationException) {
         throw cancelled
     } catch (_: IllegalStateException) {
-        // The gradual extension can still render without the optional edge-strip measurements.
+        // Ambient diffusion can still render without the optional edge-strip measurements.
         null
     }
     checkCancellation()
@@ -61,7 +61,7 @@ internal fun prepareImmersiveCover(artwork: ImageBitmap, checkCancellation: () -
     val surroundings = listOf(field.color(far, far), field.color(opposite, far),
         field.color(far, opposite), field.color(opposite, opposite)).map(profile::blendGround)
     return ImmersiveCover(artwork, crop, colors, coverBitmap(COVER_SAMPLE_SIZE, COVER_SAMPLE_SIZE, matte.mask),
-        continuation, adaptiveEdges, material, surroundings, profile)
+        ambient, adaptiveEdges, material, surroundings, profile)
 }
 
 private fun coverBitmap(width: Int, height: Int, pixels: IntArray): ImageBitmap =
