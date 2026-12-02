@@ -5,6 +5,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.CompositingStrategy
+import androidx.compose.ui.graphics.GraphicsLayerScope
 import androidx.compose.ui.graphics.RectangleShape
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.unit.dp
@@ -105,17 +106,18 @@ internal class NativePlayerContent(val target: NativePlayerTarget,
                 if (hideGlass(runtime) && isHostCallSite(target.glassEnabled) { it == target.glassCaller }) call.setResult(false)
             }
         }
-        target.sheetClip?.let { clip ->
+        target.sheetClipLayer?.let { layer ->
             runCatching {
-                handles += WorkshopApi.hookRegistrar.hookMethod(clip.shapeGetter.owner.replace('/', '.'),
-                    clip.shapeGetter.name, emptyList()) {
-                    before { call ->
+                handles += WorkshopApi.hookRegistrar.hookMethod(layer.owner.replace('/', '.'), layer.name, layer.parameters) {
+                    after { call ->
+                        if (call.throwable != null || call.isOriginalSkipped) return@after
+                        val scope = call.args.getOrNull(1) as? GraphicsLayerScope ?: return@after
                         // The host morph uses mini-player geometry. A fully open sheet uses the viewport.
-                        if (!isHostCallSite(clip.shapeGetter) { it == clip.layer }) return@before
+                        // Let the lambda return normally: this host's advice drops replacement return values.
                         val viewport = rebuilding(runtime) && sheetState?.let {
                             sheetExpanded.invoke(it) == true && reveal(it) == 1f
                         } == true
-                        if (viewport) call.setResult(RectangleShape)
+                        if (viewport) scope.shape = RectangleShape
                         appliedViewportClip = viewport
                     }
                 }

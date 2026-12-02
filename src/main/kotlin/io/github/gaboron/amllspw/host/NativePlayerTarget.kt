@@ -20,7 +20,7 @@ internal data class NativePlayerTarget(
     val sheetProgress: Member,
     val moreMenu: MoreMenu?,
     val pointerSetting: PointerSetting?,
-    val sheetClip: SheetClip?,
+    val sheetClipLayer: Member?,
 ) {
     data class Member(val owner: String, val name: String, val descriptor: String) {
         val parameters: List<String> get() = Type.getArgumentTypes(descriptor)
@@ -36,7 +36,6 @@ internal data class NativePlayerTarget(
     )
     data class Chrome(val member: Member, val caller: String)
     data class PointerSetting(val getter: Member, val callers: Set<Member>)
-    data class SheetClip(val shapeGetter: Member, val layer: Member)
     private data class Call(val target: Member, val opcode: Int, val defaultMask: Int?)
     private data class Body(val member: Member, val access: Int, val markers: List<String>, val calls: List<Call>,
         val lambdas: List<Member>)
@@ -185,7 +184,7 @@ internal data class NativePlayerTarget(
                     pointerSetting(bodies, surface), sheetClip(jar, bodies))
             }
 
-        private fun sheetClip(jar: JarFile, bodies: List<Body>): SheetClip? = runCatching {
+        private fun sheetClip(jar: JarFile, bodies: List<Body>): Member? = runCatching {
             val scaffold = bodies.marked(SHEET_SCAFFOLD)
             require(scaffold.calls.any { it.target.owner == "com/moriafly/salt/ui/BottomSheetScaffoldKt" })
             val scope = "androidx/compose/ui/graphics/GraphicsLayerScope"
@@ -202,7 +201,8 @@ internal data class NativePlayerTarget(
             require(jar.bodies(getter.owner).single { it.member == getter }.calls.any {
                 it.target == Member("androidx/compose/runtime/State", "getValue", "()Ljava/lang/Object;")
             })
-            SheetClip(getter, layer.member)
+            require(Type.getArgumentTypes(layer.member.descriptor).getOrNull(1)?.internalName == scope)
+            layer.member
         }.onFailure { System.err.println("AMLL: 播放页外层裁剪适配不可用：${it.message}") }.getOrNull()
 
         private fun pointerSetting(bodies: List<Body>, surface: Body): PointerSetting? {
