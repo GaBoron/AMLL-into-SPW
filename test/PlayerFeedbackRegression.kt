@@ -82,15 +82,23 @@ internal fun verifyPlayerFeedback() {
 @OptIn(ExperimentalComposeUiApi::class)
 private fun verifyWindowPlayerPage() {
     val expanded = mutableStateOf(false)
-    val cover = mutableStateOf(Color.Magenta)
+    val cover = mutableStateOf(Color.Red)
+    val enabled = mutableStateOf(true)
+    val mounted = mutableStateOf(false)
+    val windowSize = mutableStateOf(IntSize(170, 100))
+    val hostStillAnimating = mutableStateOf(false)
     var viewport = IntSize.Zero
     var interactive = false
     val scene = ImageComposeScene(width = 160, height = 100) {
         Box(Modifier.fillMaxSize().background(Color.Black)) {
             Box(Modifier.size(48.dp, 8.dp).background(Color.Blue))
-            WindowPlayerPage(expanded.value, reducedMotion = false, Modifier.onSizeChanged { viewport = it }) { open ->
+            if (!mounted.value && (expanded.value || hostStillAnimating.value)) {
+                Box(Modifier.fillMaxSize().background(Color.Magenta))
+            }
+            if (enabled.value) WindowPlayerPage(expanded.value, reducedMotion = false, windowSize.value, mounted.value,
+                onMount = { mounted.value = true }, onUnmount = { mounted.value = false }) { open ->
                 SideEffect { interactive = open }
-                Box(Modifier.fillMaxSize().background(cover.value))
+                Box(Modifier.fillMaxSize().background(cover.value).onSizeChanged { viewport = it })
             }
             Box(Modifier.fillMaxWidth().height(4.dp).background(Color.Green))
         }
@@ -105,17 +113,27 @@ private fun verifyWindowPlayerPage() {
         }
         check(frame() == 0xff000000.toInt())
         expanded.value = true
+        check(frame() == 0xffff00ff.toInt() && !mounted.value) { "An incomplete viewport must keep the host fallback" }
+        expanded.value = false
+        windowSize.value = IntSize(160, 100)
+        repeat(3) { check(frame() == 0xff000000.toInt()) }
+        check(mounted.value) { "The independent surface must take ownership before the first opening frame" }
+        expanded.value = true
+        hostStillAnimating.value = true
         frame()
         check(viewport == IntSize(160, 100) && !interactive)
-        repeat(24) { frame() }
-        check(frame() == 0xffff00ff.toInt() && interactive)
-        cover.value = Color.Red
-        check(frame() == 0xffff0000.toInt()) { "Track updates must cover the entire window content layer" }
+        repeat(24) { check(frame() and 0xff == 0) { "The host page must never show through the opening animation" } }
+        check(frame() == 0xffff0000.toInt() && interactive)
+        cover.value = Color.Yellow
+        check(frame() == 0xffffff00.toInt()) { "Track updates must cover the entire window content layer" }
         expanded.value = false
         frame()
         check(!interactive)
-        repeat(18) { frame() }
-        check(frame() == 0xff000000.toInt())
+        repeat(18) { check(frame() and 0xff == 0) { "The host page must never show through the closing animation" } }
+        check(frame() == 0xff000000.toInt() && mounted.value)
+        enabled.value = false
+        frame()
+        check(frame() == 0xffff00ff.toInt() && !mounted.value) { "Unmounting must restore the host fallback" }
     } finally { scene.close() }
 }
 

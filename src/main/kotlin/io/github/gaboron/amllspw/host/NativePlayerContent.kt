@@ -10,9 +10,7 @@ import androidx.compose.ui.graphics.CompositingStrategy
 import androidx.compose.ui.graphics.GraphicsLayerScope
 import androidx.compose.ui.graphics.RectangleShape
 import androidx.compose.ui.graphics.graphicsLayer
-import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalWindowInfo
-import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import com.xuncorp.spw.workshop.api.WorkshopApi
 import com.xuncorp.spw.workshop.api.hook.HookHandle
@@ -179,16 +177,6 @@ internal class NativePlayerContent(val target: NativePlayerTarget,
 
     private fun rebuilding(runtime: AmllRuntime): Boolean = ready && rebuildPage && runtime.isActive
 
-    @Composable
-    private fun hideNativeChrome(runtime: AmllRuntime): Boolean {
-        if (!rebuilding(runtime)) return false
-        val state = currentComposer.consume(sheetLocal)
-        // Capture the state from this window's actual composition, then let the material
-        // getter observe the same snapshot-backed expansion state on subsequent rendering.
-        SideEffect { sheetState = state }
-        return sheetVisible(state)
-    }
-
     private fun hideGlass(runtime: AmllRuntime): Boolean = rebuilding(runtime) &&
         sheetState?.let(::sheetVisible) == true
 
@@ -244,14 +232,17 @@ internal class NativePlayerContent(val target: NativePlayerTarget,
 
     @Composable
     fun Content(runtime: AmllRuntime, arguments: List<Any?>) {
-        if (!hideNativeChrome(runtime)) {
-            original.invoke(null, *(arguments + currentComposer + listOf(0, 0)).toTypedArray())
-            return
+        val state = if (rebuilding(runtime)) currentComposer.consume(sheetLocal) else null
+        if (state != null) {
+            SideEffect { sheetState = state }
+            if (windowPlayerSheet === state) {
+                // Keep the scaffold measured without drawing a second playback page.
+                Spacer(Modifier.fillMaxSize())
+                return
+            }
         }
-        val state = currentComposer.consume(sheetLocal)
-        if (windowPlayerSheet === state) {
-            // Preserve the native sheet's anchors while the sibling draws the visible page.
-            Spacer(Modifier.fillMaxSize())
+        if (state == null || !sheetVisible(state)) {
+            original.invoke(null, *(arguments + currentComposer + listOf(0, 0)).toTypedArray())
             return
         }
         val progress = reveal(state)
@@ -273,24 +264,14 @@ internal class NativePlayerContent(val target: NativePlayerTarget,
         val state = currentComposer.consume(sheetLocal)
         val expanded = sheetExpanded.invoke(state) == true
         val windowSize = LocalWindowInfo.current.containerSize
-        var laidOutSize by remember(state) { mutableStateOf(IntSize.Zero) }
         // Draw beside the scaffold in its full-window Box, below the host's title bar.
-        WindowPlayerPage(expanded, options.reducedMotion, Modifier.onSizeChanged { laidOutSize = it }) { interactive ->
-            DisposableEffect(state) {
-                onDispose { if (windowPlayerSheet === state) windowPlayerSheet = null }
-            }
-            var laidOutSize by remember { mutableStateOf(IntSize.Zero) }
-            SideEffect {
-                // Keep the in-sheet page as a fallback until the sibling has its own viewport.
-                if (windowSize.width > 0 && windowSize.height > 0 &&
-                    laidOutSize.width >= windowSize.width - 1 && laidOutSize.height >= windowSize.height - 1) {
-                    windowPlayerSheet = state
-                } else if (windowPlayerSheet === state) {
-                    windowPlayerSheet = null
+        key(state) {
+            WindowPlayerPage(expanded, options.reducedMotion, windowSize, windowPlayerSheet === state,
+                onMount = { windowPlayerSheet = state },
+                onUnmount = { if (windowPlayerSheet === state) windowPlayerSheet = null }) { interactive ->
+                PlayerTheme {
+                    RebuiltPage(runtime, Modifier, 1f, interactive, windowContent = true)
                 }
-            }
-            PlayerTheme {
-                RebuiltPage(runtime, Modifier, 1f, interactive, windowContent = true)
             }
         }
     }
