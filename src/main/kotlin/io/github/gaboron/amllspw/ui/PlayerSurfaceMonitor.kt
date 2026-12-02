@@ -39,6 +39,7 @@ internal data class PlayerSurfacePaint(val size: Size, val clip: Rect, val attem
 
 private class PlayerSurfaceProbe {
     val redraw = mutableIntStateOf(0)
+    var finished = false
     var latest: PlayerSurfacePaint? = null
         private set
     var full: PlayerSurfacePaint? = null
@@ -70,6 +71,7 @@ internal fun Modifier.monitorPlayerSurface(presentation: LyricsPresentation, mix
             window.repaint()
             delay(240)
         }
+        probe.finished = true
         val paint = probe.full ?: probe.latest
         val backend = window.renderApi.name
         val line = "${Instant.now()} backend=$backend window=${windowSize.width}x${windowSize.height} " +
@@ -78,7 +80,7 @@ internal fun Modifier.monitorPlayerSurface(presentation: LyricsPresentation, mix
         withContext(Dispatchers.IO) { PlayerSurfaceTrace.record(line) }
     }
     return drawWithContent {
-        val paint = if (probe.full == null) {
+        val paint = if (!probe.finished && probe.full == null) {
             val bounds = drawContext.canvas.skiaCanvas.localClipBounds
             PlayerSurfacePaint(size, Rect(bounds.left, bounds.top, bounds.right, bounds.bottom), probe.redraw.intValue)
         } else null
