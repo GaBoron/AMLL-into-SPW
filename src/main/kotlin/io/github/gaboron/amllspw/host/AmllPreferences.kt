@@ -5,7 +5,6 @@ import com.xuncorp.spw.workshop.api.WorkshopApi
 import com.xuncorp.spw.workshop.api.config.ConfigHelper
 import io.github.gaboron.amllspw.ui.LyricFontWeight
 import io.github.gaboron.amllspw.ui.LyricTypography
-import io.github.gaboron.amllspw.ui.PlayerBackgroundMode
 import io.github.gaboron.amllspw.ui.RenderOptions
 import io.github.gaboron.amllspw.lyrics.TranslationSelection
 import io.github.gaboron.amllspw.ui.CustomLyricFontLoader
@@ -152,10 +151,6 @@ internal class AmllPreferences : AutoCloseable {
         automaticKoreanRuby = c.get("automatic_korean_ruby", false),
         automaticVocalRoles = c.get("automatic_vocal_roles", false),
         rebuildPlayerPage = c.get("rebuild_player_page", false),
-        windowPlayerPage = c.get("window_player_page", false),
-        bypassHostPlayerGlass = c.get("bypass_host_player_glass", false),
-        playerBackgroundMode = PlayerBackgroundMode.fromSetting(c.get("player_background_mode", "normal")),
-        directPlayerSurface = c.get("direct_player_surface", false),
         immersiveCover = c.get("immersive_cover", false),
         coloredLyrics = c.get("colored_lyrics", false),
         typography = LyricTypography.fromPreferences(c.get("font_weight", LyricFontWeight.DEFAULT.value), c.get("font_size", "auto")),

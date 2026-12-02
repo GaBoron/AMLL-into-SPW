@@ -20,8 +20,7 @@ internal data class NativePlayerTarget(
     val sheetProgress: Member,
     val moreMenu: MoreMenu?,
     val pointerSetting: PointerSetting?,
-    val sheetClipLayer: Member?,
-    val windowPlayerMount: WindowPlayerMount?,
+    val windowPlayerMount: WindowPlayerMount,
 ) {
     data class Member(val owner: String, val name: String, val descriptor: String) {
         val parameters: List<String> get() = Type.getArgumentTypes(descriptor)
@@ -39,8 +38,7 @@ internal data class NativePlayerTarget(
     data class WindowPlayerMount(val scaffold: Member, val caller: Member)
     data class PointerSetting(val getter: Member, val callers: Set<Member>)
     private data class Call(val target: Member, val opcode: Int, val defaultMask: Int?)
-    private data class Body(val member: Member, val access: Int, val markers: List<String>, val calls: List<Call>,
-        val lambdas: List<Member>)
+    private data class Body(val member: Member, val access: Int, val markers: List<String>, val calls: List<Call>)
 
     val parameters: List<String> get() = page.parameters
 
@@ -64,7 +62,7 @@ internal data class NativePlayerTarget(
         private const val TRACK = "Lcom/xuncorp/voxzen/data/entity/Track;"
         private const val NAVIGATOR = "Lcom/xuncorp/voxzen/ui/navigation/Navigator;"
         private const val MENU_SCOPE = "Lcom/moriafly/salt/ui/popup/PopupMenuScope;"
-        private val markers = listOf(PAGE, SHEET, THEME, SURFACE, WINDOW, GLASS, COVER, MINI, MORE, QUEUE, LIBRARY_MENU)
+        private val markers = listOf(PAGE, SHEET, SHEET_SCAFFOLD, THEME, SURFACE, WINDOW, GLASS, COVER, MINI, MORE, QUEUE, LIBRARY_MENU)
         private val autoHidePointer = Member(
             "com/xuncorp/voxzen/util/AppConfig", "getAutoHideMousePointerOnPlaybackScreen", "()Z",
         )
@@ -183,43 +181,22 @@ internal data class NativePlayerTarget(
                     Chrome(coverContent, cover.member.owner),
                     Chrome(theme.member, mini.member.owner),
                 ), glassEnabled, glassSite.member, local, expanded, bottom, progress, moreMenu(jar, bodies),
-                    pointerSetting(bodies, surface), sheetClip(jar, bodies), windowPlayerMount(bodies))
+                    pointerSetting(bodies, surface), windowPlayerMount(bodies))
             }
 
-        private fun windowPlayerMount(bodies: List<Body>): WindowPlayerMount? {
+        private fun windowPlayerMount(bodies: List<Body>): WindowPlayerMount {
             val container = bodies.singleOrNull { body ->
                 body.markers.any { it.startsWith(SHEET_SCAFFOLD) } &&
                     body.calls.any { it.target.owner == "androidx/compose/foundation/layout/BoxKt" }
-            } ?: return null
+            } ?: error("无法确认播放页的窗口容器")
             val scaffold = container.calls.singleOrNull { call ->
                 call.opcode == Opcodes.INVOKESTATIC &&
                     call.target.owner == "com/moriafly/salt/ui/BottomSheetScaffoldKt" &&
                     call.target.name.startsWith("BottomSheetScaffold-") &&
                     call.target.descriptor.endsWith("${COMPOSER}II)V")
-            }?.target ?: return null
+            }?.target ?: error("无法确认独立播放页挂载点")
             return WindowPlayerMount(scaffold, container.member)
         }
-
-        private fun sheetClip(jar: JarFile, bodies: List<Body>): Member? = runCatching {
-            val scaffold = bodies.marked(SHEET_SCAFFOLD)
-            require(scaffold.calls.any { it.target.owner == "com/moriafly/salt/ui/BottomSheetScaffoldKt" })
-            val scope = "androidx/compose/ui/graphics/GraphicsLayerScope"
-            val shape = "Landroidx/compose/ui/graphics/Shape;"
-            val layer = bodies.single { body ->
-                body.member in scaffold.lambdas && body.access and Opcodes.ACC_STATIC != 0 &&
-                    body.calls.any { it.target == Member(scope, "setShape", "($shape)V") } &&
-                    body.calls.any { it.target == Member(scope, "setClip", "(Z)V") && it.defaultMask == 1 }
-            }
-            val getter = layer.calls.single { call ->
-                call.opcode == Opcodes.INVOKEVIRTUAL && call.target.descriptor == "()$shape" &&
-                    Type.getArgumentTypes(layer.member.descriptor).firstOrNull()?.descriptor == "L${call.target.owner};"
-            }.target
-            require(jar.bodies(getter.owner).single { it.member == getter }.calls.any {
-                it.target == Member("androidx/compose/runtime/State", "getValue", "()Ljava/lang/Object;")
-            })
-            require(Type.getArgumentTypes(layer.member.descriptor).getOrNull(1)?.internalName == scope)
-            layer.member
-        }.onFailure { System.err.println("AMLL: 播放页外层裁剪适配不可用：${it.message}") }.getOrNull()
 
         private fun pointerSetting(bodies: List<Body>, surface: Body): PointerSetting? {
             fun readsSetting(body: Body) = body.calls.any { it.opcode == Opcodes.INVOKEVIRTUAL && it.target == autoHidePointer }
@@ -300,8 +277,7 @@ internal data class NativePlayerTarget(
                     signature: String?, exceptions: Array<out String>?): MethodVisitor {
                     val markers = mutableListOf<String>()
                     val calls = mutableListOf<Call>()
-                    val lambdas = mutableListOf<Member>()
-                    bodies += Body(Member(reader.className, name, descriptor), access, markers, calls, lambdas)
+                    bodies += Body(Member(reader.className, name, descriptor), access, markers, calls)
                     return object : MethodVisitor(Opcodes.ASM9) {
                         var constant: Int? = null
                         override fun visitInsn(opcode: Int) { constant = if (opcode in Opcodes.ICONST_0..Opcodes.ICONST_5) opcode - Opcodes.ICONST_0 else null }
@@ -319,11 +295,6 @@ internal data class NativePlayerTarget(
                         }
                         override fun visitInvokeDynamicInsn(name: String, descriptor: String, bootstrap: Handle,
                             vararg arguments: Any?) {
-                            if (bootstrap.owner == "java/lang/invoke/LambdaMetafactory") {
-                                val implementation = arguments.getOrNull(1) as? Handle
-                                if (implementation != null)
-                                    lambdas += Member(implementation.owner, implementation.name, implementation.desc)
-                            }
                             constant = null
                         }
                     }

@@ -88,8 +88,6 @@ dependencies {
     testImplementation(kotlin("stdlib"))
     // Run the offscreen artwork check with native Skia without bundling it in the plugin.
     testRuntimeOnly(composeDesktop)
-    // Instantiate Salt's glass source in the modifier regression without packaging Haze.
-    testRuntimeOnly("dev.chrisbanes.haze:haze:2.1.0")
 }
 configurations.testCompileOnly { extendsFrom(configurations.compileOnly.get()) }
 val regressionTest = tasks.register<JavaExec>("regressionTest") {

@@ -16,10 +16,7 @@ import androidx.compose.ui.ExperimentalComposeUiApi
 import androidx.compose.ui.ImageComposeScene
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.geometry.Rect
-import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.toComposeImageBitmap
 import androidx.compose.ui.input.pointer.PointerButton
 import androidx.compose.ui.input.pointer.PointerButtons
@@ -31,13 +28,8 @@ import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
-import com.moriafly.salt.ui.UnstableSaltUiApi
-import com.moriafly.salt.ui.material.GlassSource
-import com.moriafly.salt.ui.material.glassSource
 import io.github.gaboron.amllspw.cover.inkContrast
 import io.github.gaboron.amllspw.cover.inkLuminance
-import io.github.gaboron.amllspw.host.NativePlayerGlass
-import io.github.gaboron.amllspw.host.playerSurfaceLayer
 import io.github.gaboron.amllspw.lyrics.LyricDocument
 import io.github.gaboron.amllspw.lyrics.LyricLine
 import io.github.gaboron.amllspw.lyrics.LyricWord
@@ -46,10 +38,8 @@ import io.github.gaboron.amllspw.ui.AmllPlayerStyle
 import io.github.gaboron.amllspw.ui.LineLayout
 import io.github.gaboron.amllspw.ui.LyricLinePainter
 import io.github.gaboron.amllspw.ui.LyricsPresentation
-import io.github.gaboron.amllspw.ui.PlayerBackgroundMode
 import io.github.gaboron.amllspw.ui.PlayerPage
 import io.github.gaboron.amllspw.ui.PlayerPointerIdle
-import io.github.gaboron.amllspw.ui.PlayerSurfacePaint
 import io.github.gaboron.amllspw.ui.PlayerMediaButtonContent
 import io.github.gaboron.amllspw.ui.RenderOptions
 import io.github.gaboron.amllspw.ui.WindowPlayerPage
@@ -71,12 +61,10 @@ internal fun verifyPlayerFeedback() {
     verifySkipRoll(1)
     verifyProgressHandoff()
     verifyRapidPlayerSkips()
-    verifyPlayerSurfaceCoverage()
-    verifyHostPlayerGlassComparison()
     verifyWindowPlayerPage()
     verifyPlayerClockTicks()
     verifyPointerHideAndRestore()
-    println("Player feedback: lyric contrast, button motion, window animation, rapid skips, background diagnostics, clock and pointer passed")
+    println("Player feedback: lyric contrast, button motion, window animation, rapid skips, clock and pointer passed")
 }
 
 @OptIn(ExperimentalComposeUiApi::class)
@@ -135,36 +123,6 @@ private fun verifyWindowPlayerPage() {
         frame()
         check(frame() == 0xffff00ff.toInt() && !mounted.value) { "Unmounting must restore the host fallback" }
     } finally { scene.close() }
-}
-
-@OptIn(UnstableSaltUiApi::class)
-private fun verifyHostPlayerGlassComparison() {
-    val layout = Modifier.size(320.dp, 240.dp)
-    val pageAlpha = Modifier.graphicsLayer(alpha = .6f)
-    val source = GlassSource::class.java.getConstructor().newInstance()
-    val withHostGlass = layout.glassSource(source).then(pageAlpha)
-    val present = NativePlayerGlass(withHostGlass)
-    check(present.modifier(bypass = false) === withHostGlass && present.status(bypass = false) == "present")
-    check(present.modifier(bypass = true) == layout.then(pageAlpha) && present.status(bypass = true) == "bypassed")
-
-    val absent = NativePlayerGlass(layout)
-    check(absent.modifier(bypass = true) === layout && absent.status(bypass = true) == "absent")
-
-    val ambiguousChain = withHostGlass.glassSource(source)
-    val ambiguous = NativePlayerGlass(ambiguousChain)
-    check(ambiguous.modifier(bypass = true) === ambiguousChain && ambiguous.status(bypass = true) == "unsupported")
-}
-
-private fun verifyPlayerSurfaceCoverage() {
-    val window = IntSize(2038, 1235)
-    val viewport = Size(2038f, 1169f)
-    val title = Rect(0f, 0f, 559f, 66f)
-    check(!PlayerSurfacePaint(viewport, title).covers(window))
-    check(!PlayerSurfacePaint(title.size, Rect(0f, 0f, viewport.width, viewport.height)).covers(window))
-    check(PlayerSurfacePaint(viewport, Rect(0f, 0f, viewport.width, viewport.height)).covers(window))
-    check(playerSurfaceLayer(1f, direct = true) === Modifier)
-    check(playerSurfaceLayer(.9f, direct = true) !== Modifier)
-    check(playerSurfaceLayer(1f, direct = false) !== Modifier)
 }
 
 private fun verifyPlayerClockTicks() {
@@ -226,14 +184,10 @@ private fun verifyRapidPlayerSkips() {
         title = "Track $index", artist = "Artist", durationMs = 230_000L + index * 1_000L,
         artwork = covers[index], backgroundArtwork = covers[index], artworkLoading = loading)
     val current = mutableStateOf(track(0))
-    val backgroundMode = mutableStateOf(PlayerBackgroundMode.NORMAL)
-    val directSurface = mutableStateOf(false)
     val marker = Color.Magenta
     val scene = ImageComposeScene(width = 640, height = 360) {
         val presentation = current.value
-        val direct = directSurface.value
-        val options = RenderOptions(immersiveCover = true, playerBackgroundMode = backgroundMode.value, directPlayerSurface = direct)
-        PlayerPage(presentation, options, playerSurfaceLayer(1f, direct),
+        PlayerPage(presentation, RenderOptions(immersiveCover = true), Modifier,
             onPlayback = { PlaybackClock.Sample(if (presentation.trackKey == "track-0") 144_000L else 0L, true, 0, 1f) },
             onSeek = {}, onTransport = {}, readVolume = { .65f },
             pageMenu = { Box(Modifier.size(12.dp).background(marker)) },
@@ -270,17 +224,6 @@ private fun verifyRapidPlayerSkips() {
         }
         repeat(36) { frame() }
 
-        backgroundMode.value = PlayerBackgroundMode.SOLID
-        check(frame() == 0xff233149.toInt())
-        current.value = track(0)
-        check(frame() == 0xff233149.toInt()) { "Solid mode must stay free of cover pixels after a track change" }
-        backgroundMode.value = PlayerBackgroundMode.STATIC_COVER
-        check(frame() == firstColor) { "Static mode must draw the source cover without waiting for a transition" }
-        current.value = track(1)
-        check(frame() == 0xff002019.toInt()) { "Static mode must immediately display the new cover" }
-        directSurface.value = true
-        current.value = track(0)
-        check(frame() == firstColor) { "Direct drawing must retain the cover, controls and lyrics" }
     } finally { scene.close() }
 }
 
