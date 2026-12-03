@@ -22,7 +22,8 @@ import io.github.gaboron.amllspw.ui.PlayerQueueEntry
 import io.github.gaboron.amllspw.ui.PlayerQueueMove
 import io.github.gaboron.amllspw.ui.PlayerQueuePanel
 import io.github.gaboron.amllspw.ui.queueMoveAt
-import io.github.gaboron.amllspw.ui.rememberQueueScrollLag
+import io.github.gaboron.amllspw.ui.queueScrollOffset
+import io.github.gaboron.amllspw.ui.rememberQueueScrollMomentum
 import org.jetbrains.skia.Bitmap
 
 internal fun verifyPlayerQueue() {
@@ -39,6 +40,7 @@ internal fun verifyPlayerQueue() {
     val mounted = mutableStateOf(true)
     val displayed = mutableStateOf(queue)
     val rememberedActual = mutableStateOf(true)
+    var cleared: List<PlayerQueueEntry>? = null
     val scene = ImageComposeScene(width = 420, height = 480) {
         if (mounted.value) PlayerQueuePanel(displayed.value, busy = false, error = null, reducedMotion = true,
             showActual = rememberedActual.value, onOrderChange = { rememberedActual.value = it },
@@ -46,7 +48,7 @@ internal fun verifyPlayerQueue() {
             onMove = { expected, request ->
                 check(expected == original)
                 moves += request
-            }, onClear = {})
+            }, onClear = { cleared = it })
     }
     try {
         var frame = 0L
@@ -78,12 +80,12 @@ internal fun verifyPlayerQueue() {
         }
 
         repeat(3) { draw() }
-        tap(96f, 123f)
+        tap(96f, 72f)
         check(selections.lastOrNull() == original.last().id) { "The random view must play the host's first shuffled entry" }
-        tap(94f, 67f)
-        tap(96f, 123f)
+        tap(312f, 23f)
+        tap(96f, 72f)
         check(selections.lastOrNull() == original.first().id) { "Switching to original order must keep row actions aligned" }
-        drag(382f, 123f, 207f, PointerType.Mouse)
+        drag(382f, 72f, 156f, PointerType.Mouse)
         check(moves.isEmpty()) { "Random mode must not reorder the original list" }
 
         fun reopen() {
@@ -93,16 +95,16 @@ internal fun verifyPlayerQueue() {
             repeat(3) { draw() }
         }
         reopen()
-        tap(96f, 123f)
+        tap(96f, 72f)
         check(selections.size == 3 && selections.last() == original.first().id) {
             "Reopening the queue discarded the selected random view"
         }
 
         fun swipe(from: Float, to: Float) {
-            pointer(PointerEventType.Press, from, 123f, PointerType.Touch)
-            pointer(PointerEventType.Move, (from + to) / 2, 123f, PointerType.Touch)
-            pointer(PointerEventType.Move, to, 123f, PointerType.Touch)
-            pointer(PointerEventType.Release, to, 123f, PointerType.Touch, down = false)
+            pointer(PointerEventType.Press, from, 72f, PointerType.Touch)
+            pointer(PointerEventType.Move, (from + to) / 2, 72f, PointerType.Touch)
+            pointer(PointerEventType.Move, to, 72f, PointerType.Touch)
+            pointer(PointerEventType.Release, to, 72f, PointerType.Touch, down = false)
         }
         swipe(280f, 120f)
         check(rememberedActual.value && selections.size == 3) { "Swiping left must switch to actual order" }
@@ -134,21 +136,34 @@ internal fun verifyPlayerQueue() {
         check(moves == listOf(expected, expected)) { "Pen hold and drag did not issue the same queue move: $moves" }
         drag(382f, 69f, 153f, PointerType.Touch, hold = true)
         check(moves == listOf(expected, expected, expected)) { "Touch hold and drag did not reorder the queue: $moves" }
+        tap(390f, 23f)
+        check(cleared == null) { "The clear icon bypassed confirmation" }
+        tap(390f, 68f)
+        check(cleared == original) { "The clear icon did not open the queue confirmation" }
     } finally {
         scene.close()
     }
     verifyQueueOrderMotion()
-    verifyQueueScrollLag()
-    println("Player queue: remembered random view, horizontal stagger, bounded scroll lag and pointer gestures passed")
+    verifyQueueScrollSpacing()
+    println("Player queue: compact controls, remembered order, horizontal stagger, directional scroll spacing and pointer gestures passed")
 }
 
-private fun verifyQueueScrollLag() {
+private fun verifyQueueScrollSpacing() {
+    val viewport = 416f
+    val height = 52f
+    fun offset(y: Float, direction: Float) = queueScrollOffset(y, viewport, height, direction)
+    fun gap(y: Float, direction: Float) = height + offset(y + height, direction) - offset(y, direction)
+    check(gap(10f, 1f) in 34f..44f && gap(350f, 1f) > 64f) { "Scrolling down did not compress the exit and open the entrance" }
+    check(gap(10f, -1f) > 64f && gap(350f, -1f) in 34f..44f) { "Reversing the scroll did not swap the two edges" }
+    check(offset(120f, 0f) == 0f && offset(402f, 1f) > 0f && offset(290f, 1f) < 0f) {
+        "Entering rows must trail, catch up, then move toward the exit"
+    }
     val list = LazyListState()
     val scrolling = mutableStateOf(false)
-    lateinit var lag: FloatState
+    lateinit var momentum: FloatState
     val scene = ImageComposeScene(width = 240, height = 312) {
-        lag = rememberQueueScrollLag(list, enabled = true, rowHeight = 52f, limit = 6f)
-        LazyColumn(state = list) { items(24) { Spacer(Modifier.height(52.dp)) } }
+        momentum = rememberQueueScrollMomentum(list, enabled = true, rowHeight = height)
+        LazyColumn(state = list) { items(24) { Spacer(Modifier.height(height.dp)) } }
         LaunchedEffect(scrolling.value) {
             if (scrolling.value) list.scroll {
                 repeat(12) {
@@ -165,11 +180,11 @@ private fun verifyQueueScrollLag() {
         scrolling.value = true
         val peak = List(17) {
             draw()
-            lag.floatValue
+            momentum.floatValue
         }.max()
-        check(list.firstVisibleItemIndex > 0 && peak in 1f..6f) { "Vertical scroll lag was missing or too large: $peak" }
-        repeat(24) { draw() }
-        check(lag.floatValue == 0f) { "Rows did not settle after scrolling" }
+        check(list.firstVisibleItemIndex > 0 && peak in .3f..1f) { "Vertical scroll did not drive the spacing: $peak" }
+        repeat(32) { draw() }
+        check(momentum.floatValue == 0f) { "Rows did not settle after scrolling" }
     } finally {
         scene.close()
     }
@@ -186,7 +201,7 @@ private fun verifyQueueOrderMotion() {
     try {
         fun render(ms: Long) = scene.render(ms * 1_000_000)
         fun Bitmap.titleStart(row: Int, left: Int): Int? {
-            val center = 124 + row * 52
+            val center = 72 + row * 52
             return (left until 407).firstOrNull { x ->
                 (center - 10..center + 10).any { y ->
                     val color = getColor(x, y)
@@ -194,11 +209,28 @@ private fun verifyQueueOrderMotion() {
                 }
             }
         }
+        fun Bitmap.thumbStart() = (278 until 408).firstOrNull { x -> (getColor(x, 13) ushr 24) >= 43 }
+        fun Bitmap.labelPeak(left: Int) = (left until left + 55).maxOf { x ->
+            (16..29).maxOf { y -> getColor(x, y) ushr 24 }
+        }
         render(0).close()
-        render(16).close()
+        render(16).use { image ->
+            Bitmap.makeFromImage(image).use { pixels ->
+                val thumb = pixels.thumbStart()
+                check(thumb != null && thumb in 278..290 && pixels.labelPeak(282) > pixels.labelPeak(349))
+            }
+        }
         actual.value = true
         render(32).close()
         render(48).close()
+        render(70).use { image ->
+            Bitmap.makeFromImage(image).use { pixels ->
+                val thumb = pixels.thumbStart()
+                check(thumb != null && thumb in 286..312 && pixels.labelPeak(282) > pixels.labelPeak(349)) {
+                    "The next label highlighted before the thumb moved across: $thumb"
+                }
+            }
+        }
         render(166).use { image ->
             Bitmap.makeFromImage(image).use { pixels ->
                 val top = checkNotNull(pixels.titleStart(row = 0, left = 100)) { "The incoming top row did not slide in" }

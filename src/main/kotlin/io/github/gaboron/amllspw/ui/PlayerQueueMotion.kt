@@ -62,42 +62,54 @@ internal fun Modifier.queueOrderSwipe(actual: Boolean, onChange: (Boolean) -> Un
     }
 
 @Composable
-internal fun rememberQueueScrollLag(list: LazyListState, enabled: Boolean, rowHeight: Float, limit: Float): FloatState {
-    val lag = remember(list) { mutableFloatStateOf(0f) }
-    LaunchedEffect(list, enabled, rowHeight, limit) {
+internal fun rememberQueueScrollMomentum(list: LazyListState, enabled: Boolean, rowHeight: Float): FloatState {
+    val momentum = remember(list) { mutableFloatStateOf(0f) }
+    LaunchedEffect(list, enabled, rowHeight) {
         if (!enabled) {
-            lag.floatValue = 0f
+            momentum.floatValue = 0f
             return@LaunchedEffect
         }
         fun position() = list.firstVisibleItemIndex * rowHeight + list.firstVisibleItemScrollOffset
         snapshotFlow { list.isScrollInProgress }.collectLatest { scrolling ->
-            if (!scrolling && abs(lag.floatValue) < .15f) return@collectLatest
+            if (!scrolling && momentum.floatValue == 0f) return@collectLatest
+            val response = if (scrolling) .045f else .075f
             var lastTime = withFrameNanos { it }
             var lastPosition = position()
             do {
                 withFrameNanos { now ->
                     val elapsed = ((now - lastTime) / 1_000_000_000f).coerceIn(.001f, .05f)
                     val next = position()
-                    val target = if (scrolling) ((next - lastPosition) / elapsed * .014f).coerceIn(-limit, limit) else 0f
-                    val blend = 1f - exp(-elapsed / .045f)
-                    lag.floatValue += (target - lag.floatValue) * blend
+                    val target = if (scrolling) ((next - lastPosition) / (elapsed * rowHeight * 17f)).coerceIn(-1f, 1f)
+                        else 0f
+                    val blend = 1f - exp(-elapsed / response)
+                    momentum.floatValue += (target - momentum.floatValue) * blend
                     lastPosition = next
                     lastTime = now
                 }
-            } while (scrolling || abs(lag.floatValue) >= .15f)
-            lag.floatValue = 0f
+            } while (scrolling || abs(momentum.floatValue) >= .01f)
+            momentum.floatValue = 0f
         }
     }
-    return lag
+    return momentum
 }
 
-/** The rows trailing the scroll direction lag the most, while the list keeps its natural scroll distance. */
-internal fun Modifier.queueScrollLag(list: LazyListState, index: Int, lag: FloatState, rowHeight: Float): Modifier =
+/** Pull the middle forward, with compressed spacing at the exit and stretched spacing at the entrance. */
+internal fun queueScrollOffset(center: Float, viewport: Float, rowHeight: Float, momentum: Float): Float {
+    val edge = minOf(viewport * .45f, rowHeight * 2.5f)
+    if (edge <= 0f || momentum == 0f) return 0f
+    val fromExit = if (momentum > 0f) center else viewport - center
+    val exit = (1f - fromExit / edge).coerceIn(0f, 1f)
+    val entrance = (1f - (viewport - fromExit) / edge).coerceIn(0f, 1f)
+    return momentum * edge * (.15f * exit * exit + .26f * entrance * entrance - .175f)
+}
+
+internal fun Modifier.queueScrollSpacing(
+    list: LazyListState, index: Int, momentum: FloatState, rowHeight: Float,
+): Modifier =
     graphicsLayer {
-        val amount = lag.floatValue
+        val amount = momentum.floatValue
         translationY = if (amount == 0f) 0f else {
             val center = (index - list.firstVisibleItemIndex + .5f) * rowHeight - list.firstVisibleItemScrollOffset
-            val fraction = (center / list.layoutInfo.viewportSize.height.coerceAtLeast(1)).coerceIn(0f, 1f)
-            amount * if (amount > 0f) fraction else 1f - fraction
+            queueScrollOffset(center, list.layoutInfo.viewportSize.height.toFloat(), rowHeight, amount)
         }
     }

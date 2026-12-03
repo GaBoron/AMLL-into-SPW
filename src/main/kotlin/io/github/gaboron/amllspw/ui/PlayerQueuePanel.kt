@@ -3,11 +3,6 @@ package io.github.gaboron.amllspw.ui
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.EnterTransition
 import androidx.compose.animation.ExitTransition
-import androidx.compose.animation.core.FastOutSlowInEasing
-import androidx.compose.animation.core.Transition
-import androidx.compose.animation.core.animateFloat
-import androidx.compose.animation.core.snap
-import androidx.compose.animation.core.tween
 import androidx.compose.animation.core.updateTransition
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.Canvas
@@ -24,7 +19,6 @@ import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollbarAdapter
-import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicText
 import androidx.compose.runtime.*
@@ -47,11 +41,8 @@ import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
-import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import kotlinx.coroutines.launch
-import kotlin.math.roundToInt
 
 private val queueRowHeight = 52.dp
 private val queueRowShape = RoundedCornerShape(10.dp)
@@ -75,7 +66,6 @@ internal fun PlayerQueuePanel(
     val originalList = rememberLazyListState()
     val shuffledList = rememberLazyListState()
     val list = if (actual) shuffledList else originalList
-    val scope = rememberCoroutineScope()
     var clearOrder by remember { mutableStateOf<List<PlayerQueueEntry>?>(null) }
     val confirming = clearOrder?.takeIf { it == queue?.original }
     var drag by remember { mutableStateOf<PlayerQueueDrag?>(null) }
@@ -86,17 +76,10 @@ internal fun PlayerQueuePanel(
     }
 
     Column(Modifier.fillMaxWidth().padding(horizontal = 6.dp)) {
-        Row(Modifier.fillMaxWidth().padding(start = 10.dp), verticalAlignment = Alignment.CenterVertically) {
-            Row(Modifier.weight(1f), verticalAlignment = Alignment.CenterVertically) {
-                BasicText("播放列表", style = TextStyle(ink, 18.sp, FontWeight.SemiBold), maxLines = 1)
-                if (queue != null) BasicText("${queue.original.size} 首", Modifier.padding(start = 9.dp),
-                    style = TextStyle(secondary, 13.sp), maxLines = 1)
-            }
-            if (current >= 0) QueueLabelButton("定位", ink, enabled = drag == null) { scope.launch { list.scrollToItem(current) } }
-            if (entries.isNotEmpty()) QueueLabelButton("清空", secondary, enabled = !busy && drag == null) {
-                clearOrder = queue?.original
-            }
-        }
+        PlayerQueueHeader(queue?.original?.size, ink, reducedMotion, orderMotion, onOrderChange,
+            onLocate = if (current >= 0) ({ list.requestScrollToItem(current) }) else null,
+            onClear = if (entries.isNotEmpty()) ({ clearOrder = queue?.original }) else null,
+            canLocate = drag == null, canClear = !busy && drag == null)
         if (confirming != null) {
             Row(Modifier.fillMaxWidth().padding(start = 10.dp), verticalAlignment = Alignment.CenterVertically) {
                 BasicText("清空播放列表？", Modifier.weight(1f), style = TextStyle(ink, 13.sp))
@@ -107,7 +90,6 @@ internal fun PlayerQueuePanel(
                 }
             }
         }
-        if (orderMotion != null) QueueOrderSwitch(orderMotion, reducedMotion, ink, onOrderChange)
         if (error != null) BasicText(error, Modifier.padding(horizontal = 10.dp, vertical = 4.dp),
             style = TextStyle(secondary, 13.sp))
 
@@ -154,8 +136,8 @@ private fun QueueTrackList(
     val density = LocalDensity.current
     val edge = with(density) { queueHandleWidth.toPx() }
     val rowPx = with(density) { queueRowHeight.roundToPx().toFloat() }
-    val scrollLag = rememberQueueScrollLag(list, interactive && !reducedMotion && !orderMoving && activeDrag == null,
-        rowPx, with(density) { 6.dp.toPx() })
+    val momentum = rememberQueueScrollMomentum(list, interactive && !reducedMotion && !orderMoving && activeDrag == null,
+        rowPx)
     val insertion by remember(entries, list) {
         derivedStateOf {
             val position = latestDrag ?: return@derivedStateOf null
@@ -182,7 +164,7 @@ private fun QueueTrackList(
                     orderPhase != null -> Modifier.queueOrderSlide(orderPhase, orderDirection, list, index)
                     !reducedMotion -> Modifier.animateItem(fadeInSpec = null, fadeOutSpec = null)
                     else -> Modifier
-                }.queueScrollLag(list, index, scrollLag, rowPx)
+                }.queueScrollSpacing(list, index, momentum, rowPx)
                 QueueRow(entry, index, current == entry.id, activeDrag?.id == entry.id, ink, secondary,
                     modifier, reorder = reorder, enabled = interactive && !busy && activeDrag == null,
                     onPlay = { onPlay(entry.id) }, onRemove = { onRemove(entry.id) },
@@ -203,37 +185,6 @@ private fun QueueTrackList(
                     strokeWidth = 2.dp.toPx(), cap = StrokeCap.Round)
             }
         }
-    }
-}
-
-@Composable
-private fun QueueOrderSwitch(motion: Transition<Boolean>, reducedMotion: Boolean, ink: Color, onChange: (Boolean) -> Unit) {
-    val position by motion.animateFloat(
-        transitionSpec = { if (reducedMotion) snap() else tween(queueOrderMotionMillis, easing = FastOutSlowInEasing) },
-        label = "Selected queue order",
-    ) { if (it) 1f else 0f }
-    BoxWithConstraints(Modifier.fillMaxWidth().padding(horizontal = 4.dp).padding(bottom = 6.dp)
-        .clip(queueRowShape).background(ink.copy(alpha = .065f)).padding(3.dp)) {
-        val half = maxWidth / 2
-        Box(Modifier.matchParentSize()) {
-            Box(Modifier.fillMaxHeight().width(half).offset { IntOffset((half.toPx() * position).roundToInt(), 0) }
-                .background(ink.copy(alpha = .12f), queueRowShape))
-        }
-        Row(Modifier.fillMaxWidth()) {
-            QueueOrderTab("原始顺序", !motion.targetState, ink, Modifier.weight(1f)) { if (motion.targetState) onChange(false) }
-            QueueOrderTab("实际顺序", motion.targetState, ink, Modifier.weight(1f)) { if (!motion.targetState) onChange(true) }
-        }
-    }
-}
-
-@Composable
-private fun QueueOrderTab(label: String, selected: Boolean, ink: Color, modifier: Modifier,
-    onClick: () -> Unit) {
-    Box(modifier.heightIn(min = 42.dp).queueControl(ink, enabled = true)
-        .selectable(selected, role = Role.Tab, onClick = onClick),
-        contentAlignment = Alignment.Center) {
-        BasicText(label, style = TextStyle(ink.copy(alpha = if (selected) 1f else .7f), 13.sp,
-            if (selected) FontWeight.SemiBold else FontWeight.Medium))
     }
 }
 
