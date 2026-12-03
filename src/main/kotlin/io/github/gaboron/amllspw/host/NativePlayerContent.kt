@@ -7,6 +7,7 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.ExperimentalComposeUiApi
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalWindowInfo
+import androidx.compose.ui.platform.WindowInfo
 import androidx.compose.ui.unit.dp
 import com.xuncorp.spw.workshop.api.WorkshopApi
 import com.xuncorp.spw.workshop.api.hook.HookHandle
@@ -69,7 +70,10 @@ internal class NativePlayerContent(val target: NativePlayerTarget,
     private var ownsPointer by mutableStateOf(false)
     private var ready by mutableStateOf(false)
     private var rebuildPage by mutableStateOf(false)
-    private var windowPlayerSheet: Any? by mutableStateOf(null)
+    private class MountedPlayer(val sheet: Any, val window: WindowInfo) {
+        var darkBackground by mutableStateOf(true)
+    }
+    private var windowPlayer by mutableStateOf<MountedPlayer?>(null)
     private var preferenceCollection: Job? = null
     private var pageBridge: RebuiltPlayerBridge? = null
 
@@ -96,6 +100,15 @@ internal class NativePlayerContent(val target: NativePlayerTarget,
                 Chrome(runtime, originalLayer, call.arguments)
             }
         }
+        for (caller in target.captionThemeCallers) {
+            runCatching {
+                val member = target.theme
+                handles += WorkshopApi.hookRegistrar.replaceComposable(member.owner.replace('/', '.'),
+                    member.name, caller.owner.replace('/', '.'), member.parameters) { call ->
+                    CaptionTheme(runtime, call.arguments)
+                }
+            }.onFailure { System.err.println("AMLL: 无法接管播放页顶部按钮配色：${it.message}") }
+        }
         // Workshop rejects ordinary method hooks on composables. Override the native
         // material-mode getter so the host keeps its layout and content composition intact.
         handles += WorkshopApi.hookRegistrar.hookMethod(target.glassEnabled.owner.replace('/', '.'),
@@ -110,7 +123,7 @@ internal class NativePlayerContent(val target: NativePlayerTarget,
                     pointer.getter.name, emptyList()) {
                     before { call ->
                         // The setting UI and the rebuilt page still see the real preference.
-                        if (rebuilding(runtime) && windowPlayerSheet != null &&
+                        if (rebuilding(runtime) && windowPlayer != null &&
                             isHostCallSite(pointer.getter) { it in pointer.callers })
                             call.setResult(false)
                     }
@@ -129,7 +142,7 @@ internal class NativePlayerContent(val target: NativePlayerTarget,
             WindowContent(runtime)
         }
         ready = true
-        pageBridge = runCatching { RebuiltPlayerBridge(active = { rebuilding(runtime) && windowPlayerSheet != null }) }.onFailure {
+        pageBridge = runCatching { RebuiltPlayerBridge(active = { rebuilding(runtime) && windowPlayer != null }) }.onFailure {
             System.err.println("AMLL: 播放页联动接口不可用：" + it.message)
         }.getOrNull()
     }
@@ -139,7 +152,7 @@ internal class NativePlayerContent(val target: NativePlayerTarget,
         ownsPointer = false
         preferenceCollection?.cancel()
         preferenceCollection = null
-        windowPlayerSheet = null
+        windowPlayer = null
         val old = handles.asReversed().toTypedArray()
         handles.clear()
         val bridge = pageBridge
@@ -150,7 +163,7 @@ internal class NativePlayerContent(val target: NativePlayerTarget,
     private fun rebuilding(runtime: AmllRuntime): Boolean = ready && rebuildPage && runtime.isActive
 
     private fun hideGlass(runtime: AmllRuntime): Boolean = rebuilding(runtime) &&
-        windowPlayerSheet?.let { sheetExpanded.invoke(it) == true || reveal(it) > 0f } == true
+        windowPlayer?.sheet?.let { sheetExpanded.invoke(it) == true || reveal(it) > 0f } == true
 
     @OptIn(com.moriafly.salt.ui.UnstableSaltUiApi::class)
     private fun reveal(state: Any): Float {
@@ -181,16 +194,25 @@ internal class NativePlayerContent(val target: NativePlayerTarget,
         val flags = List(original.parameterCount - arguments.size - 1) { 0 }
         if (rebuilding(runtime)) {
             val state = currentComposer.consume(sheetLocal)
-            if (windowPlayerSheet === state && (sheetExpanded.invoke(state) == true || reveal(state) == 1f)) return
+            if (windowPlayer?.sheet === state && (sheetExpanded.invoke(state) == true || reveal(state) == 1f)) return
         }
         // Keep the host's BoxScope alignment when restoring its mini player.
         original.invoke(null, *(arguments + currentComposer + flags).toTypedArray())
     }
 
     @Composable
+    private fun CaptionTheme(runtime: AmllRuntime, arguments: List<Any?>) {
+        val hostDark = arguments[0] as Boolean
+        val player = windowPlayer
+        val dark = if (rebuilding(runtime) && player != null && player.window === LocalWindowInfo.current &&
+            sheetExpanded.invoke(player.sheet) == true) player.darkBackground else hostDark
+        theme.invoke(null, dark, arguments[1], currentComposer, 0)
+    }
+
+    @Composable
     fun Content(runtime: AmllRuntime, arguments: List<Any?>) {
         if (rebuilding(runtime)) {
-            if (windowPlayerSheet === currentComposer.consume(sheetLocal)) {
+            if (windowPlayer?.sheet === currentComposer.consume(sheetLocal)) {
                 // Keep the scaffold measured without drawing a second playback page.
                 Spacer(Modifier.fillMaxSize())
                 return
@@ -206,14 +228,16 @@ internal class NativePlayerContent(val target: NativePlayerTarget,
         val options by runtime.preferences.options.collectAsState()
         val state = currentComposer.consume(sheetLocal)
         val expanded = sheetExpanded.invoke(state) == true
-        val windowSize = LocalWindowInfo.current.containerSize
+        val window = LocalWindowInfo.current
         // Draw beside the scaffold in its full-window Box, below the host's title bar.
         key(state) {
-            WindowPlayerPage(expanded, options.reducedMotion, windowSize, windowPlayerSheet === state,
-                onMount = { windowPlayerSheet = state },
-                onUnmount = { if (windowPlayerSheet === state) windowPlayerSheet = null }) { interactive ->
+            WindowPlayerPage(expanded, options.reducedMotion, window.containerSize, windowPlayer?.sheet === state,
+                onMount = { windowPlayer = MountedPlayer(state, window) },
+                onUnmount = { if (windowPlayer?.sheet === state) windowPlayer = null }) { interactive ->
                 PlayerTheme {
-                    RebuiltPage(runtime, interactive)
+                    RebuiltPage(runtime, interactive) { dark ->
+                        windowPlayer?.takeIf { it.sheet === state }?.darkBackground = dark
+                    }
                 }
             }
         }
@@ -227,12 +251,13 @@ internal class NativePlayerContent(val target: NativePlayerTarget,
     }
 
     @Composable
-    private fun RebuiltPage(runtime: AmllRuntime, expanded: Boolean) {
+    private fun RebuiltPage(runtime: AmllRuntime, expanded: Boolean, onBackgroundDarkChanged: (Boolean) -> Unit) {
         val options by runtime.preferences.options.collectAsState()
         val presentation by runtime.presentation.collectAsState()
         val mix by runtime.mix.collectAsState()
         PlayerPage(presentation, options, Modifier,
             pageExpanded = expanded,
+            onBackgroundDarkChanged = onBackgroundDarkChanged,
             autoHidePointer = ownsPointer && runCatching { actions?.autoHidePointer() == true }.getOrDefault(false),
             mix = mix,
             readSpectrum = {

@@ -30,6 +30,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.zIndex
+import io.github.gaboron.amllspw.cover.inkLuminance
 import io.github.gaboron.amllspw.timeline.PlaybackClock
 import io.github.gaboron.amllspw.spectrum.SpectrumFrame
 import com.kyant.backdrop.backdrops.rememberLayerBackdrop
@@ -49,6 +50,7 @@ internal fun PlayerPage(presentation: LyricsPresentation, options: RenderOptions
     pageMenu: (@Composable (Float) -> Unit)? = null, pageExpanded: Boolean = true, autoHidePointer: Boolean = false,
     readSpectrum: () -> SpectrumFrame? = { null }, onSpectrumActive: () -> Unit = {}, onSpectrumIdle: () -> Unit = {},
     cornerControls: (@Composable (Float) -> Unit)? = null, mix: PlayerMix? = null,
+    onBackgroundDarkChanged: ((Boolean) -> Unit)? = null,
     lyrics: @Composable () -> Unit) {
     val spectrum = rememberPlayerSpectrum(readSpectrum, onSpectrumActive, onSpectrumIdle)
     val glassPopups = remember { PlayerGlassPopups() }
@@ -112,6 +114,10 @@ internal fun PlayerPage(presentation: LyricsPresentation, options: RenderOptions
                         reveal = immersive.reveal)
                 } else null
                 val ink = palette?.ink
+                if (onBackgroundDarkChanged != null) {
+                    val darkBackground = ink == null || inkLuminance(ink.primary) >= .5
+                    SideEffect { onBackgroundDarkChanged(darkBackground) }
+                }
                 Box(Modifier.fillMaxSize().then(
                     if (glassPopups.active && pageExpanded) Modifier.playerGlassBackdrop(backdrop) else Modifier)
                     .background(Color.Black)) {

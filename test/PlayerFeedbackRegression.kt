@@ -61,10 +61,53 @@ internal fun verifyPlayerFeedback() {
     verifySkipRoll(1)
     verifyProgressHandoff()
     verifyRapidPlayerSkips()
+    verifyPlayerCaptionPolarity()
     verifyWindowPlayerPage()
     verifyPlayerClockTicks()
     verifyPointerHideAndRestore()
-    println("Player feedback: lyric contrast, button motion, window animation, rapid skips, clock and pointer passed")
+    println("Player feedback: lyric contrast, caption polarity, button motion, window animation, rapid skips, clock and pointer passed")
+}
+
+@OptIn(ExperimentalComposeUiApi::class)
+private fun verifyPlayerCaptionPolarity() {
+    fun track(key: String, color: Int): LyricsPresentation {
+        val cover = BufferedImage(96, 96, BufferedImage.TYPE_INT_RGB).apply {
+            setRGB(0, 0, width, height, IntArray(width * height) { color }, 0, width)
+        }.toComposeImageBitmap()
+        return LyricsPresentation(trackKey = key, title = key, artist = "Artist", artwork = cover, backgroundArtwork = cover)
+    }
+    val bright = track("Bright cover", 0xfff4efdd.toInt())
+    val dark = track("Dark cover", 0xff170d25.toInt())
+    val current = mutableStateOf(bright)
+    val immersive = mutableStateOf(false)
+    var darkBackground: Boolean? = null
+    val scene = ImageComposeScene(width = 640, height = 360) {
+        PlayerPage(current.value, RenderOptions(immersiveCover = immersive.value, reducedMotion = true), Modifier,
+            onPlayback = { PlaybackClock.Sample(0, false, 0, 1f) }, onSeek = {}, onTransport = {},
+            onBackgroundDarkChanged = { darkBackground = it }, lyrics = {})
+    }
+    try {
+        var time = 0L
+        fun frame() = scene.render(time.also { time += 16_666_667L }).close()
+        fun expect(expected: Boolean) {
+            frame()
+            val deadline = System.nanoTime() + 5_000_000_000L
+            while (darkBackground != expected && System.nanoTime() < deadline) {
+                Thread.sleep(12)
+                frame()
+            }
+            check(darkBackground == expected) { "The player reported the wrong polarity for ${current.value.title}" }
+        }
+        expect(true)
+        immersive.value = true
+        expect(false)
+        current.value = dark
+        expect(true)
+        current.value = bright
+        expect(false)
+        immersive.value = false
+        expect(true)
+    } finally { scene.close() }
 }
 
 @OptIn(ExperimentalComposeUiApi::class)

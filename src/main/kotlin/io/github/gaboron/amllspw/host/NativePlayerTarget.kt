@@ -20,6 +20,7 @@ internal data class NativePlayerTarget(
     val moreMenu: MoreMenu?,
     val pointerSetting: PointerSetting?,
     val windowPlayerMount: WindowPlayerMount,
+    val captionThemeCallers: List<Member>,
 ) {
     data class Member(val owner: String, val name: String, val descriptor: String) {
         val parameters: List<String> get() = Type.getArgumentTypes(descriptor)
@@ -46,6 +47,8 @@ internal data class NativePlayerTarget(
         private const val SHEET = "com.xuncorp.voxzen.ui.main.surface.PlayerBottomSheet.<anonymous>.<anonymous> (MainSurface.kt:"
         private const val SHEET_SCAFFOLD = "com.xuncorp.voxzen.ui.main.surface.PlayerBottomSheet (MainSurface.kt:"
         private const val THEME = "com.moriafly.salt.ui.ChangeSaltThemeIsDark (SaltTheme.kt:"
+        private const val TITLE_BAR = "com.xuncorp.voxzen.ui.main.titlebar.MainTitleBar (MainTitleBar.kt:"
+        private const val WINDOW_CAPTIONS = "com.moriafly.salt.ui.platform.windows.WindowsSaltWindowFrame.<anonymous> (WindowsSaltWindowFrame.kt:"
         private const val SURFACE = "com.xuncorp.voxzen.ui.main.surface.MainSurfaceContent (MainSurface.kt:"
         private const val WINDOW = "com.xuncorp.voxzen.ui.main.ComposableSingletons\$MainWindowContentKt."
         private const val GLASS = "com.xuncorp.voxzen.ui.main.surface.PlayerSurfaceGlass (MainSurface.kt:"
@@ -59,7 +62,8 @@ internal data class NativePlayerTarget(
         private const val TRACK = "Lcom/xuncorp/voxzen/data/entity/Track;"
         private const val NAVIGATOR = "Lcom/xuncorp/voxzen/ui/navigation/Navigator;"
         private const val MENU_SCOPE = "Lcom/moriafly/salt/ui/popup/PopupMenuScope;"
-        private val markers = listOf(PAGE, SHEET, SHEET_SCAFFOLD, THEME, SURFACE, WINDOW, GLASS, COVER, MINI, MORE, LIBRARY_MENU)
+        private val markers = listOf(PAGE, SHEET, SHEET_SCAFFOLD, THEME, SURFACE, WINDOW, GLASS, COVER, MINI, MORE,
+            LIBRARY_MENU, TITLE_BAR, WINDOW_CAPTIONS)
         private val autoHidePointer = Member(
             "com/xuncorp/voxzen/util/AppConfig", "getAutoHideMousePointerOnPlaybackScreen", "()Z",
         )
@@ -178,8 +182,32 @@ internal data class NativePlayerTarget(
                     Chrome(coverContent, cover.member.owner),
                     Chrome(theme.member, mini.member.owner),
                 ), glassEnabled, glassSite.member, local, expanded, bottom, progress, moreMenu(jar, bodies),
-                    pointerSetting(bodies, surface), windowPlayerMount(bodies))
+                    pointerSetting(bodies, surface), windowPlayerMount(bodies),
+                    captionThemeCallers(bodies, theme.member, local, expanded))
             }
+
+        private fun captionThemeCallers(bodies: List<Body>, theme: Member, sheetLocal: Member,
+            expanded: Member): List<Member> {
+            val captionFlag = Member("com/moriafly/salt/ui/window/SaltWindowProperties", "getCaptionButtonIsDarkTheme", "()Z")
+            fun find(marker: String, usedByCaption: (Body) -> Boolean): Member? {
+                val body = bodies.singleOrNull { candidate -> candidate.markers.any { it.startsWith(marker) } }
+                    ?: return null
+                if (!usedByCaption(body) ||
+                    body.calls.count { it.target == theme && it.opcode == Opcodes.INVOKESTATIC } != 1 ||
+                    bodies.filter { it.member.owner == body.member.owner }.sumOf { caller ->
+                        caller.calls.count { it.target == theme }
+                    } != 1) return null
+                return body.member
+            }
+            // The recorder addresses call sites by class. Each must have one theme call.
+            return listOfNotNull(
+                find(TITLE_BAR) { body -> body.calls.any { it.target == sheetLocal } && body.calls.any { it.target == expanded } },
+                find(WINDOW_CAPTIONS) { body ->
+                    body.member.owner == "com/moriafly/salt/ui/platform/windows/WindowsSaltWindowFrameKt" &&
+                        body.calls.any { it.target == captionFlag }
+                },
+            )
+        }
 
         private fun windowPlayerMount(bodies: List<Body>): WindowPlayerMount {
             val container = bodies.singleOrNull { body ->
