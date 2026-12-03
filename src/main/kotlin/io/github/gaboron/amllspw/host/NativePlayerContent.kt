@@ -272,7 +272,7 @@ internal class NativePlayerContent(val target: NativePlayerTarget,
             queue = { side, iconSize ->
                 val localQueue = queue
                 if (localQueue != null) NativePlayerPopup("播放列表", "queue", side, iconSize,
-                    !presentation.externalPlayback, options.reducedMotion, width = 480.dp) {
+                    !presentation.externalPlayback, options.reducedMotion, width = 480.dp, pinOpeningGlyph = true) {
                     NativeQueueContent(localQueue, runtime, options.reducedMotion)
                 }
                 else PlayerMediaButton("播放列表", "queue", side, iconSize, enabled = false) {}

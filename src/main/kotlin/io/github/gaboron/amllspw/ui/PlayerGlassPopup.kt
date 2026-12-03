@@ -55,6 +55,7 @@ internal class PlayerGlassPopupEntry(val label: String, val dismiss: () -> Unit)
     var source: (@Composable () -> Unit)? = null
     var sourceColor by mutableStateOf(Color.White)
     var sourceHidden by mutableStateOf(false)
+    var pinOpeningGlyph: Boolean = false
     var atPointer: Boolean = false
     var keepOnTrackChange: Boolean = false
     var width: Dp = 280.dp
@@ -222,10 +223,13 @@ private fun PlayerGlassPopup(entry: PlayerGlassPopupEntry, host: PlayerGlassPopu
                         entry.content?.invoke()
                     }
                 }
-                if (returning && target.width > 0f && target.height > 0f && frame.glyph != null && frame.glyphOpacity > 0f) {
+                if (returning && entry.sourceHidden && measured && frame.glyph != null && frame.glyphOpacity > 0f) {
                     Box(Modifier.matchParentSize().requiredSize(with(density) { entry.anchor.width.toDp() },
                         with(density) { entry.anchor.height.toDp() }).graphicsLayer {
-                        val glyph = current.glyph ?: return@graphicsLayer
+                        // A pinned trigger keeps one stationary icon through the handoff
+                        // while the glass surface continues its opening animation.
+                        val glyph = if (opening && entry.pinOpeningGlyph) entry.anchor.toRect()
+                            else current.glyph ?: return@graphicsLayer
                         scaleX = glyph.width / entry.anchor.width.coerceAtLeast(1)
                         scaleY = glyph.height / entry.anchor.height.coerceAtLeast(1)
                         translationX = glyph.center.x - target.center.x

@@ -176,22 +176,24 @@ private fun formatPlayerSeconds(seconds: Long): String {
 
 @Composable
 internal fun PlayerMediaButton(label: String, icon: String, side: Float, iconSize: Float,
-    enabled: Boolean = true, reducedMotion: Boolean = false, rollDirection: Int = 0, onClick: () -> Unit) {
+    enabled: Boolean = true, reducedMotion: Boolean = false, rollDirection: Int = 0,
+    animatePress: Boolean = true, onClick: () -> Unit) {
     PlayerMediaButtonContent(label, side, iconSize, enabled, reducedMotion,
         icon = { modifier, alpha -> PlayerIcon(icon, if (rollDirection == 0) label else null, modifier, alpha) },
-        rollDirection = rollDirection, onClick = onClick)
+        rollDirection = rollDirection, animatePress = animatePress, onClick = onClick)
 }
 
 @Composable
 internal fun PlayerMediaButtonContent(label: String, side: Float, iconSize: Float, enabled: Boolean, reducedMotion: Boolean,
-    icon: @Composable (Modifier, Float) -> Unit, rollDirection: Int = 0, onClick: () -> Unit) {
+    icon: @Composable (Modifier, Float) -> Unit, rollDirection: Int = 0, animatePress: Boolean = true, onClick: () -> Unit) {
     val interactions = remember { MutableInteractionSource() }
     val hovered by interactions.collectIsHoveredAsState()
     val pressed by interactions.collectIsPressedAsState()
     var pull by remember { mutableStateOf<Offset?>(null) }
     val held = pull != null
-    val scale by animateFloatAsState(if (pressed || held) .85f else 1f, if (reducedMotion) snap() else spring(.45f, 300f))
-    val displacement by animateOffsetAsState(if (reducedMotion) Offset.Zero else pull ?: Offset.Zero,
+    val scale by animateFloatAsState(if (animatePress && (pressed || held)) .85f else 1f,
+        if (reducedMotion) snap() else spring(.45f, 300f))
+    val displacement by animateOffsetAsState(if (reducedMotion || !animatePress) Offset.Zero else pull ?: Offset.Zero,
         if (held || reducedMotion) snap() else spring(dampingRatio = .56f, stiffness = 360f))
     val color = LocalPlayerColor.current
     val rolls = rollDirection != 0 && enabled && !reducedMotion

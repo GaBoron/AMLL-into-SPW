@@ -15,9 +15,12 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.input.pointer.PointerButton
+import androidx.compose.ui.input.pointer.PointerButtons
 import androidx.compose.ui.input.pointer.PointerEventType
 import androidx.compose.ui.input.pointer.PointerType
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.IntRect
 import com.kyant.backdrop.backdrops.rememberLayerBackdrop
 import io.github.gaboron.amllspw.host.NativeGlassMenu
 import io.github.gaboron.amllspw.host.NativePlayerPopup
@@ -27,6 +30,7 @@ import io.github.gaboron.amllspw.ui.PlayerGlassPopupHost
 import io.github.gaboron.amllspw.ui.PlayerGlassPopups
 import io.github.gaboron.amllspw.ui.playerGlassBackdrop
 import io.github.gaboron.amllspw.ui.playerGlassSurface
+import io.github.gaboron.amllspw.ui.preloadPlayerIcons
 import org.jetbrains.skia.Bitmap
 
 internal fun verifyPlayerMoreMenu() {
@@ -103,7 +107,74 @@ internal fun verifyPlayerMoreMenu() {
         scene.close()
     }
     verifyClosingGlassOutline()
-    println("Player more menu: source tint, aligned rows, submenu, page collapse and closing outline passed")
+    verifyPlaylistOpeningGlyph()
+    println("Player glass popups: source tint, submenu, closing outline and stable queue glyph passed")
+}
+
+private fun verifyPlaylistOpeningGlyph() {
+    preloadPlayerIcons {}
+    val popups = PlayerGlassPopups()
+    val ink = Color(0xff20fc70)
+    val scene = ImageComposeScene(width = 560, height = 360) {
+        val backdrop = rememberLayerBackdrop()
+        CompositionLocalProvider(LocalPlayerGlassPopups provides popups, LocalPlayerColor provides ink) {
+            Box(Modifier.fillMaxSize()) {
+                Box(Modifier.fillMaxSize().playerGlassBackdrop(backdrop).background(Color(0xff202020)))
+                Box(Modifier.offset(490.dp, 292.dp)) {
+                    NativePlayerPopup("播放列表", "queue", 46f, 28f, enabled = true, reducedMotion = false,
+                        width = 480.dp, pinOpeningGlyph = true) { Box(Modifier.size(456.dp, 210.dp)) }
+                }
+                PlayerGlassPopupHost(popups, backdrop, reducedMotion = false)
+            }
+        }
+    }
+    try {
+        var frame = 0L
+        fun draw() = scene.render(frame.also { frame += 16_666_667L })
+        fun glyph(exact: Boolean = false): IntRect? = draw().use { image ->
+            Bitmap.makeFromImage(image).use { pixels ->
+                var left = pixels.width
+                var right = -1
+                var top = pixels.height
+                var bottom = -1
+                for (y in 0 until pixels.height) for (x in 0 until pixels.width) {
+                    val color = pixels.getColor(x, y)
+                    val green = color ushr 8 and 255
+                    val matches = if (exact) color == 0xff20fc70.toInt()
+                        else green >= 95 && green >= (color ushr 16 and 255) + 60 && green >= (color and 255) + 35
+                    if (!matches) continue
+                    left = minOf(left, x)
+                    right = maxOf(right, x)
+                    top = minOf(top, y)
+                    bottom = maxOf(bottom, y)
+                }
+                if (right < 0) null else IntRect(left, top, right + 1, bottom + 1)
+            }
+        }
+        repeat(3) { draw().close() }
+        val idle = checkNotNull(glyph())
+        val idleInk = checkNotNull(glyph(exact = true))
+        val point = Offset(513f, 315f)
+        scene.sendPointerEvent(PointerEventType.Press, point, type = PointerType.Mouse,
+            buttons = PointerButtons(isPrimaryPressed = true), button = PointerButton.Primary)
+        repeat(8) { draw().close() }
+        val heldInk = glyph(exact = true)
+        check(heldInk == idleInk) { "The queue trigger moved before opening: idle=$idleInk, held=$heldInk" }
+        scene.sendPointerEvent(PointerEventType.Release, point, type = PointerType.Mouse,
+            buttons = PointerButtons(), button = PointerButton.Primary)
+        val opening = List(12) {
+            val bounds = glyph()
+            bounds?.takeIf { popups.current?.sourceHidden == true }
+        }.filterNotNull()
+        check(popups.current?.let { it.expanded && it.sourceHidden } == true && opening.isNotEmpty()) {
+            "The popup did not take over the queue glyph"
+        }
+        check(opening.all { kotlin.math.abs(it.center.x - idle.center.x) <= 1 && kotlin.math.abs(it.center.y - idle.center.y) <= 1 }) {
+            "The queue glyph moved during popup opening: idle=$idle, opening=$opening"
+        }
+    } finally {
+        scene.close()
+    }
 }
 
 private fun verifyClosingGlassOutline() {

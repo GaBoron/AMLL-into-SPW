@@ -20,7 +20,7 @@ import io.github.gaboron.amllspw.ui.playerGlassAnchor
 @Composable
 internal fun NativePlayerPopup(
     label: String, icon: String, side: Float, iconSize: Float, enabled: Boolean, reducedMotion: Boolean,
-    width: Dp, hasSubmenus: Boolean = false, content: @Composable (PopupState) -> Unit,
+    width: Dp, hasSubmenus: Boolean = false, pinOpeningGlyph: Boolean = false, content: @Composable (PopupState) -> Unit,
 ) {
     val state = remember { PopupState(false) }
     LaunchedEffect(enabled) { if (!enabled) state.dismiss() }
@@ -28,6 +28,7 @@ internal fun NativePlayerPopup(
     val entry = remember(state) { PlayerGlassPopupEntry(label, state::dismiss) }.also {
         it.width = width
         it.hasSubmenus = hasSubmenus
+        it.pinOpeningGlyph = pinOpeningGlyph
         it.source = { PlayerIcon(icon, null, Modifier.size(sourceIconSize.dp)) }
     }
     val drawContent by rememberUpdatedState(content)
@@ -37,7 +38,7 @@ internal fun NativePlayerPopup(
     DisposableEffect(entry, host) { onDispose { entry.expanded = false } }
     Box(Modifier.playerGlassAnchor(entry)
         .graphicsLayer { alpha = if (entry.sourceHidden) 0f else 1f }) {
-        PlayerMediaButton(label, icon, side, iconSize, enabled, reducedMotion, onClick = {
+        PlayerMediaButton(label, icon, side, iconSize, enabled, reducedMotion, animatePress = !pinOpeningGlyph, onClick = {
             if (host != null) state.expend()
         })
         val expanded = state.expend && enabled && host != null
