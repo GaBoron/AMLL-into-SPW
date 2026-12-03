@@ -57,7 +57,7 @@ internal class NativePlayerQueue(loader: ClassLoader) {
             val media = item.invoke(entry)
             PlayerQueueEntry(key(entry), title.invoke(media) as String, artist.invoke(media) as String)
         }
-        val random = (getters[0].invoke(state) as Enum<*>).name == "Random"
+        val random = isRandom(state)
         val byId = if (random) original.associateBy(PlayerQueueEntry::id) else emptyMap()
         val actual = if (random) (getters[3].invoke(state) as List<*>).map { byId.getValue(key(it)) } else original
         return PlayerQueue(original, actual, original.getOrNull(getters[2].invoke(state) as Int)?.id, random)
@@ -67,7 +67,7 @@ internal class NativePlayerQueue(loader: ClassLoader) {
     suspend fun remove(id: String) = command(remove, serviceGetter.invoke(controller), listOf(id))
 
     suspend fun move(expected: List<PlayerQueueEntry>, request: PlayerQueueMove) {
-        requireCurrentOrder(expected)
+        check(!isRandom(requireCurrentOrder(expected))) { "随机播放时无法调序" }
         command(move, controller, request.id, request.before)
     }
 
@@ -76,12 +76,15 @@ internal class NativePlayerQueue(loader: ClassLoader) {
         command(clear, controller)
     }
 
-    private fun requireCurrentOrder(expected: List<PlayerQueueEntry>) {
-        check(entries(checkNotNull(states.value)).map(::key) == expected.map(PlayerQueueEntry::id)) {
+    private fun requireCurrentOrder(expected: List<PlayerQueueEntry>): Any {
+        val state = checkNotNull(states.value)
+        check(entries(state).map(::key) == expected.map(PlayerQueueEntry::id)) {
             "播放列表已变化"
         }
+        return state
     }
 
+    private fun isRandom(state: Any) = (getters[0].invoke(state) as Enum<*>).name == "Random"
     private fun entries(state: Any) = getters[1].invoke(state) as List<*>
     private fun key(entry: Any?) = entryId.invoke(null, entry) as String
 

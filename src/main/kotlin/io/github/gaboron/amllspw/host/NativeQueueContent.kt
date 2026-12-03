@@ -12,6 +12,7 @@ internal fun NativeQueueContent(host: NativePlayerQueue, runtime: AmllRuntime, r
     var loadFailed by remember(host) { mutableStateOf(false) }
     var error by remember(host) { mutableStateOf<String?>(null) }
     var busy by remember(host) { mutableStateOf(false) }
+    val showActual by runtime.preferences.queueActualOrder.collectAsState()
     val scope = rememberCoroutineScope()
     LaunchedEffect(host) {
         try {
@@ -43,7 +44,16 @@ internal fun NativeQueueContent(host: NativePlayerQueue, runtime: AmllRuntime, r
         }
     }
 
-    PlayerQueuePanel(queue, busy || loadFailed, if (loadFailed) "无法读取播放列表" else error, reducedMotion,
+    PlayerQueuePanel(queue, busy || loadFailed, if (loadFailed) "无法读取播放列表" else error, reducedMotion, showActual,
+        onOrderChange = { actual ->
+            try {
+                runtime.preferences.setQueueActualOrder(actual)
+                error = null
+            } catch (failure: Exception) {
+                error = "无法保存播放列表顺序，请重试"
+                System.err.println("AMLL: 播放列表顺序保存失败：${failure.message}")
+            }
+        },
         onPlay = { id -> run { host.play(id) } },
         onRemove = { id -> run { host.remove(id) } },
         onMove = { original, request -> run { host.move(original, request) } },
