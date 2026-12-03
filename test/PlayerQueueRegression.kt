@@ -150,7 +150,8 @@ internal fun verifyPlayerQueue() {
     }
     verifyQueueOrderMotion()
     verifyQueueScrollSpacing()
-    println("Player queue: compact controls, remembered order, horizontal stagger, directional scroll spacing and pointer gestures passed")
+    verifyQueueActionMotion()
+    println("Player queue: remembered order, 14-row height, stagger, scroll spacing, pointer gestures and action transitions passed")
 }
 
 private fun verifyQueueScrollSpacing() {
@@ -227,10 +228,10 @@ private fun verifyQueueScrollSpacing() {
 }
 
 private fun verifyQueueOrderMotion() {
-    val original = List(12) { PlayerQueueEntry("track-$it", "MMMM", "") }
+    val original = List(16) { PlayerQueueEntry("track-$it", "MMMM", "") }
     val random = PlayerQueue(original, original.reversed(), current = null, random = true)
     val actual = mutableStateOf(false)
-    val scene = ImageComposeScene(width = 420, height = 620) {
+    val scene = ImageComposeScene(width = 420, height = 830) {
         PlayerQueuePanel(random, busy = false, error = null, reducedMotion = false, showActual = actual.value,
             onOrderChange = {}, onPlay = {}, onRemove = {}, onMove = { _, _ -> }, onClear = {})
     }
@@ -274,15 +275,76 @@ private fun verifyQueueOrderMotion() {
                 check(lower > top + 35) { "Rows did not have distinct horizontal offsets: $top, $lower" }
             }
         }
-        render(450).use { image ->
+        render(550).use { image ->
             Bitmap.makeFromImage(image).use { pixels ->
                 val top = pixels.titleStart(row = 0, left = 40)
                 val lower = pixels.titleStart(row = 4, left = 40)
                 check(top != null && top == lower && top < 65) { "The rows did not settle to the same left edge" }
-                check(pixels.titleStart(row = 9, left = 40) == top && pixels.titleStart(row = 10, left = 40) == null) {
-                    "The queue did not show ten full rows in a tall viewport"
+                check(pixels.titleStart(row = 13, left = 40) == top && pixels.titleStart(row = 14, left = 40) == null) {
+                    "The queue did not show fourteen full rows in a tall viewport"
                 }
             }
+        }
+    } finally {
+        scene.close()
+    }
+}
+
+private fun verifyQueueActionMotion() {
+    val entries = List(22) { PlayerQueueEntry("track-$it", if (it == 1) "WWWWWWWWWWWW" else "MMMM", "") }
+    val displayed = mutableStateOf(PlayerQueue(entries, entries.reversed(), current = null, random = true))
+    val removals = mutableListOf<String>()
+    var cleared: List<PlayerQueueEntry>? = null
+    val scene = ImageComposeScene(width = 420, height = 480) {
+        PlayerQueuePanel(displayed.value, busy = false, error = null, reducedMotion = false, showActual = false,
+            onOrderChange = {}, onPlay = {}, onRemove = { removals += it }, onMove = { _, _ -> }, onClear = { cleared = it })
+    }
+    try {
+        var frame = 0L
+        fun advance() = scene.render(frame.also { frame += 16_666_667L })
+        fun draw(frames: Int) = repeat(frames) { advance().close() }
+        fun tap(x: Float, y: Float) {
+            scene.sendPointerEvent(PointerEventType.Press, Offset(x, y), type = PointerType.Touch)
+            scene.sendPointerEvent(PointerEventType.Release, Offset(x, y), type = PointerType.Touch)
+        }
+        fun opacity(xs: IntRange, ys: IntRange): Int = advance().use { image ->
+            Bitmap.makeFromImage(image).use { pixels ->
+                xs.maxOf { x -> ys.maxOf { y -> pixels.getColor(x, y) ushr 24 } }
+            }
+        }
+
+        draw(4)
+        tap(380f, 124f)
+        check(removals == listOf(entries[1].id)) { "The delete action did not target its visible song" }
+        check(opacity(126..155, 112..136) > 220) { "The row left before the host confirmed its removal" }
+        val remaining = entries - entries[1]
+        displayed.value = PlayerQueue(remaining, remaining.reversed(), remaining.last().id, random = true)
+        draw(4)
+        val exitOpacity = opacity(126..155, 112..136)
+        check(exitOpacity in 30..225) { "The removed random-order row did not fade out: $exitOpacity" }
+        draw(22)
+        check(opacity(126..155, 112..136) == 0) { "The removed song remained after its transition" }
+
+        tap(350f, 23f)
+        check(opacity(296..296, 48..479) == 0) { "Locating a distant track jumped to it in the first frame" }
+        val peak = List(100) { opacity(296..296, 48..479) }.max()
+        check(peak > 50) { "The current song did not scroll into view and pulse: $peak" }
+        check(opacity(296..296, 48..479) in 26..33) { "The locate pulse did not settle to the playing highlight" }
+
+        tap(390f, 23f)
+        draw(30)
+        check(cleared == null) { "The animated clear prompt bypassed confirmation" }
+        tap(390f, 68f)
+        check(cleared == remaining) { "The clear prompt sent the wrong snapshot" }
+        draw(28)
+        check(opacity(50..82, 160..320) > 220) { "The queue left before the host confirmed clear" }
+        displayed.value = PlayerQueue(emptyList(), emptyList(), null, random = true)
+        draw(4)
+        val clearingOpacity = opacity(50..82, 155..245)
+        check(clearingOpacity in 30..225) { "Clearing did not animate the outgoing queue: $clearingOpacity" }
+        draw(24)
+        check(opacity(50..82, 155..245) == 0 && opacity(16..100, 58..90) > 90) {
+            "Clearing did not settle on the empty message"
         }
     } finally {
         scene.close()

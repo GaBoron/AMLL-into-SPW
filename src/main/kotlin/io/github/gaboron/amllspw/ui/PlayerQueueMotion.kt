@@ -1,11 +1,22 @@
 package io.github.gaboron.amllspw.ui
 
+import androidx.compose.animation.AnimatedContentTransitionScope
 import androidx.compose.animation.AnimatedVisibilityScope
 import androidx.compose.animation.EnterExitState
+import androidx.compose.animation.EnterTransition
+import androidx.compose.animation.ExitTransition
+import androidx.compose.animation.SizeTransform
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.AnimationVector1D
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.slideInVertically
+import androidx.compose.animation.slideOutVertically
+import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.runtime.*
@@ -21,10 +32,34 @@ import kotlin.math.abs
 import kotlin.math.floor
 
 internal const val queueOrderMotionMillis = 260
+internal const val queueResizeMillis = 240
 internal val queueScrollbarGutter = 9.dp
 private const val queueOrderStaggerMillis = 14
-private const val queueOrderStaggerRows = 8
+private const val queueOrderStaggerRows = 13
 private const val queueOrderPaneMillis = queueOrderMotionMillis + queueOrderStaggerMillis * queueOrderStaggerRows
+
+internal fun AnimatedContentTransitionScope<PlayerQueue?>.queueBodyTransition(reducedMotion: Boolean) =
+    if (!reducedMotion && initialState?.original?.isNotEmpty() == true && targetState?.original?.isEmpty() == true) {
+        val enter = fadeIn(tween(170, delayMillis = 55)) + slideInVertically(tween(225)) { it / 4 }
+        val exit = fadeOut(tween(175)) + slideOutVertically(tween(210)) { -it / 12 }
+        (enter togetherWith exit).using(SizeTransform { _, _ -> tween(queueResizeMillis) })
+    } else {
+        (EnterTransition.None togetherWith ExitTransition.None).using(null)
+    }
+
+internal suspend fun LazyListState.animateQueueLocate(index: Int, pulse: Animatable<Float, AnimationVector1D>) {
+    pulse.snapTo(0f)
+    val layout = layoutInfo
+    val visible = layout.visibleItemsInfo.firstOrNull { it.index == index }
+    val rowSize = layout.visibleItemsInfo.firstOrNull()?.size ?: 0
+    if (visible == null || visible.offset < layout.viewportStartOffset ||
+        visible.offset + visible.size > layout.viewportEndOffset) {
+        val centerOffset = (layout.viewportSize.height - rowSize).coerceAtLeast(0) / 2
+        animateScrollToItem(index, scrollOffset = -centerOffset)
+    }
+    pulse.animateTo(1f, tween(120))
+    pulse.animateTo(0f, tween(440))
+}
 
 /** Animate at pane level so the outgoing lazy list lives until its last visible row has left. */
 @Composable
