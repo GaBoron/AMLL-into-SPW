@@ -109,6 +109,7 @@ internal class PlayerGlassPopups {
 
 internal val LocalPlayerGlassPopups = staticCompositionLocalOf<PlayerGlassPopups?> { null }
 internal val LocalPlayerGlassDark = staticCompositionLocalOf { true }
+internal val LocalPlayerGlassBackdrop = staticCompositionLocalOf<Backdrop?> { null }
 
 internal fun Modifier.playerGlassAnchor(entry: PlayerGlassPopupEntry): Modifier = onGloballyPositioned {
     val bounds = it.boundsInWindow(clipBounds = false)
@@ -219,7 +220,7 @@ private fun PlayerGlassPopup(entry: PlayerGlassPopupEntry, host: PlayerGlassPopu
                 Box(morph.then(if (entry.hasSubmenus) Modifier else Modifier.padding(8.dp)),
                     propagateMinConstraints = true) {
                     CompositionLocalProvider(LocalPlayerGlassSubmenuHost provides submenuHost,
-                        LocalPlayerGlassReducedMotion provides reducedMotion) {
+                        LocalPlayerGlassReducedMotion provides reducedMotion, LocalPlayerGlassBackdrop provides backdrop) {
                         entry.content?.invoke()
                     }
                 }

@@ -128,19 +128,17 @@ internal fun rememberQueueScrollMomentum(list: LazyListState, enabled: Boolean, 
     return momentum
 }
 
-internal fun Modifier.queueScrollSpacing(
-    list: LazyListState, index: Int, momentum: FloatState, rowHeight: Float, wheelAnchor: State<Float?>,
-): Modifier =
-    graphicsLayer {
-        val amount = momentum.floatValue
-        translationY = if (amount == 0f) 0f else {
-            val scrollOffset = list.firstVisibleItemScrollOffset.toFloat()
-            val center = (index - list.firstVisibleItemIndex + .5f) * rowHeight - scrollOffset
-            val viewport = list.layoutInfo.viewportSize.height.toFloat()
-            val anchorShift = wheelAnchor.value?.let { queueWheelAnchorShift(it, scrollOffset, viewport, rowHeight, amount) } ?: 0f
-            scrollEdgeOffset(center, viewport, rowHeight, amount) - anchorShift
-        }
-    }
+internal fun queueScrollRowShift(
+    list: LazyListState, index: Int, rowHeight: Float, momentum: Float, wheelAnchor: Float?, stretch: Float,
+): Float {
+    val amount = momentum * (1f - (abs(stretch) / rowHeight).coerceAtMost(1f))
+    if (amount == 0f) return stretch
+    val scrollOffset = list.firstVisibleItemScrollOffset.toFloat()
+    val center = (index - list.firstVisibleItemIndex + .5f) * rowHeight - scrollOffset
+    val viewport = list.layoutInfo.viewportSize.height.toFloat()
+    val anchorShift = wheelAnchor?.let { queueWheelAnchorShift(it, scrollOffset, viewport, rowHeight, amount) } ?: 0f
+    return stretch + scrollEdgeOffset(center, viewport, rowHeight, amount) - anchorShift
+}
 
 /** Pin the row's text area and blend between rows across their padding. */
 internal fun queueWheelAnchorShift(pointerY: Float, scrollOffset: Float, viewport: Float, rowHeight: Float,
@@ -155,21 +153,34 @@ internal fun queueWheelAnchorShift(pointerY: Float, scrollOffset: Float, viewpor
     return offset + (scrollEdgeOffset(neighbor, viewport, rowHeight, momentum) - offset) * blend
 }
 
-internal fun Modifier.queueWheelAnchor(anchor: MutableState<Float?>): Modifier = pointerInput(anchor) {
+internal fun Modifier.queueScrollInput(
+    anchor: MutableState<Float?>, list: LazyListState, overscroll: PlayerQueueOverscroll,
+): Modifier = pointerInput(anchor, list, overscroll) {
     try {
         awaitPointerEventScope {
             while (true) {
                 val event = awaitPointerEvent(PointerEventPass.Initial)
                 if (event.type == PointerEventType.Press) anchor.value = null
+                overscroll.touch(event.changes.any {
+                    it.pressed && (it.type == PointerType.Touch || it.type == PointerType.Stylus || it.type == PointerType.Eraser)
+                })
                 if (event.type == PointerEventType.Scroll) {
                     val wheel = event.changes.firstOrNull {
                         it.type == PointerType.Mouse && it.scrollDelta.y != 0f
                     }
-                    if (wheel != null) anchor.value = wheel.position.y
+                    if (wheel != null) {
+                        anchor.value = wheel.position.y
+                        // Desktop wheel scrolling declines new events directed out of an already reached edge.
+                        val outward = if (wheel.scrollDelta.y > 0f) !list.canScrollForward else !list.canScrollBackward
+                        if (!wheel.isConsumed && outward && overscroll.wheelAtEdge(-wheel.scrollDelta.y * 32.dp.toPx())) {
+                            wheel.consume()
+                        }
+                    }
                 }
             }
         }
     } finally {
         anchor.value = null
+        overscroll.touch(false)
     }
 }

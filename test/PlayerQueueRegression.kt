@@ -1,6 +1,7 @@
 @file:OptIn(androidx.compose.ui.ExperimentalComposeUiApi::class)
 package io.github.gaboron.amllspw.verify
 
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
@@ -8,23 +9,33 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.runtime.FloatState
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.ImageComposeScene
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.input.pointer.PointerButton
 import androidx.compose.ui.input.pointer.PointerButtons
 import androidx.compose.ui.input.pointer.PointerEventType
 import androidx.compose.ui.input.pointer.PointerType
 import androidx.compose.ui.unit.dp
+import com.kyant.backdrop.backdrops.rememberLayerBackdrop
+import io.github.gaboron.amllspw.ui.LocalPlayerGlassBackdrop
 import io.github.gaboron.amllspw.ui.PlayerQueue
 import io.github.gaboron.amllspw.ui.PlayerQueueEntry
 import io.github.gaboron.amllspw.ui.PlayerQueueMove
+import io.github.gaboron.amllspw.ui.PlayerQueueOverscroll
 import io.github.gaboron.amllspw.ui.PlayerQueuePanel
+import io.github.gaboron.amllspw.ui.playerGlassBackdrop
+import io.github.gaboron.amllspw.ui.queueDragScrollSpeed
 import io.github.gaboron.amllspw.ui.queueMoveAt
-import io.github.gaboron.amllspw.ui.queueWheelAnchor
+import io.github.gaboron.amllspw.ui.queueScrollInput
 import io.github.gaboron.amllspw.ui.queueWheelAnchorShift
 import io.github.gaboron.amllspw.ui.rememberQueueScrollMomentum
 import io.github.gaboron.amllspw.ui.scrollEdgeOffset
@@ -157,10 +168,17 @@ internal fun verifyPlayerQueue() {
     verifyQueueScrollSpacing()
     verifyQueueActionMotion()
     verifyQueueDragPreview()
+    verifyQueueOverscroll()
     println("Player queue: remembered order, 14-row height, scroll motion, action transitions and live drag preview passed")
 }
 
 private fun verifyQueueDragPreview() {
+    val nearEdge = queueDragScrollSpeed(370f, 0, 434, 52f)
+    val atEdge = queueDragScrollSpeed(434f, 0, 434, 52f)
+    val pastEdge = queueDragScrollSpeed(468f, 0, 434, 52f)
+    check(nearEdge > 0f && atEdge > nearEdge * 4f && pastEdge > atEdge * 1.5f)
+    check(queueDragScrollSpeed(217f, 0, 434, 52f) == 0f && queueDragScrollSpeed(-34f, 0, 434, 52f) == -pastEdge)
+
     val original = List(24) { index ->
         val title = when (index) {
             0 -> "WWWWWWWWWWWW"
@@ -171,14 +189,23 @@ private fun verifyQueueDragPreview() {
     }
     val queue = mutableStateOf(PlayerQueue(original, original, null, random = false))
     val busy = mutableStateOf(false)
+    val useBackdrop = mutableStateOf(false)
     val moves = mutableListOf<PlayerQueueMove>()
     val scene = ImageComposeScene(width = 420, height = 480) {
-        PlayerQueuePanel(queue.value, busy.value, error = null, reducedMotion = false, showActual = false,
-            onOrderChange = {}, onPlay = {}, onRemove = {}, onClear = {}, onMove = { expected, move ->
-                check(expected == queue.value.original) { "Dropping submitted the visual preview as the host snapshot" }
-                moves += move
-                busy.value = true
-            })
+        val backdrop = rememberLayerBackdrop()
+        Box {
+            if (useBackdrop.value) {
+                Box(Modifier.matchParentSize().playerGlassBackdrop(backdrop).background(Color(0xff335677)))
+            }
+            CompositionLocalProvider(LocalPlayerGlassBackdrop provides backdrop.takeIf { useBackdrop.value }) {
+                PlayerQueuePanel(queue.value, busy.value, error = null, reducedMotion = false, showActual = false,
+                    onOrderChange = {}, onPlay = {}, onRemove = {}, onClear = {}, onMove = { expected, move ->
+                        check(expected == queue.value.original) { "Dropping submitted the visual preview as the host snapshot" }
+                        moves += move
+                        busy.value = true
+                    })
+            }
+        }
     }
     try {
         var frame = 0L
@@ -200,33 +227,55 @@ private fun verifyQueueDragPreview() {
                 } }
             }
         }
+        fun surfaceColor(y: Int) = render().use { image ->
+            Bitmap.makeFromImage(image).use { pixels -> pixels.getColor(290, y) }
+        }
+        fun surfaceAlpha(y: Int) = surfaceColor(y) ushr 24
 
         draw(4)
         check(titleVisible(176..197, 72)) { "The dragged title fixture must be visible before pickup" }
         mouse(PointerEventType.Press, 69f)
         mouse(PointerEventType.Move, 190f)
+        check(titleVisible(176..197, 72) && surfaceAlpha(72) < 15) {
+            "Pickup immediately jumped or applied a solid material"
+        }
         draw(24)
         check(titleVisible(176..197, 193) && !titleVisible(176..197, 72) && titleVisible(115..141, 72)) {
             "The grabbed song did not follow the mouse while its neighbor filled the vacated position"
         }
+        check(surfaceAlpha(193) in 24..44) { "The floating song did not settle into a translucent, themed material" }
         check(moves.isEmpty()) { "Previewing a new order sent a playback command before release" }
         mouse(PointerEventType.Move, 69f)
         draw(24)
         mouse(PointerEventType.Release, 69f)
         check(moves.isEmpty() && titleVisible(176..197, 72)) { "Returning the song to its starting slot reordered it" }
+        draw(18)
 
         mouse(PointerEventType.Press, 69f)
-        mouse(PointerEventType.Move, 190f)
-        mouse(PointerEventType.Release, 190f)
+        mouse(PointerEventType.Move, 194f)
+        draw(14)
+        mouse(PointerEventType.Release, 194f)
         check(moves == listOf(PlayerQueueMove(original[0].id, original[3].id))) { "The preview and drop target diverged: $moves" }
-        draw(10)
-        check(titleVisible(176..197, 176)) { "The lifted song snapped back while the host was confirming the move" }
+        check(titleVisible(176..197, 197) && surfaceAlpha(197) > 20) {
+            "Release lost the floating position or material on the first frame"
+        }
+        draw(18)
+        check(titleVisible(176..197, 176) && surfaceAlpha(176) == 0) {
+            "The lifted song did not settle into its slot and fade back to the row material"
+        }
         val reordered = listOf(original[1], original[2], original[0]) + original.drop(3)
         queue.value = PlayerQueue(reordered, reordered, null, random = false)
         busy.value = false
+        useBackdrop.value = true
         draw(8)
 
         mouse(PointerEventType.Press, 173f)
+        mouse(PointerEventType.Move, 226f)
+        draw(12)
+        val glass = surfaceColor(229)
+        check((glass and 255) - ((glass ushr 16) and 255) > 18) {
+            "The floating surface lost the color of the shared glass backdrop"
+        }
         mouse(PointerEventType.Move, 479f)
         draw(130)
         mouse(PointerEventType.Release, 479f)
@@ -263,7 +312,9 @@ private fun verifyQueueScrollSpacing() {
     lateinit var momentum: FloatState
     val scene = ImageComposeScene(width = 240, height = 312) {
         momentum = rememberQueueScrollMomentum(list, enabled = true, rowHeight = height)
-        Box(Modifier.fillMaxSize().queueWheelAnchor(anchor)) {
+        val scope = rememberCoroutineScope()
+        val overscroll = remember { PlayerQueueOverscroll(scope, 44f) { true } }
+        Box(Modifier.fillMaxSize().queueScrollInput(anchor, list, overscroll).nestedScroll(overscroll)) {
             LazyColumn(Modifier.fillMaxSize(), state = list) { items(24) { Spacer(Modifier.height(height.dp)) } }
         }
         LaunchedEffect(scrolling.value) {
@@ -306,6 +357,72 @@ private fun verifyQueueScrollSpacing() {
         draw()
         check(anchor.value == null) { "Touch scrolling inherited the mouse wheel anchor" }
         scene.sendPointerEvent(PointerEventType.Release, Offset(105f, 174f), type = PointerType.Touch)
+    } finally {
+        scene.close()
+    }
+}
+
+private fun verifyQueueOverscroll() {
+    val list = LazyListState()
+    val anchor = mutableStateOf<Float?>(null)
+    lateinit var overscroll: PlayerQueueOverscroll
+    val scene = ImageComposeScene(width = 240, height = 312) {
+        val scope = rememberCoroutineScope()
+        overscroll = remember { PlayerQueueOverscroll(scope, 44f) { true } }
+        Box(Modifier.fillMaxSize().queueScrollInput(anchor, list, overscroll).nestedScroll(overscroll)) {
+            LazyColumn(Modifier.fillMaxSize(), state = list, overscrollEffect = null) {
+                items(24) { Spacer(Modifier.height(52.dp)) }
+            }
+        }
+    }
+    try {
+        var frame = 0L
+        var eventTime = 0L
+        fun draw(n: Int = 1) = repeat(n) { scene.render(frame.also { frame += 16_666_667L }).close() }
+        fun wheel(delta: Float) {
+            scene.sendPointerEvent(PointerEventType.Scroll, Offset(100f, 140f), type = PointerType.Mouse,
+                timeMillis = eventTime, scrollDelta = Offset(0f, delta))
+            eventTime += 16
+            draw()
+        }
+        fun touch(event: PointerEventType, y: Float) {
+            eventTime += 55
+            scene.sendPointerEvent(event, Offset(100f, y), type = PointerType.Touch, timeMillis = eventTime)
+            draw()
+        }
+
+        draw(3)
+        wheel(-1f)
+        val firstWheel = overscroll.offset
+        wheel(-1f)
+        val secondWheel = overscroll.offset
+        check(firstWheel > 10f && secondWheel > firstWheel && secondWheel - firstWheel < firstWheel) {
+            "Equal wheel steps did not encounter rising resistance at the top: $firstWheel, $secondWheel"
+        }
+        Thread.sleep(150)
+        draw(75)
+        check(overscroll.offset == 0f && !list.canScrollBackward) { "The wheel stretch did not return to the top" }
+
+        list.requestScrollToItem(23)
+        draw(3)
+        check(!list.canScrollForward)
+        wheel(1f)
+        check(abs(overscroll.offset + firstWheel) < .1f) { "Bottom wheel resistance did not mirror the top edge" }
+        overscroll.reset()
+        touch(PointerEventType.Press, 229f)
+        touch(PointerEventType.Move, 169f)
+        val firstTouch = -overscroll.offset
+        touch(PointerEventType.Move, 109f)
+        val secondTouch = -overscroll.offset
+        check(firstTouch > 12f && secondTouch > firstTouch && secondTouch - firstTouch < firstTouch && secondTouch < 44f) {
+            "Dragging farther beyond the bottom did not add progressively less motion: $firstTouch, $secondTouch"
+        }
+        touch(PointerEventType.Release, 109f)
+        val released = -overscroll.offset
+        draw(10)
+        check(-overscroll.offset in .1f..<released) { "The touch stretch did not animate back on release" }
+        draw(65)
+        check(overscroll.offset == 0f && !list.canScrollForward) { "The touch stretch changed the resting scroll position" }
     } finally {
         scene.close()
     }
