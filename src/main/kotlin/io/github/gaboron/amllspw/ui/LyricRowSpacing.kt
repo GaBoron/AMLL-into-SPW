@@ -19,47 +19,8 @@ internal fun lyricRowExtent(group: GroupLayout, backgroundSlide: Float, visible:
     return if (top.isFinite()) LyricRowExtent(top, bottom) else null
 }
 
-/** Keep each lyric group intact while letting the whitespace between groups move. */
-internal fun spaceLyricRowsDuringScroll(positions: FloatArray, extents: List<LyricRowExtent?>, focus: Int,
-    viewport: Float, rowHeight: Float, momentum: Float, anchorY: Float? = null): FloatArray {
-    val painted = FloatArray(positions.size) { index ->
-        val y = positions[index]
-        val extent = extents[index]
-        val center = if (extent == null) y else y + (extent.top + extent.bottom) / 2f
-        y + 1.5f * scrollEdgeOffset(center, viewport, rowHeight, momentum)
-    }
-    LyricRowConstraints(extents, focus, positions).constrainPositions(painted)
-    if (anchorY != null) {
-        val shift = lyricScrollShiftAt(anchorY.coerceIn(0f, viewport), positions, painted, extents)
-        // A common correction pins the text under the pointer without changing any gap.
-        for (index in painted.indices) painted[index] -= shift
-    }
-    return painted
-}
-
-/** Follow the rigid lyric group under the pointer and blend continuously across blank space. */
-private fun lyricScrollShiftAt(y: Float, positions: FloatArray, painted: FloatArray, extents: List<LyricRowExtent?>): Float {
-    var previousBottom = Float.NEGATIVE_INFINITY
-    var previousShift = 0f
-    for (index in positions.indices) {
-        val extent = extents[index] ?: continue
-        val top = positions[index] + extent.top
-        val bottom = positions[index] + extent.bottom
-        val shift = painted[index] - positions[index]
-        if (y < top) {
-            if (!previousBottom.isFinite()) return shift
-            val progress = ((y - previousBottom) / (top - previousBottom)).coerceIn(0f, 1f)
-            return previousShift + (shift - previousShift) * progress
-        }
-        if (y <= bottom) return shift
-        previousBottom = bottom
-        previousShift = shift
-    }
-    return previousShift
-}
-
 /** Constrain relative motion at painted text bounds, leaving paragraph whitespace free. */
-internal class LyricRowConstraints(extents: List<LyricRowExtent?>, focus: Int, unshifted: FloatArray? = null) {
+internal class LyricRowConstraints(extents: List<LyricRowExtent?>, focus: Int) {
     private val indices = extents.indices.filter { extents[it] != null }
     private val separation = DoubleArray(indices.size)
     // The current lead has more inertia when a genuinely crowded pair shares an impulse.
@@ -67,15 +28,10 @@ internal class LyricRowConstraints(extents: List<LyricRowExtent?>, focus: Int, u
 
     init {
         for (i in 1 until indices.size) {
-            val upperIndex = indices[i - 1]
-            val lowerIndex = indices[i]
-            val upper = extents[upperIndex]!!
-            val lower = extents[lowerIndex]!!
+            val upper = extents[indices[i - 1]]!!
+            val lower = extents[indices[i]]!!
             // Leave a small ink gap while allowing the larger paragraph spacing to breathe.
-            val preferred = maxOf(0f, upper.bottom - lower.top + 4f)
-            // A paint-only effect must not make an in-flight layout reveal spread out.
-            val required = if (unshifted == null) preferred else minOf(preferred, unshifted[lowerIndex] - unshifted[upperIndex])
-            separation[i] = separation[i - 1] + required
+            separation[i] = separation[i - 1] + maxOf(0f, upper.bottom - lower.top + 4f)
         }
     }
 

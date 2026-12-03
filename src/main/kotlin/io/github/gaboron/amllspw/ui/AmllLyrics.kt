@@ -100,10 +100,7 @@ internal fun NativeLyricsSurface(presentation: LyricsPresentation, options: Rend
             InitialLyricLayout(groups, footer, empty)
         }
     }
-    val scroll = rememberScrollableState { delta ->
-        viewport.scroll(delta, anchorY = pointer.wheelAnchorY)
-        delta
-    }
+    val scroll = rememberScrollableState { delta -> viewport.scroll(delta); delta }
     val hovering = pointer.position?.let { point -> viewport.hits.any { it.bounds.contains(point) } } == true
     Canvas(modifier.fillMaxSize().onSizeChanged { canvasSize = it }.clipToBounds().lyricHover(pointer)
         .pointerHoverIcon(LocalPlayerIdlePointerIcon.current ?: if (hovering) PointerIcon.Hand else PointerIcon.Default)
@@ -210,7 +207,7 @@ internal fun NativeLyricsSurface(presentation: LyricsPresentation, options: Rend
         withLyricViewportFade {
             for ((index, group) in cache.groups.withIndex()) {
                 val motion = motions[index]
-                val y = motion.paintY
+                val y = motion.y.value
                 val distance = abs(index - blurFocus)
                 val groupActive = position >= group.rows.minOf { it.line.startMs } && position < group.rows.maxOf { it.line.endMs }
                 if (y + group.height < -60 || y > size.height + 60) {
@@ -270,10 +267,7 @@ internal fun NativeLyricsSurface(presentation: LyricsPresentation, options: Rend
                 }
             }
             viewport.hits = hits
-            with(footerPainter) {
-                paintFooter(cache.footer, viewport.footer, margin, lyricColor, contentTransition.footerVisibility,
-                    scrollShift = viewport.footerScrollShift)
-            }
+            with(footerPainter) { paintFooter(cache.footer, viewport.footer, margin, lyricColor, contentTransition.footerVisibility) }
             viewport.interludeY?.let { y ->
                 val duet = interval?.beforeGroup?.let { cache.groups.getOrNull(it)?.rows?.firstOrNull()?.line?.duet } == true
                 val x = if (duet) size.width - margin - interludeWidth(fontSize * density.density) else margin

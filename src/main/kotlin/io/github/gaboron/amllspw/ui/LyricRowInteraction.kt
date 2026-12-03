@@ -14,7 +14,6 @@ internal class LyricPointerState {
         private set
     var pressed by mutableStateOf(false)
         private set
-    var wheelAnchorY: Float? = null
 
     private var lastPosition: Offset? = null
     private var lastActivityNanos = 0L
@@ -54,11 +53,6 @@ internal fun Modifier.lyricHover(state: LyricPointerState): Modifier = pointerIn
                     state.reset()
                 } else {
                     event.changes.firstOrNull()?.let {
-                        // Wheel deltas can continue after the pointer moves. Keep the
-                        // last wheel position until another wheel event or a new drag.
-                        if (event.type == PointerEventType.Press) state.wheelAnchorY = null
-                        if (event.type == PointerEventType.Scroll && it.type == PointerType.Mouse && it.scrollDelta.y != 0f)
-                            state.wheelAnchorY = it.position.y
                         if (it.type == PointerType.Touch && !it.pressed) state.reset()
                         else state.onPointerInput(it.position, it.pressed, event.type == PointerEventType.Scroll)
                     }
