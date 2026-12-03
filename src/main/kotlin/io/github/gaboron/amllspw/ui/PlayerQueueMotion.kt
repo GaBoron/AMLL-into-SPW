@@ -11,10 +11,14 @@ import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.input.pointer.PointerEventPass
+import androidx.compose.ui.input.pointer.PointerEventType
+import androidx.compose.ui.input.pointer.PointerType
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.flow.collectLatest
 import kotlin.math.abs
+import kotlin.math.floor
 
 internal const val queueOrderMotionMillis = 260
 internal val queueScrollbarGutter = 9.dp
@@ -90,12 +94,47 @@ internal fun rememberQueueScrollMomentum(list: LazyListState, enabled: Boolean, 
 }
 
 internal fun Modifier.queueScrollSpacing(
-    list: LazyListState, index: Int, momentum: FloatState, rowHeight: Float,
+    list: LazyListState, index: Int, momentum: FloatState, rowHeight: Float, wheelAnchor: State<Float?>,
 ): Modifier =
     graphicsLayer {
         val amount = momentum.floatValue
         translationY = if (amount == 0f) 0f else {
-            val center = (index - list.firstVisibleItemIndex + .5f) * rowHeight - list.firstVisibleItemScrollOffset
-            scrollEdgeOffset(center, list.layoutInfo.viewportSize.height.toFloat(), rowHeight, amount)
+            val scrollOffset = list.firstVisibleItemScrollOffset.toFloat()
+            val center = (index - list.firstVisibleItemIndex + .5f) * rowHeight - scrollOffset
+            val viewport = list.layoutInfo.viewportSize.height.toFloat()
+            val anchorShift = wheelAnchor.value?.let { queueWheelAnchorShift(it, scrollOffset, viewport, rowHeight, amount) } ?: 0f
+            scrollEdgeOffset(center, viewport, rowHeight, amount) - anchorShift
         }
     }
+
+/** Pin the row's text area and blend between rows across their padding. */
+internal fun queueWheelAnchorShift(pointerY: Float, scrollOffset: Float, viewport: Float, rowHeight: Float,
+    momentum: Float): Float {
+    val y = pointerY.coerceIn(0f, viewport)
+    val center = (floor((y + scrollOffset) / rowHeight) + .5f) * rowHeight - scrollOffset
+    val offset = scrollEdgeOffset(center, viewport, rowHeight, momentum)
+    val distance = (y - center) / rowHeight
+    val blend = ((abs(distance) - .33f) / .34f).coerceIn(0f, .5f)
+    if (blend == 0f) return offset
+    val neighbor = center + if (distance < 0f) -rowHeight else rowHeight
+    return offset + (scrollEdgeOffset(neighbor, viewport, rowHeight, momentum) - offset) * blend
+}
+
+internal fun Modifier.queueWheelAnchor(anchor: MutableState<Float?>): Modifier = pointerInput(anchor) {
+    try {
+        awaitPointerEventScope {
+            while (true) {
+                val event = awaitPointerEvent(PointerEventPass.Initial)
+                if (event.type == PointerEventType.Press) anchor.value = null
+                if (event.type == PointerEventType.Scroll) {
+                    val wheel = event.changes.firstOrNull {
+                        it.type == PointerType.Mouse && it.scrollDelta.y != 0f
+                    }
+                    if (wheel != null) anchor.value = wheel.position.y
+                }
+            }
+        }
+    } finally {
+        anchor.value = null
+    }
+}

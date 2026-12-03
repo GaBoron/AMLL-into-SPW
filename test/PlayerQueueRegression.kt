@@ -1,7 +1,9 @@
 @file:OptIn(androidx.compose.ui.ExperimentalComposeUiApi::class)
 package io.github.gaboron.amllspw.verify
 
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListState
@@ -22,9 +24,12 @@ import io.github.gaboron.amllspw.ui.PlayerQueueEntry
 import io.github.gaboron.amllspw.ui.PlayerQueueMove
 import io.github.gaboron.amllspw.ui.PlayerQueuePanel
 import io.github.gaboron.amllspw.ui.queueMoveAt
+import io.github.gaboron.amllspw.ui.queueWheelAnchor
+import io.github.gaboron.amllspw.ui.queueWheelAnchorShift
 import io.github.gaboron.amllspw.ui.rememberQueueScrollMomentum
 import io.github.gaboron.amllspw.ui.scrollEdgeOffset
 import org.jetbrains.skia.Bitmap
+import kotlin.math.abs
 
 internal fun verifyPlayerQueue() {
     val original = List(10) { PlayerQueueEntry("entry-$it", "Same title", "Artist") }
@@ -158,12 +163,24 @@ private fun verifyQueueScrollSpacing() {
     check(offset(120f, 0f) == 0f && offset(402f, 1f) > 0f && offset(290f, 1f) < 0f) {
         "Entering rows must trail, catch up, then move toward the exit"
     }
+    fun anchorShift(y: Float, direction: Float) = queueWheelAnchorShift(y, 14f, viewport, height, direction)
+    for (direction in listOf(-1f, 1f)) {
+        check(anchorShift(120f, direction) == offset(116f, direction)) {
+            "The row under the wheel moved away from its normal scroll position"
+        }
+        check(abs(anchorShift(141.99f, direction) - anchorShift(142.01f, direction)) < .03f) {
+            "The wheel anchor jumped across a row boundary"
+        }
+    }
     val list = LazyListState()
     val scrolling = mutableStateOf(false)
+    val anchor = mutableStateOf<Float?>(null)
     lateinit var momentum: FloatState
     val scene = ImageComposeScene(width = 240, height = 312) {
         momentum = rememberQueueScrollMomentum(list, enabled = true, rowHeight = height)
-        LazyColumn(state = list) { items(24) { Spacer(Modifier.height(height.dp)) } }
+        Box(Modifier.fillMaxSize().queueWheelAnchor(anchor)) {
+            LazyColumn(Modifier.fillMaxSize(), state = list) { items(24) { Spacer(Modifier.height(height.dp)) } }
+        }
         LaunchedEffect(scrolling.value) {
             if (scrolling.value) list.scroll {
                 repeat(12) {
@@ -185,16 +202,35 @@ private fun verifyQueueScrollSpacing() {
         check(list.firstVisibleItemIndex > 0 && peak in .3f..1f) { "Vertical scroll did not drive the spacing: $peak" }
         repeat(32) { draw() }
         check(momentum.floatValue == 0f) { "Rows did not settle after scrolling" }
+
+        val beforeWheel = list.firstVisibleItemIndex * height + list.firstVisibleItemScrollOffset
+        scene.sendPointerEvent(PointerEventType.Scroll, Offset(105f, 95f), type = PointerType.Mouse,
+            scrollDelta = Offset(0f, 1f))
+        val wheelPeak = List(16) {
+            draw()
+            abs(momentum.floatValue)
+        }.max()
+        val afterWheel = list.firstVisibleItemIndex * height + list.firstVisibleItemScrollOffset
+        check(afterWheel > beforeWheel && wheelPeak > .05f && anchor.value == 95f) {
+            "Wheel input did not drive anchored spacing: $beforeWheel to $afterWheel, peak $wheelPeak, anchor ${anchor.value}"
+        }
+        scene.sendPointerEvent(PointerEventType.Move, Offset(105f, 174f), type = PointerType.Mouse)
+        draw()
+        check(anchor.value == 95f) { "Moving the mouse during settling shifted the wheel anchor" }
+        scene.sendPointerEvent(PointerEventType.Press, Offset(105f, 174f), type = PointerType.Touch)
+        draw()
+        check(anchor.value == null) { "Touch scrolling inherited the mouse wheel anchor" }
+        scene.sendPointerEvent(PointerEventType.Release, Offset(105f, 174f), type = PointerType.Touch)
     } finally {
         scene.close()
     }
 }
 
 private fun verifyQueueOrderMotion() {
-    val original = List(10) { PlayerQueueEntry("track-$it", "MMMM", "") }
+    val original = List(12) { PlayerQueueEntry("track-$it", "MMMM", "") }
     val random = PlayerQueue(original, original.reversed(), current = null, random = true)
     val actual = mutableStateOf(false)
-    val scene = ImageComposeScene(width = 420, height = 480) {
+    val scene = ImageComposeScene(width = 420, height = 620) {
         PlayerQueuePanel(random, busy = false, error = null, reducedMotion = false, showActual = actual.value,
             onOrderChange = {}, onPlay = {}, onRemove = {}, onMove = { _, _ -> }, onClear = {})
     }
@@ -243,6 +279,9 @@ private fun verifyQueueOrderMotion() {
                 val top = pixels.titleStart(row = 0, left = 40)
                 val lower = pixels.titleStart(row = 4, left = 40)
                 check(top != null && top == lower && top < 65) { "The rows did not settle to the same left edge" }
+                check(pixels.titleStart(row = 9, left = 40) == top && pixels.titleStart(row = 10, left = 40) == null) {
+                    "The queue did not show ten full rows in a tall viewport"
+                }
             }
         }
     } finally {

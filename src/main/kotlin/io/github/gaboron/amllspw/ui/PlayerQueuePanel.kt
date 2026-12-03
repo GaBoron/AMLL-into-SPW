@@ -98,7 +98,7 @@ internal fun PlayerQueuePanel(
                 Modifier.padding(horizontal = 10.dp, vertical = 16.dp), style = TextStyle(secondary, 14.sp))
         } else {
             val swipe = if (random) Modifier.queueOrderSwipe(actual) { latestOrderChange(it) } else Modifier
-            Box(Modifier.fillMaxWidth().height(queueRowHeight * queue.original.size.coerceAtMost(9))
+            Box(Modifier.fillMaxWidth().height(queueRowHeight * queue.original.size.coerceAtMost(10))
                 .clipToBounds().then(swipe)) {
                 if (orderMotion != null && !reducedMotion) {
                     orderMotion.AnimatedContent(
@@ -136,8 +136,9 @@ private fun QueueTrackList(
     val density = LocalDensity.current
     val edge = with(density) { queueHandleWidth.toPx() }
     val rowPx = with(density) { queueRowHeight.roundToPx().toFloat() }
-    val momentum = rememberQueueScrollMomentum(list, interactive && !reducedMotion && !orderMoving && activeDrag == null,
-        rowPx)
+    val scrollMotion = interactive && !reducedMotion && !orderMoving && activeDrag == null
+    val momentum = rememberQueueScrollMomentum(list, scrollMotion, rowPx)
+    val wheelAnchor = remember(list) { mutableStateOf<Float?>(null) }
     val insertion by remember(entries, list) {
         derivedStateOf {
             val position = latestDrag ?: return@derivedStateOf null
@@ -154,7 +155,8 @@ private fun QueueTrackList(
     }
 
     val semantics = if (interactive) Modifier else Modifier.semantics { hideFromAccessibility() }
-    Box(Modifier.fillMaxSize().then(semantics)) {
+    val wheelInput = if (scrollMotion) Modifier.queueWheelAnchor(wheelAnchor) else Modifier
+    Box(Modifier.fillMaxSize().then(semantics).then(wheelInput)) {
         val gestures = if (canReorder) Modifier.queueDrag(entries, list, onDrag, { latestMove(entries, it) })
             else Modifier
         LazyColumn(Modifier.fillMaxSize().padding(end = queueScrollbarGutter).then(gestures),
@@ -164,7 +166,7 @@ private fun QueueTrackList(
                     orderPhase != null -> Modifier.queueOrderSlide(orderPhase, orderDirection, list, index)
                     !reducedMotion -> Modifier.animateItem(fadeInSpec = null, fadeOutSpec = null)
                     else -> Modifier
-                }.queueScrollSpacing(list, index, momentum, rowPx)
+                }.queueScrollSpacing(list, index, momentum, rowPx, wheelAnchor)
                 QueueRow(entry, index, current == entry.id, activeDrag?.id == entry.id, ink, secondary,
                     modifier, reorder = reorder, enabled = interactive && !busy && activeDrag == null,
                     onPlay = { onPlay(entry.id) }, onRemove = { onRemove(entry.id) },
