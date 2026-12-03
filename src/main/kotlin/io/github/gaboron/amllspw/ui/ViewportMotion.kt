@@ -33,6 +33,7 @@ internal class ViewportMotion {
     private var manualOffset = 0f
     private var manualScrollPending = false
     private var manualScrollMomentum = 0f
+    private var manualScrollAnchorY: Float? = null
     private var currentOffset = 0f
     private var lastNow = System.nanoTime()
     private var stiffness = 76f
@@ -42,12 +43,15 @@ internal class ViewportMotion {
     private val scrollSpring = LyricScrollSpring()
     private val staggerSpacing = LyricStaggerSpacing()
 
-    fun scroll(delta: Float, now: Long = lastNow) {
+    fun scroll(delta: Float, now: Long = lastNow, anchorY: Float? = null) {
         seekFollow.cancel()
         if (now >= manualUntil) manualOffset = currentOffset
         manualUntil = now + 3_000_000_000
         manualOffset -= delta
-        manualScrollPending = manualScrollPending || delta != 0f
+        if (delta != 0f) {
+            manualScrollPending = true
+            manualScrollAnchorY = anchorY
+        }
     }
     fun follow() { manualUntil = 0; seekFollow.cancel() }
     fun followAfterSeek(positionMs: Long) {
@@ -212,7 +216,7 @@ internal class ViewportMotion {
         }
         val paintedPositions = if (manualScrollMomentum == 0f) null else
             spaceLyricRowsDuringScroll(FloatArray(rows.size) { rows[it].y.value }, extents, focusIndex,
-                height, spacingRowHeight, manualScrollMomentum)
+                height, spacingRowHeight, manualScrollMomentum, manualScrollAnchorY)
         rows.forEachIndexed { index, row -> row.paintY = paintedPositions?.get(index) ?: row.y.value }
         val footerStagger = (abs(groups.size - motionFocus) * 45L).coerceAtMost(270) * 1_000_000
         // Seeks retarget the current footer animation; only disabling motion skips transitions.

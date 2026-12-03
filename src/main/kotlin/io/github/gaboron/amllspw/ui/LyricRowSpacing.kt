@@ -21,15 +21,41 @@ internal fun lyricRowExtent(group: GroupLayout, backgroundSlide: Float, visible:
 
 /** Keep each lyric group intact while letting the whitespace between groups move. */
 internal fun spaceLyricRowsDuringScroll(positions: FloatArray, extents: List<LyricRowExtent?>, focus: Int,
-    viewport: Float, rowHeight: Float, momentum: Float): FloatArray {
+    viewport: Float, rowHeight: Float, momentum: Float, anchorY: Float? = null): FloatArray {
     val painted = FloatArray(positions.size) { index ->
         val y = positions[index]
         val extent = extents[index]
         val center = if (extent == null) y else y + (extent.top + extent.bottom) / 2f
-        y + scrollEdgeOffset(center, viewport, rowHeight, momentum)
+        y + 1.5f * scrollEdgeOffset(center, viewport, rowHeight, momentum)
     }
     LyricRowConstraints(extents, focus, positions).constrainPositions(painted)
+    if (anchorY != null) {
+        val shift = lyricScrollShiftAt(anchorY.coerceIn(0f, viewport), positions, painted, extents)
+        // A common correction pins the text under the pointer without changing any gap.
+        for (index in painted.indices) painted[index] -= shift
+    }
     return painted
+}
+
+/** Follow the rigid lyric group under the pointer and blend continuously across blank space. */
+private fun lyricScrollShiftAt(y: Float, positions: FloatArray, painted: FloatArray, extents: List<LyricRowExtent?>): Float {
+    var previousBottom = Float.NEGATIVE_INFINITY
+    var previousShift = 0f
+    for (index in positions.indices) {
+        val extent = extents[index] ?: continue
+        val top = positions[index] + extent.top
+        val bottom = positions[index] + extent.bottom
+        val shift = painted[index] - positions[index]
+        if (y < top) {
+            if (!previousBottom.isFinite()) return shift
+            val progress = ((y - previousBottom) / (top - previousBottom)).coerceIn(0f, 1f)
+            return previousShift + (shift - previousShift) * progress
+        }
+        if (y <= bottom) return shift
+        previousBottom = bottom
+        previousShift = shift
+    }
+    return previousShift
 }
 
 /** Constrain relative motion at painted text bounds, leaving paragraph whitespace free. */
