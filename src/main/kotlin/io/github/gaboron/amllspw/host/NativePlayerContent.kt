@@ -13,6 +13,9 @@ import com.xuncorp.spw.workshop.api.WorkshopApi
 import com.xuncorp.spw.workshop.api.hook.HookHandle
 import com.xuncorp.spw.workshop.api.UnstableSpwWorkshopApi
 import com.moriafly.salt.ui.BottomSheetState
+import com.moriafly.salt.ui.UnstableSaltUiApi
+import com.moriafly.salt.ui.window.LocalSaltWindowProperties
+import com.moriafly.salt.ui.window.SaltWindowProperties
 import io.github.gaboron.amllspw.interop.RebuiltPlayerBridge
 import io.github.gaboron.amllspw.interop.PlayerExtensionClient
 import io.github.gaboron.amllspw.ui.PlayerPage
@@ -36,7 +39,7 @@ import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 
 /** Keeps the host theme provider while selecting either its original content or the rebuilt page. */
-@OptIn(UnstableSpwWorkshopApi::class)
+@OptIn(UnstableSpwWorkshopApi::class, UnstableSaltUiApi::class)
 internal class NativePlayerContent(val target: NativePlayerTarget,
     private val loader: ClassLoader = WorkshopApi::class.java.classLoader) : AutoCloseable {
     private fun method(member: NativePlayerTarget.Member): Method {
@@ -70,8 +73,9 @@ internal class NativePlayerContent(val target: NativePlayerTarget,
     private var ownsPointer by mutableStateOf(false)
     private var ready by mutableStateOf(false)
     private var rebuildPage by mutableStateOf(false)
-    private class MountedPlayer(val sheet: Any, val window: WindowInfo) {
+    private class MountedPlayer(val sheet: Any, val window: WindowInfo, properties: SaltWindowProperties) {
         var darkBackground by mutableStateOf(true)
+        var captionProperties by mutableStateOf(properties, referentialEqualityPolicy())
     }
     private var windowPlayer by mutableStateOf<MountedPlayer?>(null)
     private var preferenceCollection: Job? = null
@@ -108,6 +112,19 @@ internal class NativePlayerContent(val target: NativePlayerTarget,
                     CaptionTheme(runtime, call.arguments)
                 }
             }.onFailure { System.err.println("AMLL: 无法接管播放页顶部按钮配色：${it.message}") }
+        }
+        // FullscreenButton selects its palette directly from the window properties.
+        target.fullscreenCaption?.let { fullscreen ->
+            runCatching {
+                val getter = fullscreen.getter
+                handles += WorkshopApi.hookRegistrar.hookMethod(getter.owner.replace('/', '.'), getter.name, emptyList()) {
+                    before { call ->
+                        val player = windowPlayer?.takeIf { it.captionProperties === call.thisObject }
+                        if (player != null && isHostCallSite(getter) { it == fullscreen.caller })
+                            captionDark(runtime, player)?.let(call::setResult)
+                    }
+                }
+            }.onFailure { System.err.println("AMLL: 无法接管全屏按钮配色：${it.message}") }
         }
         // Workshop rejects ordinary method hooks on composables. Override the native
         // material-mode getter so the host keeps its layout and content composition intact.
@@ -165,7 +182,6 @@ internal class NativePlayerContent(val target: NativePlayerTarget,
     private fun hideGlass(runtime: AmllRuntime): Boolean = rebuilding(runtime) &&
         windowPlayer?.sheet?.let { sheetExpanded.invoke(it) == true || reveal(it) > 0f } == true
 
-    @OptIn(com.moriafly.salt.ui.UnstableSaltUiApi::class)
     private fun reveal(state: Any): Float {
         val bottom = sheetBottom.invoke(state) as BottomSheetState
         if (bottom.isFullyExpanded) return 1f
@@ -202,12 +218,13 @@ internal class NativePlayerContent(val target: NativePlayerTarget,
 
     @Composable
     private fun CaptionTheme(runtime: AmllRuntime, arguments: List<Any?>) {
-        val hostDark = arguments[0] as Boolean
-        val player = windowPlayer
-        val dark = if (rebuilding(runtime) && player != null && player.window === LocalWindowInfo.current &&
-            sheetExpanded.invoke(player.sheet) == true) player.darkBackground else hostDark
+        val window = LocalWindowInfo.current
+        val dark = captionDark(runtime, windowPlayer?.takeIf { it.window === window }) ?: arguments[0] as Boolean
         theme.invoke(null, dark, arguments[1], currentComposer, 0)
     }
+
+    private fun captionDark(runtime: AmllRuntime, player: MountedPlayer?): Boolean? =
+        if (player != null && rebuilding(runtime) && sheetExpanded.invoke(player.sheet) == true) player.darkBackground else null
 
     @Composable
     fun Content(runtime: AmllRuntime, arguments: List<Any?>) {
@@ -229,10 +246,12 @@ internal class NativePlayerContent(val target: NativePlayerTarget,
         val state = currentComposer.consume(sheetLocal)
         val expanded = sheetExpanded.invoke(state) == true
         val window = LocalWindowInfo.current
+        val captionProperties = LocalSaltWindowProperties.current
+        SideEffect { windowPlayer?.takeIf { it.sheet === state }?.captionProperties = captionProperties }
         // Draw beside the scaffold in its full-window Box, below the host's title bar.
         key(state) {
             WindowPlayerPage(expanded, options.reducedMotion, window.containerSize, windowPlayer?.sheet === state,
-                onMount = { windowPlayer = MountedPlayer(state, window) },
+                onMount = { windowPlayer = MountedPlayer(state, window, captionProperties) },
                 onUnmount = { if (windowPlayer?.sheet === state) windowPlayer = null }) { interactive ->
                 PlayerTheme {
                     RebuiltPage(runtime, interactive) { dark ->
