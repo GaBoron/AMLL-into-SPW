@@ -45,9 +45,9 @@ internal class NativePlayerContent(val target: NativePlayerTarget,
     }
     private val original = method(target.page)
     private val theme = method(target.theme)
-    private val queue = target.queue?.let { runCatching { method(it) }.onFailure { error ->
+    private val queue = runCatching { NativePlayerQueue(loader) }.onFailure { error ->
         System.err.println("AMLL: 播放列表不可用：${error.message}")
-    }.getOrNull() }
+    }.getOrNull()
     private val moreMenu = target.moreMenu?.let { menu ->
         runCatching { NativeMoreMenu(menu, loader, ::method) }.onFailure { error ->
             System.err.println("AMLL: 播放器更多菜单不可用：${error.message}")
@@ -270,11 +270,10 @@ internal class NativePlayerContent(val target: NativePlayerTarget,
                 } else PlayerMediaButton("更多", "icon_more", size, size * .72f, enabled = false) {}
             },
             queue = { side, iconSize ->
-                val queueContent = queue
-                if (queueContent != null) NativePlayerPopup("播放列表", "queue", side, iconSize,
-                    presentation.trackKey.isNotBlank() && !presentation.externalPlayback, options.reducedMotion,
-                    width = 400.dp) { state ->
-                    queueContent.invoke(null, state, currentComposer, 0)
+                val localQueue = queue
+                if (localQueue != null) NativePlayerPopup("播放列表", "queue", side, iconSize,
+                    !presentation.externalPlayback, options.reducedMotion, width = 420.dp) {
+                    NativeQueueContent(localQueue, runtime, options.reducedMotion)
                 }
                 else PlayerMediaButton("播放列表", "queue", side, iconSize, enabled = false) {}
             },

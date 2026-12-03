@@ -10,6 +10,7 @@ object RegressionChecks {
         verifyPlayerExtensions()
         verifyGlassSubmenuMotion()
         verifyPlayerMoreMenu()
+        verifyPlayerQueue()
         verifyPlayerFirstRender()
         verifyImmersiveCover()
         verifyPlayerFeedback()

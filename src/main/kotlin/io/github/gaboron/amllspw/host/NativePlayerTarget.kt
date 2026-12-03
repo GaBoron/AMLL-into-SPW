@@ -10,7 +10,6 @@ internal data class NativePlayerTarget(
     val page: Member,
     val caller: String,
     val theme: Member,
-    val queue: Member?,
     val chrome: List<Chrome>,
     val glassEnabled: Member,
     val glassCaller: Member,
@@ -55,14 +54,12 @@ internal data class NativePlayerTarget(
         private const val COMPOSER = "Landroidx/compose/runtime/Composer;"
         private const val LOCAL = "()Landroidx/compose/runtime/ProvidableCompositionLocal;"
         private const val SHEET_STATE = "com/xuncorp/voxzen/ui/component/PlayerSheetState"
-        private const val POPUP_STATE = "Lcom/moriafly/salt/ui/popup/PopupState;"
         private const val MORE = "com.xuncorp.voxzen.ui.player.popup.PlayerMoreMenuFlyout (PlayerMoreMenuFlyout.kt:"
-        private const val QUEUE = "com.xuncorp.voxzen.ui.player.queue.PlaybackQueuePopup (PlaybackQueuePopup.kt:"
         private const val LIBRARY_MENU = "com.xuncorp.voxzen.ui.screen.track.popupmenu.MultipleTrackPopupMenu ("
         private const val TRACK = "Lcom/xuncorp/voxzen/data/entity/Track;"
         private const val NAVIGATOR = "Lcom/xuncorp/voxzen/ui/navigation/Navigator;"
         private const val MENU_SCOPE = "Lcom/moriafly/salt/ui/popup/PopupMenuScope;"
-        private val markers = listOf(PAGE, SHEET, SHEET_SCAFFOLD, THEME, SURFACE, WINDOW, GLASS, COVER, MINI, MORE, QUEUE, LIBRARY_MENU)
+        private val markers = listOf(PAGE, SHEET, SHEET_SCAFFOLD, THEME, SURFACE, WINDOW, GLASS, COVER, MINI, MORE, LIBRARY_MENU)
         private val autoHidePointer = Member(
             "com/xuncorp/voxzen/util/AppConfig", "getAutoHideMousePointerOnPlaybackScreen", "()Z",
         )
@@ -177,7 +174,7 @@ internal data class NativePlayerTarget(
                     body.calls.any { it.target == bottom } && body.calls.any { it.target == progress } }) {
                     "播放页滑动进度来源已改变"
                 }
-                NativePlayerTarget(page.member, caller.member.owner, theme.member, queue(bodies), listOf(
+                NativePlayerTarget(page.member, caller.member.owner, theme.member, listOf(
                     Chrome(coverContent, cover.member.owner),
                     Chrome(theme.member, mini.member.owner),
                 ), glassEnabled, glassSite.member, local, expanded, bottom, progress, moreMenu(jar, bodies),
@@ -206,21 +203,6 @@ internal data class NativePlayerTarget(
             if (!readsSetting(surface)) return null
             return PointerSetting(autoHidePointer, setOf(surface.member, window.member))
         }
-
-        private fun queue(bodies: List<Body>): Member? = runCatching {
-            val entry = bodies.marked(QUEUE)
-            val descriptor = "(${POPUP_STATE}${COMPOSER}I)V"
-            require(entry.member.descriptor == descriptor && entry.access and Opcodes.ACC_STATIC != 0)
-
-            // Render the stateful native queue content in the rebuilt player's existing popup.
-            bodies.single { body ->
-                body.member.owner == entry.member.owner && body.member.descriptor ==
-                    "(${POPUP_STATE}Landroidx/compose/foundation/layout/ColumnScope;${COMPOSER}I)Lkotlin/Unit;"
-            }.calls.single { call ->
-                call.opcode == Opcodes.INVOKESTATIC && call.target.owner == entry.member.owner &&
-                    call.target.descriptor == descriptor
-            }.target
-        }.onFailure { System.err.println("AMLL: 播放列表不可用：${it.message}") }.getOrNull()
 
         private fun moreMenu(jar: JarFile, bodies: List<Body>): MoreMenu? = runCatching {
             val flyout = bodies.marked(MORE)

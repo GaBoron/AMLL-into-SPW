@@ -1,0 +1,51 @@
+package io.github.gaboron.amllspw.host
+
+import androidx.compose.runtime.*
+import io.github.gaboron.amllspw.ui.PlayerQueue
+import io.github.gaboron.amllspw.ui.PlayerQueuePanel
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.launch
+
+@Composable
+internal fun NativeQueueContent(host: NativePlayerQueue, runtime: AmllRuntime, reducedMotion: Boolean) {
+    var queue by remember(host) { mutableStateOf<PlayerQueue?>(null) }
+    var loadFailed by remember(host) { mutableStateOf(false) }
+    var error by remember(host) { mutableStateOf<String?>(null) }
+    var busy by remember(host) { mutableStateOf(false) }
+    val scope = rememberCoroutineScope()
+    LaunchedEffect(host) {
+        try {
+            host.observe().collect { queue = it }
+        } catch (failure: CancellationException) {
+            throw failure
+        } catch (failure: Exception) {
+            loadFailed = true
+            System.err.println("AMLL: 播放列表读取失败：${failure.message}")
+        }
+    }
+
+    fun run(action: suspend () -> Unit) {
+        if (busy || loadFailed) return
+        busy = true
+        error = null
+        scope.launch {
+            try {
+                check(runtime.localPlaybackAvailable())
+                action()
+            } catch (failure: CancellationException) {
+                throw failure
+            } catch (failure: Exception) {
+                error = "播放列表操作未完成，请重试"
+                System.err.println("AMLL: 播放列表操作失败：${failure.message}")
+            } finally {
+                busy = false
+            }
+        }
+    }
+
+    PlayerQueuePanel(queue, busy || loadFailed, if (loadFailed) "无法读取播放列表" else error, reducedMotion,
+        onPlay = { id -> run { host.play(id) } },
+        onRemove = { id -> run { host.remove(id) } },
+        onMove = { original, request -> run { host.move(original, request) } },
+        onClear = { original -> run { host.clear(original) } })
+}
