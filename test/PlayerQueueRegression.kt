@@ -44,10 +44,11 @@ internal fun verifyPlayerQueue() {
     val moves = mutableListOf<PlayerQueueMove>()
     val mounted = mutableStateOf(true)
     val displayed = mutableStateOf(queue)
+    val reducedMotion = mutableStateOf(true)
     val rememberedActual = mutableStateOf(true)
     var cleared: List<PlayerQueueEntry>? = null
     val scene = ImageComposeScene(width = 420, height = 480) {
-        if (mounted.value) PlayerQueuePanel(displayed.value, busy = false, error = null, reducedMotion = true,
+        if (mounted.value) PlayerQueuePanel(displayed.value, busy = false, error = null, reducedMotion = reducedMotion.value,
             showActual = rememberedActual.value, onOrderChange = { rememberedActual.value = it },
             onPlay = { selections += it }, onRemove = {},
             onMove = { expected, request ->
@@ -117,10 +118,13 @@ internal fun verifyPlayerQueue() {
         check(!rememberedActual.value && selections.size == 3) { "Swiping right must switch to original order" }
 
         displayed.value = queue.copy(random = false)
+        reducedMotion.value = false
         draw()
         drag(382f, 69f, 153f, PointerType.Mouse)
         val expected = PlayerQueueMove(original[0].id, original[2].id)
         check(moves == listOf(expected)) { "Mouse drag issued the wrong queue move: $moves" }
+        reducedMotion.value = true
+        draw()
 
         drag(92f, 214f, 64f, PointerType.Touch)
         check(moves.size == 1 && selections.size == 3) { "Touch scrolling started a move or played a row" }
@@ -139,6 +143,7 @@ internal fun verifyPlayerQueue() {
         reopen()
         drag(382f, 69f, 153f, PointerType.Stylus, hold = true)
         check(moves == listOf(expected, expected)) { "Pen hold and drag did not issue the same queue move: $moves" }
+        reopen()
         drag(382f, 69f, 153f, PointerType.Touch, hold = true)
         check(moves == listOf(expected, expected, expected)) { "Touch hold and drag did not reorder the queue: $moves" }
         tap(390f, 23f)
@@ -151,7 +156,86 @@ internal fun verifyPlayerQueue() {
     verifyQueueOrderMotion()
     verifyQueueScrollSpacing()
     verifyQueueActionMotion()
-    println("Player queue: remembered order, 14-row height, stagger, scroll spacing, pointer gestures and action transitions passed")
+    verifyQueueDragPreview()
+    println("Player queue: remembered order, 14-row height, scroll motion, action transitions and live drag preview passed")
+}
+
+private fun verifyQueueDragPreview() {
+    val original = List(24) { index ->
+        val title = when (index) {
+            0 -> "WWWWWWWWWWWW"
+            1 -> "MMMMMMMM"
+            else -> "Track ${index + 1}"
+        }
+        PlayerQueueEntry("track-$index", title, "")
+    }
+    val queue = mutableStateOf(PlayerQueue(original, original, null, random = false))
+    val busy = mutableStateOf(false)
+    val moves = mutableListOf<PlayerQueueMove>()
+    val scene = ImageComposeScene(width = 420, height = 480) {
+        PlayerQueuePanel(queue.value, busy.value, error = null, reducedMotion = false, showActual = false,
+            onOrderChange = {}, onPlay = {}, onRemove = {}, onClear = {}, onMove = { expected, move ->
+                check(expected == queue.value.original) { "Dropping submitted the visual preview as the host snapshot" }
+                moves += move
+                busy.value = true
+            })
+    }
+    try {
+        var frame = 0L
+        var eventTime = 0L
+        fun render() = scene.render(frame.also { frame += 16_666_667L })
+        fun draw(n: Int) = repeat(n) { render().close() }
+        fun mouse(event: PointerEventType, y: Float) {
+            eventTime += 20
+            scene.sendPointerEvent(event, Offset(382f, y), type = PointerType.Mouse, timeMillis = eventTime,
+                buttons = PointerButtons(isPrimaryPressed = event != PointerEventType.Release),
+                button = if (event == PointerEventType.Move) null else PointerButton.Primary)
+            draw(1)
+        }
+        fun titleVisible(xs: IntRange, center: Int): Boolean = render().use { image ->
+            Bitmap.makeFromImage(image).use { pixels ->
+                xs.any { x -> (center - 9..center + 9).any { y ->
+                    val color = pixels.getColor(x, y)
+                    (color ushr 24) > 180 && ((color ushr 16) and 255) > 200
+                } }
+            }
+        }
+
+        draw(4)
+        check(titleVisible(176..197, 72)) { "The dragged title fixture must be visible before pickup" }
+        mouse(PointerEventType.Press, 69f)
+        mouse(PointerEventType.Move, 190f)
+        draw(24)
+        check(titleVisible(176..197, 193) && !titleVisible(176..197, 72) && titleVisible(115..141, 72)) {
+            "The grabbed song did not follow the mouse while its neighbor filled the vacated position"
+        }
+        check(moves.isEmpty()) { "Previewing a new order sent a playback command before release" }
+        mouse(PointerEventType.Move, 69f)
+        draw(24)
+        mouse(PointerEventType.Release, 69f)
+        check(moves.isEmpty() && titleVisible(176..197, 72)) { "Returning the song to its starting slot reordered it" }
+
+        mouse(PointerEventType.Press, 69f)
+        mouse(PointerEventType.Move, 190f)
+        mouse(PointerEventType.Release, 190f)
+        check(moves == listOf(PlayerQueueMove(original[0].id, original[3].id))) { "The preview and drop target diverged: $moves" }
+        draw(10)
+        check(titleVisible(176..197, 176)) { "The lifted song snapped back while the host was confirming the move" }
+        val reordered = listOf(original[1], original[2], original[0]) + original.drop(3)
+        queue.value = PlayerQueue(reordered, reordered, null, random = false)
+        busy.value = false
+        draw(8)
+
+        mouse(PointerEventType.Press, 173f)
+        mouse(PointerEventType.Move, 479f)
+        draw(130)
+        mouse(PointerEventType.Release, 479f)
+        check(moves.lastOrNull() == PlayerQueueMove(original[0].id, null) && moves.size == 2) {
+            "Dragging at the viewport edge did not scroll and place the same song at the tail: $moves"
+        }
+    } finally {
+        scene.close()
+    }
 }
 
 private fun verifyQueueScrollSpacing() {

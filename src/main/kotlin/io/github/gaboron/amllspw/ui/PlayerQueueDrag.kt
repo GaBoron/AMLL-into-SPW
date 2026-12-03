@@ -16,7 +16,28 @@ import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.unit.dp
 import kotlin.math.abs
 
-internal data class PlayerQueueDrag(val id: String, val y: Float)
+internal data class PlayerQueueDrag(
+    val entry: PlayerQueueEntry, val from: Int, val centerOffset: Float, val y: Float,
+) {
+    val centerY: Float get() = y + centerOffset
+
+    fun preview(layout: LazyListLayoutInfo): QueueReorderPreview {
+        val slot = layout.queueSlot(centerY) ?: from
+        return QueueReorderPreview(from, if (slot > from) slot - 1 else slot)
+    }
+}
+
+internal data class QueueReorderPreview(val from: Int, val to: Int) {
+    fun sourceIndex(index: Int): Int = when {
+        index == to -> from
+        from < to && index in from until to -> index + 1
+        to < from && index in (to + 1)..from -> index - 1
+        else -> index
+    }
+
+    fun move(entries: List<PlayerQueueEntry>): PlayerQueueMove? =
+        queueMoveAt(entries, entries[from].id, if (to > from) to + 1 else to)
+}
 
 internal val queueHandleWidth = 48.dp
 
@@ -24,7 +45,7 @@ internal fun Modifier.queueDrag(
     entries: List<PlayerQueueEntry>,
     list: LazyListState,
     onDrag: (PlayerQueueDrag?) -> Unit,
-    onDrop: (PlayerQueueMove) -> Unit,
+    onDrop: (QueueReorderPreview, PlayerQueueMove) -> Unit,
 ): Modifier = pointerInput(entries, list) {
     val handle = queueHandleWidth.toPx()
     awaitEachGesture {
@@ -32,32 +53,35 @@ internal fun Modifier.queueDrag(
         if (down.position.x < size.width - handle) return@awaitEachGesture
         val row = list.layoutInfo.visibleItemsInfo.firstOrNull { down.position.y >= it.offset && down.position.y < it.offset + it.size }
             ?: return@awaitEachGesture
-        val id = entries.getOrNull(row.index)?.id ?: return@awaitEachGesture
+        val entry = entries.getOrNull(row.index) ?: return@awaitEachGesture
 
         val mouse = down.type == PointerType.Mouse
         if (mouse && !currentEvent.buttons.isPrimaryPressed) return@awaitEachGesture
         // Touch and pen can start an ordinary scroll even over the handle. Hold it to claim
         // the gesture. A mouse can pick up the handle as soon as it moves vertically.
+        val pickup = PlayerQueueDrag(entry, row.index, row.offset + row.size / 2f - down.position.y, down.position.y)
         var dragging = !mouse
         if (mouse) down.consume()
         else {
             val held = awaitLongPressOrCancellation(down.id) ?: return@awaitEachGesture
             if (held.id != down.id || currentEvent.changes.any { it.id != down.id && it.pressed }) return@awaitEachGesture
-            onDrag(PlayerQueueDrag(id, held.position.y))
+            onDrag(pickup.copy(y = held.position.y))
         }
         try {
             while (true) {
                 val event = awaitPointerEvent(PointerEventPass.Initial)
                 val change = event.changes.singleOrNull { it.id == down.id } ?: break
                 if (event.changes.any { it.id != down.id && it.pressed }) break
+                if (change.isConsumed) break
                 if (change.changedToUpIgnoreConsumed()) {
                     if (dragging) {
                         change.consume()
-                        list.layoutInfo.queueSlot(change.position.y)?.let { slot -> queueMoveAt(entries, id, slot)?.let(onDrop) }
+                        val preview = pickup.copy(y = change.position.y).preview(list.layoutInfo)
+                        preview.move(entries)?.let { onDrop(preview, it) }
                     }
                     break
                 }
-                if (!change.pressed || change.isConsumed) break
+                if (!change.pressed) break
                 if (!dragging) {
                     val distance = change.position - down.position
                     if (abs(distance.x) > viewConfiguration.touchSlop && abs(distance.x) > abs(distance.y)) break
@@ -65,7 +89,7 @@ internal fun Modifier.queueDrag(
                     dragging = true
                 }
                 change.consume()
-                onDrag(PlayerQueueDrag(id, change.position.y))
+                onDrag(pickup.copy(y = change.position.y))
             }
         } finally {
             onDrag(null)

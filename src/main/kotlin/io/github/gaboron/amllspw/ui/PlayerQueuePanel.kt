@@ -26,7 +26,6 @@ import androidx.compose.foundation.interaction.collectIsHoveredAsState
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListState
-import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollbarAdapter
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -36,10 +35,12 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.clipToBounds
+import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.CustomAccessibilityAction
 import androidx.compose.ui.semantics.Role
@@ -53,6 +54,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import kotlinx.coroutines.delay
 
 private val queueRowHeight = 52.dp
 private const val queueMaxVisibleRows = 14
@@ -164,49 +166,66 @@ private fun QueueTrackList(
     onPlay: (String) -> Unit, onRemove: (String) -> Unit, onMove: (List<PlayerQueueEntry>, PlayerQueueMove) -> Unit,
 ) {
     val canReorder = interactive && reorder && !busy
-    val activeDrag = drag?.takeIf { canReorder }
+    val activeDrag = drag?.takeIf { canReorder && entries.getOrNull(it.from)?.id == it.entry.id }
     val latestMove by rememberUpdatedState(onMove)
     val latestDrag by rememberUpdatedState(activeDrag)
+    var dropped by remember(entries, list, reducedMotion) { mutableStateOf<QueueReorderPreview?>(null) }
+    val dragPreview by remember(list) { derivedStateOf { latestDrag?.preview(list.layoutInfo) } }
+    val preview = (dragPreview ?: dropped)?.takeIf { it.from != it.to }
+    var lastPreview by remember(list) { mutableStateOf<QueueReorderPreview?>(null) }
+    SideEffect {
+        if (preview != lastPreview) {
+            // Keep the viewport at the same slot when a different key moves into its first row.
+            list.requestScrollToItem(list.firstVisibleItemIndex, list.firstVisibleItemScrollOffset)
+            lastPreview = preview
+        }
+    }
+    LaunchedEffect(dropped, busy) {
+        if (dropped != null && !busy) {
+            // The host snapshot can arrive after its command returns.
+            delay(180)
+            dropped = null
+        }
+    }
     val density = LocalDensity.current
     val edge = with(density) { queueHandleWidth.toPx() }
     val rowPx = with(density) { queueRowHeight.roundToPx().toFloat() }
     val scrollMotion = interactive && !reducedMotion && !orderMoving && activeDrag == null
     val momentum = rememberQueueScrollMomentum(list, scrollMotion, rowPx)
     val wheelAnchor = remember(list) { mutableStateOf<Float?>(null) }
-    val insertion by remember(entries, list) {
-        derivedStateOf {
-            val position = latestDrag ?: return@derivedStateOf null
-            val layout = list.layoutInfo
-            val slot = layout.queueSlot(position.y) ?: return@derivedStateOf null
-            if (queueMoveAt(entries, position.id, slot) == null) return@derivedStateOf null
-            val rows = layout.visibleItemsInfo
-            (rows.firstOrNull { it.index == slot }?.offset ?: rows.last().let { it.offset + it.size })
-                .coerceIn(layout.viewportStartOffset + 1, (layout.viewportEndOffset - 1).coerceAtLeast(layout.viewportStartOffset + 1))
-        }
-    }
     LaunchedEffect(activeDrag != null, list, edge) {
         if (activeDrag != null) list.scrollQueueWhileDragging(edge) { latestDrag?.y }
     }
 
     val semantics = if (interactive) Modifier else Modifier.semantics { hideFromAccessibility() }
-    val wheelInput = if (scrollMotion) Modifier.queueWheelAnchor(wheelAnchor) else Modifier
+    // Keep the observer attached for the lifetime of the pointer gesture.
+    val wheelInput = if (interactive && !reducedMotion) Modifier.queueWheelAnchor(wheelAnchor) else Modifier
+    val rowActions = interactive && !busy && activeDrag == null && dropped == null
+    val gestures = if (canReorder && dropped == null) Modifier.queueDrag(entries, list, onDrag) { destination, move ->
+        dropped = destination
+        latestMove(entries, move)
+    } else Modifier
     Box(Modifier.fillMaxSize().then(semantics).then(wheelInput)) {
-        val gestures = if (canReorder) Modifier.queueDrag(entries, list, onDrag, { latestMove(entries, it) })
-            else Modifier
         LazyColumn(Modifier.fillMaxSize().padding(end = queueScrollbarGutter).then(gestures),
             state = list, userScrollEnabled = interactive) {
-            itemsIndexed(entries, key = { _, entry -> entry.id }) { index, entry ->
+            items(entries.size, key = { entries[preview?.sourceIndex(it) ?: it].id }) { index ->
+                val entry = entries[preview?.sourceIndex(index) ?: index]
                 val placement = if (reducedMotion || orderMoving) Modifier
                     else Modifier.animateItem(fadeInSpec = tween(150), fadeOutSpec = tween(175))
-                val slide = if (orderPhase == null) Modifier else Modifier.queueOrderSlide(orderPhase, orderDirection, list, index)
-                val modifier = placement.then(slide).queueScrollSpacing(list, index, momentum, rowPx, wheelAnchor)
-                QueueRow(entry, index, current == entry.id, activeDrag?.id == entry.id, ink, secondary,
-                    modifier, reorder = reorder, enabled = interactive && !busy && activeDrag == null,
-                    reducedMotion = reducedMotion, locatePulse = locatePulse,
-                    onPlay = { onPlay(entry.id) }, onRemove = { onRemove(entry.id) },
-                    moveUp = { queueMoveAt(entries, entry.id, index - 1)?.let { onMove(entries, it) } },
-                    moveDown = { queueMoveAt(entries, entry.id, index + 2)?.let { onMove(entries, it) } },
-                    canMoveUp = canReorder && index > 0, canMoveDown = canReorder && index < entries.lastIndex)
+                if (entry.id == activeDrag?.entry?.id) {
+                    Spacer(placement.fillMaxWidth().height(queueRowHeight))
+                } else {
+                    val slide = if (orderPhase == null) Modifier
+                        else Modifier.queueOrderSlide(orderPhase, orderDirection, list, index)
+                    val modifier = placement.then(slide).queueScrollSpacing(list, index, momentum, rowPx, wheelAnchor)
+                    QueueRow(entry, index, current == entry.id, ink, secondary, modifier,
+                        reorder = reorder, enabled = rowActions, reducedMotion = reducedMotion, locatePulse = locatePulse,
+                        onPlay = { onPlay(entry.id) }, onRemove = { onRemove(entry.id) },
+                        moveUp = { queueMoveAt(entries, entry.id, index - 1)?.let { onMove(entries, it) } },
+                        moveDown = { queueMoveAt(entries, entry.id, index + 2)?.let { onMove(entries, it) } },
+                        canMoveUp = rowActions && canReorder && index > 0,
+                        canMoveDown = rowActions && canReorder && index < entries.lastIndex)
+                }
             }
         }
         if (interactive && (list.canScrollBackward || list.canScrollForward)) {
@@ -215,11 +234,15 @@ private fun QueueTrackList(
                 style = style.copy(unhoverColor = ink.copy(alpha = .44f), hoverColor = secondary,
                     hoverDurationMillis = if (reducedMotion) 0 else style.hoverDurationMillis))
         }
-        if (activeDrag != null) Canvas(Modifier.matchParentSize()) {
-            insertion?.toFloat()?.let { y ->
-                drawLine(ink, Offset(6.dp.toPx(), y), Offset(size.width - 12.dp.toPx(), y),
-                    strokeWidth = 2.dp.toPx(), cap = StrokeCap.Round)
-            }
+        if (activeDrag != null) {
+            val surface = if (LocalPlayerGlassDark.current) Color(0xff373740) else Color(0xfff4f4f8)
+            val lifted = Modifier.padding(end = queueScrollbarGutter)
+                .graphicsLayer { translationY = (latestDrag?.centerY ?: activeDrag.centerY) - rowPx / 2f }
+                .shadow(5.dp, queueRowShape).background(surface, queueRowShape)
+                .semantics { hideFromAccessibility() }
+            QueueRow(activeDrag.entry, preview?.to ?: activeDrag.from, current == activeDrag.entry.id, ink, secondary,
+                lifted, reorder = true, enabled = false, reducedMotion = reducedMotion, locatePulse = locatePulse,
+                onPlay = {}, onRemove = {}, moveUp = {}, moveDown = {}, canMoveUp = false, canMoveDown = false)
         }
     }
 }
@@ -234,14 +257,14 @@ private fun QueueLabelButton(label: String, ink: Color, enabled: Boolean = true,
 }
 
 @Composable
-private fun QueueRow(entry: PlayerQueueEntry, index: Int, current: Boolean, dragging: Boolean,
+private fun QueueRow(entry: PlayerQueueEntry, index: Int, current: Boolean,
     ink: Color, secondary: Color, modifier: Modifier, reorder: Boolean, enabled: Boolean,
     reducedMotion: Boolean, locatePulse: State<Float>,
     onPlay: () -> Unit, onRemove: () -> Unit, moveUp: () -> Unit, moveDown: () -> Unit,
     canMoveUp: Boolean, canMoveDown: Boolean) {
     val playingFill by animateFloatAsState(if (current) .115f else 0f,
         if (reducedMotion) snap() else tween(180), label = "Playing row highlight")
-    val fill = if (dragging) .19f else playingFill + if (current) locatePulse.value * .16f else 0f
+    val fill = playingFill + if (current) locatePulse.value * .16f else 0f
     Row(modifier.fillMaxWidth().height(queueRowHeight).clip(queueRowShape).background(ink.copy(alpha = fill)),
         verticalAlignment = Alignment.CenterVertically) {
         val label = entry.title.ifBlank { "未知曲目" }
