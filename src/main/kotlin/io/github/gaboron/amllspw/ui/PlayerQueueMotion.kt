@@ -15,7 +15,6 @@ import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.flow.collectLatest
 import kotlin.math.abs
-import kotlin.math.exp
 
 internal const val queueOrderMotionMillis = 260
 internal val queueScrollbarGutter = 9.dp
@@ -72,17 +71,14 @@ internal fun rememberQueueScrollMomentum(list: LazyListState, enabled: Boolean, 
         fun position() = list.firstVisibleItemIndex * rowHeight + list.firstVisibleItemScrollOffset
         snapshotFlow { list.isScrollInProgress }.collectLatest { scrolling ->
             if (!scrolling && momentum.floatValue == 0f) return@collectLatest
-            val response = if (scrolling) .045f else .075f
             var lastTime = withFrameNanos { it }
             var lastPosition = position()
             do {
                 withFrameNanos { now ->
                     val elapsed = ((now - lastTime) / 1_000_000_000f).coerceIn(.001f, .05f)
                     val next = position()
-                    val target = if (scrolling) ((next - lastPosition) / (elapsed * rowHeight * 17f)).coerceIn(-1f, 1f)
-                        else 0f
-                    val blend = 1f - exp(-elapsed / response)
-                    momentum.floatValue += (target - momentum.floatValue) * blend
+                    momentum.floatValue = scrollEdgeMomentum(momentum.floatValue, next - lastPosition, elapsed,
+                        rowHeight, scrolling)
                     lastPosition = next
                     lastTime = now
                 }
@@ -93,16 +89,6 @@ internal fun rememberQueueScrollMomentum(list: LazyListState, enabled: Boolean, 
     return momentum
 }
 
-/** Pull the middle forward, with compressed spacing at the exit and stretched spacing at the entrance. */
-internal fun queueScrollOffset(center: Float, viewport: Float, rowHeight: Float, momentum: Float): Float {
-    val edge = minOf(viewport * .45f, rowHeight * 2.5f)
-    if (edge <= 0f || momentum == 0f) return 0f
-    val fromExit = if (momentum > 0f) center else viewport - center
-    val exit = (1f - fromExit / edge).coerceIn(0f, 1f)
-    val entrance = (1f - (viewport - fromExit) / edge).coerceIn(0f, 1f)
-    return momentum * edge * (.15f * exit * exit + .26f * entrance * entrance - .175f)
-}
-
 internal fun Modifier.queueScrollSpacing(
     list: LazyListState, index: Int, momentum: FloatState, rowHeight: Float,
 ): Modifier =
@@ -110,6 +96,6 @@ internal fun Modifier.queueScrollSpacing(
         val amount = momentum.floatValue
         translationY = if (amount == 0f) 0f else {
             val center = (index - list.firstVisibleItemIndex + .5f) * rowHeight - list.firstVisibleItemScrollOffset
-            queueScrollOffset(center, list.layoutInfo.viewportSize.height.toFloat(), rowHeight, amount)
+            scrollEdgeOffset(center, list.layoutInfo.viewportSize.height.toFloat(), rowHeight, amount)
         }
     }

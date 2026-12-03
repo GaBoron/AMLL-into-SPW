@@ -19,8 +19,21 @@ internal fun lyricRowExtent(group: GroupLayout, backgroundSlide: Float, visible:
     return if (top.isFinite()) LyricRowExtent(top, bottom) else null
 }
 
+/** Keep each lyric group intact while letting the whitespace between groups move. */
+internal fun spaceLyricRowsDuringScroll(positions: FloatArray, extents: List<LyricRowExtent?>, focus: Int,
+    viewport: Float, rowHeight: Float, momentum: Float): FloatArray {
+    val painted = FloatArray(positions.size) { index ->
+        val y = positions[index]
+        val extent = extents[index]
+        val center = if (extent == null) y else y + (extent.top + extent.bottom) / 2f
+        y + scrollEdgeOffset(center, viewport, rowHeight, momentum)
+    }
+    LyricRowConstraints(extents, focus, positions).constrainPositions(painted)
+    return painted
+}
+
 /** Constrain relative motion at painted text bounds, leaving paragraph whitespace free. */
-internal class LyricRowConstraints(extents: List<LyricRowExtent?>, focus: Int) {
+internal class LyricRowConstraints(extents: List<LyricRowExtent?>, focus: Int, unshifted: FloatArray? = null) {
     private val indices = extents.indices.filter { extents[it] != null }
     private val separation = DoubleArray(indices.size)
     // The current lead has more inertia when a genuinely crowded pair shares an impulse.
@@ -28,10 +41,15 @@ internal class LyricRowConstraints(extents: List<LyricRowExtent?>, focus: Int) {
 
     init {
         for (i in 1 until indices.size) {
-            val upper = extents[indices[i - 1]]!!
-            val lower = extents[indices[i]]!!
+            val upperIndex = indices[i - 1]
+            val lowerIndex = indices[i]
+            val upper = extents[upperIndex]!!
+            val lower = extents[lowerIndex]!!
             // Leave a small ink gap while allowing the larger paragraph spacing to breathe.
-            separation[i] = separation[i - 1] + maxOf(0f, upper.bottom - lower.top + 4f)
+            val preferred = maxOf(0f, upper.bottom - lower.top + 4f)
+            // A paint-only effect must not make an in-flight layout reveal spread out.
+            val required = if (unshifted == null) preferred else minOf(preferred, unshifted[lowerIndex] - unshifted[upperIndex])
+            separation[i] = separation[i - 1] + required
         }
     }
 

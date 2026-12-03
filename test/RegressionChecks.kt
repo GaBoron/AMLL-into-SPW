@@ -7,6 +7,7 @@ object RegressionChecks {
         verifyFooterProtocol()
         verifyConcurrentFooterUpdate()
         verifyHostLyricsAvailability()
+        verifyLyricManualScroll()
         verifyPlayerExtensions()
         verifyGlassSubmenuMotion()
         verifyPlayerMoreMenu()

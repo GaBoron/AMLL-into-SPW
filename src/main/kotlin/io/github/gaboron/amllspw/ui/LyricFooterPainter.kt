@@ -13,10 +13,11 @@ internal class LyricFooterPainter : AutoCloseable {
     private val textBlur = LyricTextBlur()
 
     fun DrawScope.paintFooter(layout: LyricFooterLayout?, motion: LyricFooterMotion, left: Float, color: Color,
-        visibility: Float = 1f) {
-        if (layout == null || visibility <= 0f || motion.y + layout.height < -60 || motion.y > size.height + 60) return
+        visibility: Float = 1f, scrollShift: Float = 0f) {
+        val top = motion.y + scrollShift
+        if (layout == null || visibility <= 0f || top + layout.height < -60 || top > size.height + 60) return
         for (row in layout.rows) {
-            val y = motion.y + layout.padding + row.top
+            val y = top + layout.padding + row.top
             if (y + row.text.size.height < -60 || y > size.height + 60) continue
             translate(left, y) {
                 val padding = MAX_LYRIC_BLUR_RADIUS * 3f

@@ -55,13 +55,13 @@ internal fun PlayerQueueHeader(
                     if (count != null) BasicText("$count 首", Modifier.padding(start = 9.dp), style = countStyle, maxLines = 1)
                 }
             }
+            if (orderMotion != null) {
+                QueueOrderSwitch(orderMotion, reducedMotion, ink, compact, onOrderChange)
+                if (onLocate != null || onClear != null) Spacer(Modifier.width(5.dp))
+            }
             CompositionLocalProvider(LocalPlayerColor provides ink) {
                 if (onLocate != null) QueueHeaderButton("定位当前曲目", QueueHeaderIcon.Locate, canLocate, reducedMotion, onLocate)
                 if (onClear != null) QueueHeaderButton("清空播放列表", QueueHeaderIcon.Clear, canClear, reducedMotion, onClear)
-            }
-            if (orderMotion != null) {
-                Spacer(Modifier.width(5.dp))
-                QueueOrderSwitch(orderMotion, reducedMotion, ink, compact, onOrderChange)
             }
         }
     }

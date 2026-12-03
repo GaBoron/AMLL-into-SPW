@@ -22,8 +22,8 @@ import io.github.gaboron.amllspw.ui.PlayerQueueEntry
 import io.github.gaboron.amllspw.ui.PlayerQueueMove
 import io.github.gaboron.amllspw.ui.PlayerQueuePanel
 import io.github.gaboron.amllspw.ui.queueMoveAt
-import io.github.gaboron.amllspw.ui.queueScrollOffset
 import io.github.gaboron.amllspw.ui.rememberQueueScrollMomentum
+import io.github.gaboron.amllspw.ui.scrollEdgeOffset
 import org.jetbrains.skia.Bitmap
 
 internal fun verifyPlayerQueue() {
@@ -82,7 +82,7 @@ internal fun verifyPlayerQueue() {
         repeat(3) { draw() }
         tap(96f, 72f)
         check(selections.lastOrNull() == original.last().id) { "The random view must play the host's first shuffled entry" }
-        tap(312f, 23f)
+        tap(266f, 23f)
         tap(96f, 72f)
         check(selections.lastOrNull() == original.first().id) { "Switching to original order must keep row actions aligned" }
         drag(382f, 72f, 156f, PointerType.Mouse)
@@ -151,7 +151,7 @@ internal fun verifyPlayerQueue() {
 private fun verifyQueueScrollSpacing() {
     val viewport = 416f
     val height = 52f
-    fun offset(y: Float, direction: Float) = queueScrollOffset(y, viewport, height, direction)
+    fun offset(y: Float, direction: Float) = scrollEdgeOffset(y, viewport, height, direction)
     fun gap(y: Float, direction: Float) = height + offset(y + height, direction) - offset(y, direction)
     check(gap(10f, 1f) in 34f..44f && gap(350f, 1f) > 64f) { "Scrolling down did not compress the exit and open the entrance" }
     check(gap(10f, -1f) > 64f && gap(350f, -1f) in 34f..44f) { "Reversing the scroll did not swap the two edges" }
@@ -209,7 +209,7 @@ private fun verifyQueueOrderMotion() {
                 }
             }
         }
-        fun Bitmap.thumbStart() = (278 until 408).firstOrNull { x -> (getColor(x, 13) ushr 24) >= 43 }
+        fun Bitmap.thumbStart() = (233 until 363).firstOrNull { x -> (getColor(x, 13) ushr 24) >= 43 }
         fun Bitmap.labelPeak(left: Int) = (left until left + 55).maxOf { x ->
             (16..29).maxOf { y -> getColor(x, y) ushr 24 }
         }
@@ -217,7 +217,7 @@ private fun verifyQueueOrderMotion() {
         render(16).use { image ->
             Bitmap.makeFromImage(image).use { pixels ->
                 val thumb = pixels.thumbStart()
-                check(thumb != null && thumb in 278..290 && pixels.labelPeak(282) > pixels.labelPeak(349))
+                check(thumb != null && thumb in 233..245 && pixels.labelPeak(237) > pixels.labelPeak(304))
             }
         }
         actual.value = true
@@ -226,7 +226,7 @@ private fun verifyQueueOrderMotion() {
         render(70).use { image ->
             Bitmap.makeFromImage(image).use { pixels ->
                 val thumb = pixels.thumbStart()
-                check(thumb != null && thumb in 286..312 && pixels.labelPeak(282) > pixels.labelPeak(349)) {
+                check(thumb != null && thumb in 241..267 && pixels.labelPeak(237) > pixels.labelPeak(304)) {
                     "The next label highlighted before the thumb moved across: $thumb"
                 }
             }

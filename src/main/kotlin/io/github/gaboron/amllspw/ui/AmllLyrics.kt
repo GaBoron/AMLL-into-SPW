@@ -207,7 +207,7 @@ internal fun NativeLyricsSurface(presentation: LyricsPresentation, options: Rend
         withLyricViewportFade {
             for ((index, group) in cache.groups.withIndex()) {
                 val motion = motions[index]
-                val y = motion.y.value
+                val y = motion.paintY
                 val distance = abs(index - blurFocus)
                 val groupActive = position >= group.rows.minOf { it.line.startMs } && position < group.rows.maxOf { it.line.endMs }
                 if (y + group.height < -60 || y > size.height + 60) {
@@ -267,7 +267,10 @@ internal fun NativeLyricsSurface(presentation: LyricsPresentation, options: Rend
                 }
             }
             viewport.hits = hits
-            with(footerPainter) { paintFooter(cache.footer, viewport.footer, margin, lyricColor, contentTransition.footerVisibility) }
+            with(footerPainter) {
+                paintFooter(cache.footer, viewport.footer, margin, lyricColor, contentTransition.footerVisibility,
+                    scrollShift = viewport.footerScrollShift)
+            }
             viewport.interludeY?.let { y ->
                 val duet = interval?.beforeGroup?.let { cache.groups.getOrNull(it)?.rows?.firstOrNull()?.line?.duet } == true
                 val x = if (duet) size.width - margin - interludeWidth(fontSize * density.density) else margin

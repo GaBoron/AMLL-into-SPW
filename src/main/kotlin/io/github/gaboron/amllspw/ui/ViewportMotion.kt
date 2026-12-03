@@ -15,12 +15,15 @@ internal class ViewportMotion {
         val hover: ActivationEnvelope = ActivationEnvelope(0f, .25f, .25f, CubicBezier(.25f, .1f, .25f, 1f)))
     data class RowMotion(val y: SpringMotion, val voices: List<VoiceMotion>, val scale: SpringMotion = SpringMotion(.97f, 90f, 18f),
         val backgroundSlide: SpringMotion = SpringMotion(-80f), var expanded: Boolean = false,
-        var overflowOpacity: Float = 1f, var overflowScale: Float = 1f)
+        var overflowOpacity: Float = 1f, var overflowScale: Float = 1f) {
+        var paintY = y.value
+    }
     data class Hit(val bounds: Rect, val positionMs: Long)
     var hits: List<Hit> = emptyList()
     var height = 0f
     var interludeY: Float? = null; private set
     val footer = LyricFooterMotion()
+    val footerScrollShift: Float get() = if (manualScrollMomentum == 0f) 0f else rows.last().let { it.paintY - it.y.value }
     private var rows = emptyList<RowMotion>()
     private var previousLayout: LyricGeometry? = null
     private var exitCohort = LyricExitCohort(emptyList())
@@ -28,6 +31,8 @@ internal class ViewportMotion {
     private var focusStamp = 0L
     private var manualUntil = 0L
     private var manualOffset = 0f
+    private var manualScrollPending = false
+    private var manualScrollMomentum = 0f
     private var currentOffset = 0f
     private var lastNow = System.nanoTime()
     private var stiffness = 76f
@@ -42,6 +47,7 @@ internal class ViewportMotion {
         if (now >= manualUntil) manualOffset = currentOffset
         manualUntil = now + 3_000_000_000
         manualOffset -= delta
+        manualScrollPending = manualScrollPending || delta != 0f
     }
     fun follow() { manualUntil = 0; seekFollow.cancel() }
     fun followAfterSeek(positionMs: Long) {
@@ -59,9 +65,12 @@ internal class ViewportMotion {
         lastNow = now
         seekFollow.update(timeMs, now)
         val manual = isManual(now)
+        val scrollInput = manualScrollPending
+        manualScrollPending = false
         // Signed footer travel remains part of the framing until its compression has recovered.
         val footerPresent = footerHeight != 0f
         if (groups.isEmpty()) {
+            manualScrollMomentum = 0f
             interludeY = null
             val offset = if (manual) manualOffset.coerceIn(-height * .3f, maxOf(0f, footerHeight - height * .38f)) else 0f
             currentOffset = offset
@@ -113,6 +122,13 @@ internal class ViewportMotion {
         val followOffset = if (overflow.latestOnly) aligned else lyricScrollAnchor(groups, geometry, timeMs, height, aligned,
             focus = focusIndex.takeIf { !footerFocused && interludeBefore == null })
         val offset = if (manual) manualOffset.coerceIn(-height * .65f, maxOffset) else followOffset
+        val spacingRowHeight = groups.first().rows.first().emPx * 1.85f
+        // Only effective manual input drives this paint-time motion. In particular,
+        // a seek, automatic follow, or an outward swipe at the limit adds no impulse.
+        manualScrollMomentum = if (now < manualUntil && !snap && !seek)
+            scrollEdgeMomentum(manualScrollMomentum, offset - currentOffset, dt, spacingRowHeight, scrollInput)
+        else 0f
+        if (abs(manualScrollMomentum) < .01f) manualScrollMomentum = 0f
         // Lyric reveal/collapse already animates its height and carries its displacement.
         // Interlude insertion/removal is a new scroll target: keep screen positions and
         // momentum intact so the outgoing lead completes its exit animation.
@@ -194,6 +210,10 @@ internal class ViewportMotion {
             else if (first || immediate) row.y.snap(target)
             else row.y.update(target, dt)
         }
+        val paintedPositions = if (manualScrollMomentum == 0f) null else
+            spaceLyricRowsDuringScroll(FloatArray(rows.size) { rows[it].y.value }, extents, focusIndex,
+                height, spacingRowHeight, manualScrollMomentum)
+        rows.forEachIndexed { index, row -> row.paintY = paintedPositions?.get(index) ?: row.y.value }
         val footerStagger = (abs(groups.size - motionFocus) * 45L).coerceAtMost(270) * 1_000_000
         // Seeks retarget the current footer animation; only disabling motion skips transitions.
         footer.update(geometry.footerTop - offset, footerPresent, footerFocused,
@@ -203,7 +223,7 @@ internal class ViewportMotion {
         // The slot moves with the following row, including manual scroll and follow return.
         // A separate spring can arrive first and paint the dots over lyrics still in transit.
         interludeY = interludeBefore?.takeIf { it in rows.indices }?.let { index ->
-            rows[index].y.value - slotHeight / 2
+            rows[index].paintY - slotHeight / 2
         }
         return rows
     }
