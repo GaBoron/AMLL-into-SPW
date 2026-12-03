@@ -88,6 +88,8 @@ dependencies {
     testImplementation(kotlin("stdlib"))
     // Run the offscreen artwork check with native Skia without bundling it in the plugin.
     testRuntimeOnly(composeDesktop)
+    // Salt's icon renderer initializes platform dimensions through JNA on Windows.
+    testRuntimeOnly("net.java.dev.jna:jna-platform:5.18.1")
 }
 configurations.testCompileOnly { extendsFrom(configurations.compileOnly.get()) }
 val regressionTest = tasks.register<JavaExec>("regressionTest") {

@@ -6,6 +6,8 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.*
 import androidx.compose.ui.ExperimentalComposeUiApi
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.painter.Painter
 import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.platform.WindowInfo
 import androidx.compose.ui.unit.dp
@@ -13,9 +15,8 @@ import com.xuncorp.spw.workshop.api.WorkshopApi
 import com.xuncorp.spw.workshop.api.hook.HookHandle
 import com.xuncorp.spw.workshop.api.UnstableSpwWorkshopApi
 import com.moriafly.salt.ui.BottomSheetState
+import com.moriafly.salt.ui.Icon
 import com.moriafly.salt.ui.UnstableSaltUiApi
-import com.moriafly.salt.ui.window.LocalSaltWindowProperties
-import com.moriafly.salt.ui.window.SaltWindowProperties
 import io.github.gaboron.amllspw.interop.RebuiltPlayerBridge
 import io.github.gaboron.amllspw.interop.PlayerExtensionClient
 import io.github.gaboron.amllspw.ui.PlayerPage
@@ -37,6 +38,17 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
+
+@Composable
+internal fun NativeFullscreenIcon(painter: Painter, description: String?, modifier: Modifier, hostTint: Color,
+    darkBackground: Boolean?) {
+    val tint = when (darkBackground) {
+        true -> Color.White.copy(alpha = hostTint.alpha)
+        false -> Color.Black.copy(alpha = hostTint.alpha)
+        null -> hostTint
+    }
+    Icon(painter, description, modifier, tint)
+}
 
 /** Keeps the host theme provider while selecting either its original content or the rebuilt page. */
 @OptIn(UnstableSpwWorkshopApi::class, UnstableSaltUiApi::class)
@@ -73,9 +85,8 @@ internal class NativePlayerContent(val target: NativePlayerTarget,
     private var ownsPointer by mutableStateOf(false)
     private var ready by mutableStateOf(false)
     private var rebuildPage by mutableStateOf(false)
-    private class MountedPlayer(val sheet: Any, val window: WindowInfo, properties: SaltWindowProperties) {
+    private class MountedPlayer(val sheet: Any, val window: WindowInfo) {
         var darkBackground by mutableStateOf(true)
-        var captionProperties by mutableStateOf(properties, referentialEqualityPolicy())
     }
     private var windowPlayer by mutableStateOf<MountedPlayer?>(null)
     private var preferenceCollection: Job? = null
@@ -113,16 +124,12 @@ internal class NativePlayerContent(val target: NativePlayerTarget,
                 }
             }.onFailure { System.err.println("AMLL: 无法接管播放页顶部按钮配色：${it.message}") }
         }
-        // FullscreenButton selects its palette directly from the window properties.
         target.fullscreenCaption?.let { fullscreen ->
             runCatching {
-                val getter = fullscreen.getter
-                handles += WorkshopApi.hookRegistrar.hookMethod(getter.owner.replace('/', '.'), getter.name, emptyList()) {
-                    before { call ->
-                        val player = windowPlayer?.takeIf { it.captionProperties === call.thisObject }
-                        if (player != null && isHostCallSite(getter) { it == fullscreen.caller })
-                            captionDark(runtime, player)?.let(call::setResult)
-                    }
+                val icon = fullscreen.icon
+                handles += WorkshopApi.hookRegistrar.replaceComposable(icon.owner.replace('/', '.'), icon.name,
+                    fullscreen.caller.owner.replace('/', '.'), icon.parameters) { call ->
+                    FullscreenIcon(runtime, call.arguments)
                 }
             }.onFailure { System.err.println("AMLL: 无法接管全屏按钮配色：${it.message}") }
         }
@@ -218,13 +225,23 @@ internal class NativePlayerContent(val target: NativePlayerTarget,
 
     @Composable
     private fun CaptionTheme(runtime: AmllRuntime, arguments: List<Any?>) {
-        val window = LocalWindowInfo.current
-        val dark = captionDark(runtime, windowPlayer?.takeIf { it.window === window }) ?: arguments[0] as Boolean
+        val dark = captionDark(runtime) ?: arguments[0] as Boolean
         theme.invoke(null, dark, arguments[1], currentComposer, 0)
     }
 
-    private fun captionDark(runtime: AmllRuntime, player: MountedPlayer?): Boolean? =
-        if (player != null && rebuilding(runtime) && sheetExpanded.invoke(player.sheet) == true) player.darkBackground else null
+    @Composable
+    private fun FullscreenIcon(runtime: AmllRuntime, arguments: List<Any?>) {
+        NativeFullscreenIcon(arguments[0] as Painter, arguments[1] as String?, arguments[2] as Modifier,
+            Color((arguments[3] as Long).toULong()), captionDark(runtime))
+    }
+
+    @Composable
+    private fun captionDark(runtime: AmllRuntime): Boolean? {
+        val window = LocalWindowInfo.current
+        val player = windowPlayer
+        return if (player != null && player.window === window && rebuilding(runtime) &&
+            sheetExpanded.invoke(player.sheet) == true) player.darkBackground else null
+    }
 
     @Composable
     fun Content(runtime: AmllRuntime, arguments: List<Any?>) {
@@ -246,12 +263,10 @@ internal class NativePlayerContent(val target: NativePlayerTarget,
         val state = currentComposer.consume(sheetLocal)
         val expanded = sheetExpanded.invoke(state) == true
         val window = LocalWindowInfo.current
-        val captionProperties = LocalSaltWindowProperties.current
-        SideEffect { windowPlayer?.takeIf { it.sheet === state }?.captionProperties = captionProperties }
         // Draw beside the scaffold in its full-window Box, below the host's title bar.
         key(state) {
             WindowPlayerPage(expanded, options.reducedMotion, window.containerSize, windowPlayer?.sheet === state,
-                onMount = { windowPlayer = MountedPlayer(state, window, captionProperties) },
+                onMount = { windowPlayer = MountedPlayer(state, window) },
                 onUnmount = { if (windowPlayer?.sheet === state) windowPlayer = null }) { interactive ->
                 PlayerTheme {
                     RebuiltPage(runtime, interactive) { dark ->

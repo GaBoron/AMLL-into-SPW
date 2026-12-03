@@ -17,6 +17,7 @@ import androidx.compose.ui.ImageComposeScene
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.painter.ColorPainter
 import androidx.compose.ui.graphics.toComposeImageBitmap
 import androidx.compose.ui.input.pointer.PointerButton
 import androidx.compose.ui.input.pointer.PointerButtons
@@ -30,6 +31,7 @@ import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import io.github.gaboron.amllspw.cover.inkContrast
 import io.github.gaboron.amllspw.cover.inkLuminance
+import io.github.gaboron.amllspw.host.NativeFullscreenIcon
 import io.github.gaboron.amllspw.lyrics.LyricDocument
 import io.github.gaboron.amllspw.lyrics.LyricLine
 import io.github.gaboron.amllspw.lyrics.LyricWord
@@ -62,10 +64,39 @@ internal fun verifyPlayerFeedback() {
     verifyProgressHandoff()
     verifyRapidPlayerSkips()
     verifyPlayerCaptionPolarity()
+    verifyNativeFullscreenTint()
     verifyWindowPlayerPage()
     verifyPlayerClockTicks()
     verifyPointerHideAndRestore()
-    println("Player feedback: lyric contrast, caption polarity, button motion, window animation, rapid skips, clock and pointer passed")
+    println("Player feedback: lyric contrast, fullscreen tint, caption polarity, button motion, window animation, rapid skips, clock and pointer passed")
+}
+
+@OptIn(ExperimentalComposeUiApi::class)
+private fun verifyNativeFullscreenTint() {
+    val hostTint = Color(0x80315a9c)
+    val painter = ColorPainter(Color.White)
+    val pageDark = mutableStateOf<Boolean?>(null)
+    val scene = ImageComposeScene(width = 32, height = 32) {
+        NativeFullscreenIcon(painter, "Fullscreen", Modifier.fillMaxSize(), hostTint, pageDark.value)
+    }
+    try {
+        var time = 0L
+        fun pixel() = scene.render(time.also { time += 16_666_667L }).use { image ->
+            Bitmap.makeFromImage(image).use { it.getColor(16, 16) }
+        }
+        fun expect(dark: Boolean?, expected: Int) {
+            pageDark.value = dark
+            val actual = pixel()
+            check(listOf(0, 8, 16, 24).all { shift -> abs((actual ushr shift and 255) - (expected ushr shift and 255)) <= 2 }) {
+                "The fullscreen icon had tint ${actual.toUInt().toString(16)} for page polarity $dark"
+            }
+        }
+        expect(null, 0x80315a9c.toInt())
+        expect(true, 0x80ffffff.toInt())
+        expect(false, 0x80000000.toInt())
+        expect(true, 0x80ffffff.toInt())
+        expect(null, 0x80315a9c.toInt())
+    } finally { scene.close() }
 }
 
 @OptIn(ExperimentalComposeUiApi::class)

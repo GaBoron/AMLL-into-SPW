@@ -38,7 +38,7 @@ internal data class NativePlayerTarget(
     data class Chrome(val member: Member, val caller: String)
     data class WindowPlayerMount(val scaffold: Member, val caller: Member)
     data class PointerSetting(val getter: Member, val callers: Set<Member>)
-    data class FullscreenCaption(val getter: Member, val caller: Member)
+    data class FullscreenCaption(val icon: Member, val caller: Member)
     private data class Call(val target: Member, val opcode: Int, val defaultMask: Int?)
     private data class Body(val member: Member, val access: Int, val markers: List<String>, val calls: List<Call>)
 
@@ -214,13 +214,18 @@ internal data class NativePlayerTarget(
         }
 
         private fun fullscreenCaption(bodies: List<Body>): FullscreenCaption? {
-            val properties = Member("com/moriafly/salt/ui/window/SaltWindowPropertiesKt", "getLocalSaltWindowProperties", LOCAL)
-            val button = bodies.singleOrNull { body ->
-                body.markers.any { it.startsWith(FULLSCREEN_CAPTION) } &&
-                    body.calls.any { it.target == properties && it.opcode == Opcodes.INVOKESTATIC } &&
-                    body.calls.any { it.target == captionThemeFlag && it.opcode == Opcodes.INVOKEVIRTUAL }
+            val button = bodies.singleOrNull { body -> body.markers.any { it.startsWith(FULLSCREEN_CAPTION) } }
+                ?: return null
+            val icon = button.calls.singleOrNull { call ->
+                call.opcode == Opcodes.INVOKESTATIC && call.defaultMask == 0 &&
+                    call.target.owner == "com/moriafly/salt/ui/IconKt" &&
+                    call.target.descriptor == "(Landroidx/compose/ui/graphics/painter/Painter;Ljava/lang/String;" +
+                        "Landroidx/compose/ui/Modifier;J${COMPOSER}II)V"
             } ?: return null
-            return FullscreenCaption(captionThemeFlag, button.member)
+            if (bodies.filter { it.member.owner == button.member.owner }.sumOf { body ->
+                    body.calls.count { it.target == icon.target }
+                } != 1) return null
+            return FullscreenCaption(icon.target, button.member)
         }
 
         private fun windowPlayerMount(bodies: List<Body>): WindowPlayerMount {
