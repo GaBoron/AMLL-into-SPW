@@ -40,13 +40,20 @@ internal data class NativePlayerTarget(
     data class PointerSetting(val getter: Member, val callers: Set<Member>)
     data class FullscreenCaption(val icon: Member, val caller: Member)
     private data class Call(val target: Member, val opcode: Int, val defaultMask: Int?)
-    private data class Body(val member: Member, val access: Int, val markers: List<String>, val calls: List<Call>)
+    private data class Body(
+        val member: Member,
+        val access: Int,
+        val markers: List<String>,
+        val calls: List<Call>,
+        val lambdaTargets: List<Member>,
+    )
 
     val parameters: List<String> get() = page.parameters
 
     companion object {
         private const val PAGE = "com.xuncorp.voxzen.ui.player.PlayerScreen (PlayerScreen.kt:"
-        private const val SHEET = "com.xuncorp.voxzen.ui.main.surface.PlayerBottomSheet.<anonymous>.<anonymous> (MainSurface.kt:"
+        private const val SHEET_CONTENT = "com.xuncorp.voxzen.ui.main.surface.PlayerSheetContent (MainSurface.kt:"
+        private const val SHEET_LAMBDA = "com.xuncorp.voxzen.ui.main.surface.PlayerBottomSheet.<anonymous>.<anonymous> (MainSurface.kt:"
         private const val SHEET_SCAFFOLD = "com.xuncorp.voxzen.ui.main.surface.PlayerBottomSheet (MainSurface.kt:"
         private const val THEME = "com.moriafly.salt.ui.ChangeSaltThemeIsDark (SaltTheme.kt:"
         private const val TITLE_BAR = "com.xuncorp.voxzen.ui.main.titlebar.MainTitleBar (MainTitleBar.kt:"
@@ -65,7 +72,7 @@ internal data class NativePlayerTarget(
         private const val TRACK = "Lcom/xuncorp/voxzen/data/entity/Track;"
         private const val NAVIGATOR = "Lcom/xuncorp/voxzen/ui/navigation/Navigator;"
         private const val MENU_SCOPE = "Lcom/moriafly/salt/ui/popup/PopupMenuScope;"
-        private val markers = listOf(PAGE, SHEET, SHEET_SCAFFOLD, THEME, SURFACE, WINDOW, GLASS, COVER, MINI, MORE,
+        private val markers = listOf(PAGE, SHEET_CONTENT, SHEET_LAMBDA, SHEET_SCAFFOLD, THEME, SURFACE, WINDOW, GLASS, COVER, MINI, MORE,
             LIBRARY_MENU, TITLE_BAR, WINDOW_CAPTIONS, FULLSCREEN_CAPTION)
         private val autoHidePointer = Member(
             "com/xuncorp/voxzen/util/AppConfig", "getAutoHideMousePointerOnPlaybackScreen", "()Z",
@@ -96,8 +103,9 @@ internal data class NativePlayerTarget(
                 }
                 require(sites.size == 1) { "播放页面调用不唯一（${sites.size}）" }
                 val (caller, call) = sites.single()
-                require(caller.markers.any { it.startsWith(SHEET) } && call.opcode == Opcodes.INVOKESTATIC &&
-                    call.defaultMask == 0) { "播放页面调用约定已改变" }
+                // SPW can place this call in a dedicated composable or directly in the sheet lambda.
+                val sheetContent = caller.markers.any { it.startsWith(SHEET_CONTENT) || it.startsWith(SHEET_LAMBDA) }
+                require(sheetContent && call.opcode == Opcodes.INVOKESTATIC && call.defaultMask == 0) { "播放页面调用约定已改变" }
                 val theme = bodies.singleOrNull { body ->
                     body.markers.any { it.startsWith(THEME) } && body.access and Opcodes.ACC_STATIC != 0 &&
                         body.member.descriptor == "(ZLkotlin/jvm/functions/Function2;${COMPOSER}I)V"
@@ -187,7 +195,7 @@ internal data class NativePlayerTarget(
                     Chrome(coverContent, cover.member.owner),
                     Chrome(theme.member, mini.member.owner),
                 ), glassEnabled, glassSite.member, local, expanded, bottom, progress, moreMenu(jar, bodies),
-                    pointerSetting(bodies, surface), windowPlayerMount(bodies),
+                    pointerSetting(bodies, surface), windowPlayerMount(bodies, glass, glassSite),
                     captionThemeCallers(bodies, theme.member, local, expanded), fullscreenCaption(bodies))
             }
 
@@ -228,11 +236,21 @@ internal data class NativePlayerTarget(
             return FullscreenCaption(icon.target, button.member)
         }
 
-        private fun windowPlayerMount(bodies: List<Body>): WindowPlayerMount {
-            val container = bodies.singleOrNull { body ->
-                body.markers.any { it.startsWith(SHEET_SCAFFOLD) } &&
-                    body.calls.any { it.target.owner == "androidx/compose/foundation/layout/BoxKt" }
-            } ?: error("无法确认播放页的窗口容器")
+        private fun windowPlayerMount(bodies: List<Body>, glass: Body, glassSite: Body): WindowPlayerMount {
+            val container = bodies.marked(SHEET_SCAFFOLD)
+            fun Body.hasBox() = calls.any { it.target.owner == "androidx/compose/foundation/layout/BoxKt" }
+            if (!container.hasBox()) {
+                // The extracted sheet and our overlay share the full-window Box in PlayerSurfaceGlass.
+                val content = bodies.singleOrNull { body ->
+                    body.member in glassSite.lambdaTargets && body.calls.any { call ->
+                        call.target == container.member && call.opcode == Opcodes.INVOKESTATIC && call.defaultMask == 0
+                    }
+                }
+                require(content != null && glass.hasBox() && glass.calls.any {
+                    it.target.owner == "androidx/compose/foundation/layout/SizeKt" &&
+                        it.target.name.startsWith("fillMaxSize")
+                }) { "无法确认播放页的窗口容器" }
+            }
             val scaffold = container.calls.singleOrNull { call ->
                 call.opcode == Opcodes.INVOKESTATIC &&
                     call.target.owner == "com/moriafly/salt/ui/BottomSheetScaffoldKt" &&
@@ -306,7 +324,8 @@ internal data class NativePlayerTarget(
                     signature: String?, exceptions: Array<out String>?): MethodVisitor {
                     val markers = mutableListOf<String>()
                     val calls = mutableListOf<Call>()
-                    bodies += Body(Member(reader.className, name, descriptor), access, markers, calls)
+                    val lambdaTargets = mutableListOf<Member>()
+                    bodies += Body(Member(reader.className, name, descriptor), access, markers, calls, lambdaTargets)
                     return object : MethodVisitor(Opcodes.ASM9) {
                         var constant: Int? = null
                         override fun visitInsn(opcode: Int) { constant = if (opcode in Opcodes.ICONST_0..Opcodes.ICONST_5) opcode - Opcodes.ICONST_0 else null }
@@ -324,6 +343,11 @@ internal data class NativePlayerTarget(
                         }
                         override fun visitInvokeDynamicInsn(name: String, descriptor: String, bootstrap: Handle,
                             vararg arguments: Any?) {
+                            if (bootstrap.owner == "java/lang/invoke/LambdaMetafactory") {
+                                val target = arguments.getOrNull(1) as? Handle
+                                if (target?.tag == Opcodes.H_INVOKESTATIC)
+                                    lambdaTargets += Member(target.owner, target.name, target.desc)
+                            }
                             constant = null
                         }
                     }
