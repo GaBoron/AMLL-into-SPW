@@ -12,10 +12,10 @@ import androidx.compose.foundation.hoverable
 import androidx.compose.foundation.interaction.*
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.text.BasicText
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
@@ -24,6 +24,8 @@ import androidx.compose.ui.input.pointer.PointerType
 import androidx.compose.ui.input.pointer.isPrimaryPressed
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -31,6 +33,7 @@ import androidx.compose.ui.zIndex
 import io.github.gaboron.amllspw.timeline.PlaybackClock
 import kotlinx.coroutines.delay
 import kotlin.math.roundToInt
+import kotlin.math.roundToLong
 
 @Composable
 internal fun PlayerControls(presentation: LyricsPresentation, style: AmllPlayerStyle, options: RenderOptions,
@@ -62,8 +65,14 @@ internal fun PlayerControls(presentation: LyricsPresentation, style: AmllPlayerS
             delay(100)
         }
     }
-    val sourceProgress = if (duration > 0) (playback.positionMs.toDouble() / duration).toFloat().coerceIn(0f, 1f) else 0f
+    val sourcePosition = playback.positionMs.coerceIn(0L, duration)
+    val sourceProgress = if (duration > 0) (sourcePosition.toDouble() / duration).toFloat() else 0f
     val progress = seekValue.value(sourceProgress)
+    var progressInterrupted by remember(presentation.trackKey) { mutableStateOf(false) }
+    val displayedProgress = rememberDisplayedTrackProgress(presentation.trackKey, progress,
+        options.reducedMotion || progressInterrupted)
+    val position = if (progress == sourceProgress) sourcePosition else (progress.toDouble() * duration).roundToLong()
+    val time = playerWholeTime(position, duration)
     val enabled = presentation.trackKey.isNotBlank()
     val transportEnabled = enabled && presentation.transportAvailable
     BoxWithConstraints(modifier) {
@@ -76,16 +85,25 @@ internal fun PlayerControls(presentation: LyricsPresentation, style: AmllPlayerS
                     PlayerSlider(progress, enabled && duration > 0, "播放进度", options.reducedMotion,
                         gestureKey = presentation.trackKey,
                         formatValue = { playerTime((it.toDouble() * duration).toLong()) },
-                        onPreview = { seekValue.preview = it }, onCommit = {
+                        displayedValue = displayedProgress,
+                        onPreview = {
+                            if (it != null) progressInterrupted = true
+                            seekValue.preview = it
+                        }, onCommit = {
+                            progressInterrupted = true
                             seekValue.submit(it, sourceProgress)
                             onSeek((it.toDouble() * duration).toLong().coerceIn(0, duration))
                         })
                 }
                 Row(Modifier.fillMaxWidth().padding(top = if (style.height > 768) 4.dp else 0.dp),
                     horizontalArrangement = Arrangement.SpaceBetween) {
-                    TimeLabel(playerTime((progress.toDouble() * duration).toLong()), style)
-                    TimeLabel(if (duration <= 0) "--:--" else if (remaining)
-                        "−${playerTime((duration - progress.toDouble() * duration).toLong())}" else playerTime(duration), style,
+                    TimeLabel(formatPlayerSeconds(time.elapsed), time.elapsed, style, options.reducedMotion)
+                    val right = when {
+                        duration <= 0 -> "--:--"
+                        remaining -> "−${formatPlayerSeconds(time.remaining)}"
+                        else -> formatPlayerSeconds(time.total)
+                    }
+                    TimeLabel(right, if (remaining) -time.remaining else time.total, style, options.reducedMotion,
                         Modifier.clickable { remaining = !remaining })
                 }
             }
@@ -101,7 +119,7 @@ internal fun PlayerControls(presentation: LyricsPresentation, style: AmllPlayerS
                 }
                 PlayerMediaButton("上一首", "icon_rewind", buttonSize.value,
                     if (style.vertical) 32f * (if (style.width <= 480) 2f else 2.5f) else 32f * style.mediaScale,
-                    transportEnabled, options.reducedMotion) { onTransport("previous") }
+                    transportEnabled, options.reducedMotion, rollDirection = -1) { onTransport("previous") }
                 val playing = playback.playing == true
                 PlayerMediaButton(if (playing) "暂停" else "播放", if (playing) "icon_pause" else "icon_play", buttonSize.value,
                     if (style.vertical) 38f * (if (style.width <= 480) 1.25f else 1.75f) else 38f * style.playScale,
@@ -111,7 +129,7 @@ internal fun PlayerControls(presentation: LyricsPresentation, style: AmllPlayerS
                 }
                 PlayerMediaButton("下一首", "icon_forward", buttonSize.value,
                     if (style.vertical) 32f * (if (style.width <= 480) 2f else 2.5f) else 32f * style.mediaScale,
-                    transportEnabled, options.reducedMotion) { onTransport("next") }
+                    transportEnabled, options.reducedMotion, rollDirection = 1) { onTransport("next") }
                 queue(buttonSize.value, sideIconSize)
             }
             if (volume != null) Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
@@ -133,10 +151,12 @@ internal fun PlayerControls(presentation: LyricsPresentation, style: AmllPlayerS
 }
 
 @Composable
-private fun TimeLabel(value: String, style: AmllPlayerStyle, modifier: Modifier = Modifier) {
+private fun TimeLabel(value: String, seconds: Long, style: AmllPlayerStyle, reducedMotion: Boolean,
+    modifier: Modifier = Modifier) {
     val ink = LocalImmersiveControlInk.current
     val textStyle = playerTimeStyle(style.timeSize, LocalPlayerColor.current)
-    BasicText(value, modifier, style = if (ink != null) textStyle.copy(color = Color(ink.secondary)) else textStyle)
+    PlayerClockText(value, seconds, if (ink != null) textStyle.copy(color = Color(ink.secondary)) else textStyle,
+        modifier, reducedMotion)
 }
 
 internal fun playerTimeStyle(size: Float, color: Color = Color.White) = TextStyle(
@@ -147,42 +167,69 @@ private fun playerModeLabel(mode: String?) = when (mode) {
     "CircleEnd" -> "顺序播放"; "Circle" -> "列表循环"; "RepeatOne" -> "单曲循环"; "Random" -> "随机播放"; else -> "不可用"
 }
 
-internal fun playerTime(milliseconds: Long): String {
-    val seconds = milliseconds.coerceAtLeast(0) / 1000
+internal fun playerTime(milliseconds: Long): String = formatPlayerSeconds(milliseconds.coerceAtLeast(0) / 1000)
+
+private fun formatPlayerSeconds(seconds: Long): String {
     return if (seconds >= 3600) "%d:%02d:%02d".format(seconds / 3600, seconds / 60 % 60, seconds % 60)
     else "%d:%02d".format(seconds / 60, seconds % 60)
 }
 
 @Composable
 internal fun PlayerMediaButton(label: String, icon: String, side: Float, iconSize: Float,
-    enabled: Boolean = true, reducedMotion: Boolean = false, onClick: () -> Unit) {
+    enabled: Boolean = true, reducedMotion: Boolean = false, rollDirection: Int = 0,
+    animatePress: Boolean = true, onClick: () -> Unit) {
     PlayerMediaButtonContent(label, side, iconSize, enabled, reducedMotion,
-        icon = { modifier, alpha -> PlayerIcon(icon, label, modifier, alpha) }, onClick = onClick)
+        icon = { modifier, alpha -> PlayerIcon(icon, if (rollDirection == 0) label else null, modifier, alpha) },
+        rollDirection = rollDirection, animatePress = animatePress, onClick = onClick)
 }
 
 @Composable
 internal fun PlayerMediaButtonContent(label: String, side: Float, iconSize: Float, enabled: Boolean, reducedMotion: Boolean,
-    icon: @Composable (Modifier, Float) -> Unit, onClick: () -> Unit) {
+    icon: @Composable (Modifier, Float) -> Unit, rollDirection: Int = 0, animatePress: Boolean = true, onClick: () -> Unit) {
     val interactions = remember { MutableInteractionSource() }
     val hovered by interactions.collectIsHoveredAsState()
     val pressed by interactions.collectIsPressedAsState()
     var pull by remember { mutableStateOf<Offset?>(null) }
     val held = pull != null
-    val scale by animateFloatAsState(if (pressed || held) .85f else 1f, if (reducedMotion) snap() else spring(.45f, 300f))
-    val displacement by animateOffsetAsState(if (reducedMotion) Offset.Zero else pull ?: Offset.Zero,
+    val scale by animateFloatAsState(if (animatePress && (pressed || held)) .85f else 1f,
+        if (reducedMotion) snap() else spring(.45f, 300f))
+    val displacement by animateOffsetAsState(if (reducedMotion || !animatePress) Offset.Zero else pull ?: Offset.Zero,
         if (held || reducedMotion) snap() else spring(dampingRatio = .56f, stiffness = 360f))
     val color = LocalPlayerColor.current
-    Box(Modifier.size(side.dp).zIndex(if (held) 1f else 0f)
+    val rolls = rollDirection != 0 && enabled && !reducedMotion
+    var turns by remember(rolls) { mutableIntStateOf(0) }
+    val roll = remember(rolls) { Animatable(0f) }
+    LaunchedEffect(turns) {
+        if (turns > 0) roll.animateTo(turns.toFloat(), tween(340, easing = FastOutSlowInEasing))
+    }
+    val description = if (rollDirection == 0) Modifier else Modifier.semantics { contentDescription = label }
+    Box(Modifier.size(side.dp).zIndex(if (held) 1f else 0f).then(description)
         .mediaButtonPull(enabled) { pull = it }
         .hoverable(interactions, enabled).clickable(interactionSource = interactions, indication = null,
-            enabled = enabled, role = Role.Button, onClickLabel = label, onClick = onClick)) {
+            enabled = enabled, role = Role.Button, onClickLabel = label, onClick = {
+                if (rolls) turns++
+                onClick()
+            })) {
         // The visual can move beyond the button's original slot while its hit target stays put.
         Box(Modifier.matchParentSize().graphicsLayer {
             translationX = displacement.x
             translationY = displacement.y
         }.background(if (hovered || pressed || held) color.copy(alpha = .133f) else Color.Transparent, CircleShape),
             contentAlignment = Alignment.Center) {
-            icon(Modifier.size(iconSize.dp).graphicsLayer { scaleX = scale; scaleY = scale }, if (enabled) 1f else .25f)
+            if (rollDirection == 0) {
+                icon(Modifier.size(iconSize.dp).graphicsLayer {
+                    scaleX = scale
+                    scaleY = scale
+                }, if (enabled) 1f else .25f)
+            } else Box(Modifier.matchParentSize().clipToBounds(), contentAlignment = Alignment.Center) {
+                for (copy in 0..1) {
+                    icon(Modifier.size(iconSize.dp).graphicsLayer {
+                        scaleX = scale
+                        scaleY = scale
+                        translationX = (roll.value % 1f - copy) * side.dp.toPx() * rollDirection
+                    }, if (enabled) 1f else .25f)
+                }
+            }
         }
     }
 }

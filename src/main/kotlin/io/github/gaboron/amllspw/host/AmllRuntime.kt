@@ -247,9 +247,11 @@ internal class AmllRuntime : AutoCloseable {
     }
 
     fun localPlayerAction(trackKey: String, action: () -> Unit) = enqueue {
-        if (isActive && presentation.value.trackKey == trackKey && externalTrack == null && external.snapshot() == null &&
+        if (presentation.value.trackKey == trackKey && localPlaybackAvailable() &&
             currentIdentity()?.let { "${it.id}|${it.path}" } == trackKey) action()
     }
+
+    fun localPlaybackAvailable(): Boolean = isActive && externalTrack == null && external.snapshot() == null
 
     fun receiveTtml(track: TrackIdentity, xml: String, offsetMs: Long): Boolean {
         if (!isActive) return false
@@ -298,6 +300,9 @@ internal class AmllRuntime : AutoCloseable {
                 clock.seed(next, position, playing)
                 mixHandoff = null
             }
+        }
+        if (externalTrack == null && clock.playingState(next) == null) {
+            clock.seed(next, -1L, WorkshopApi.playback.isPlaying())
         }
         val options = preferences.options.value
         val audio = if (externalTrack == null) localMediaPath(media.path) else null

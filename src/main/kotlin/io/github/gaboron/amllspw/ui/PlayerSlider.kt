@@ -119,7 +119,7 @@ internal fun PlayerSlider(value: Float, enabled: Boolean, label: String, reduced
                     val barHeight = (3f + level * (PLAYER_SPECTRUM_PEAK_DP - 3f)).dp.toPx()
                     val lit = (value * spectrum.bands - band).coerceIn(0f, 1f)
                     val tint = if (ink != null && enabled) lerp(Color(ink.rail), color, lit)
-                    else color.copy(alpha = if (enabled) .30f + .62f * lit else .16f)
+                    else color.copy(alpha = if (enabled) .38f + .54f * lit else .16f)
                     drawRoundRect(tint,
                         topLeft = androidx.compose.ui.geometry.Offset(step * (band + .5f) - barWidth / 2f, (size.height - barHeight) / 2f),
                         size = Size(barWidth, barHeight), cornerRadius = CornerRadius(barWidth / 2f))
@@ -131,8 +131,8 @@ internal fun PlayerSlider(value: Float, enabled: Boolean, label: String, reduced
             val bounds = androidx.compose.ui.geometry.Rect(0f, top, size.width, top + railHeight)
             val path = Path().apply { addRoundRect(androidx.compose.ui.geometry.RoundRect(bounds, CornerRadius(railHeight / 2))) }
             clipPath(path) {
-                drawRect(if (ink != null && enabled) Color(ink.rail) else color.copy(alpha = if (enabled) .149f else .08f))
-                drawRect(if (ink != null && enabled) color else color.copy(alpha = if (enabled) .65f else .1f),
+                drawRect(if (ink != null && enabled) Color(ink.rail) else color.copy(alpha = if (enabled) .27f else .08f))
+                drawRect(if (ink != null && enabled) color else color.copy(alpha = if (enabled) .82f else .1f),
                     size = Size(size.width * displayedValue.coerceIn(0f, 1f), size.height))
             }
         }

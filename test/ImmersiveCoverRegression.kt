@@ -37,12 +37,16 @@ import io.github.gaboron.amllspw.ui.ImmersiveArtwork
 import io.github.gaboron.amllspw.ui.ImmersivePlayerBackground
 import io.github.gaboron.amllspw.ui.ImmersivePlayerPalette
 import io.github.gaboron.amllspw.ui.ImmersiveRevealReadiness
+import io.github.gaboron.amllspw.ui.LyricsPresentation
 import io.github.gaboron.amllspw.ui.MixArtwork
 import io.github.gaboron.amllspw.ui.MixPhase
+import io.github.gaboron.amllspw.ui.PlayerImmersiveArtwork
 import io.github.gaboron.amllspw.ui.PlayerMix
+import io.github.gaboron.amllspw.ui.immersivePlayerShader
 import io.github.gaboron.amllspw.ui.rememberImmersiveArtworkLayers
 import io.github.gaboron.amllspw.ui.rememberImmersiveMixProgress
 import io.github.gaboron.amllspw.ui.rememberImmersivePlayerPalette
+import io.github.gaboron.amllspw.ui.rememberPlayerImmersiveArtwork
 import org.jetbrains.skia.Bitmap
 import org.jetbrains.skia.Rect
 import org.jetbrains.skia.Shader
@@ -75,11 +79,57 @@ internal fun verifyImmersiveCover() {
     verifyCoverMaterial()
     verifyCoverEdgeMatte()
     verifyImmersiveRendering()
+    verifyAdaptiveCoverExtension()
     verifyImmersiveInk()
     verifyImmersiveTransition()
+    verifyImmersiveHandoffWhileLoading()
     verifyImmersiveMixReveal()
     verifyImmersiveMixTiming()
-    println("Immersive cover: edge matting, adaptive texture, spatial mix reveal and shared foreground contrast passed")
+    println("Immersive cover: edge matting, contrast, spatial mix reveal and loading handoff passed")
+}
+
+@OptIn(ExperimentalComposeUiApi::class)
+private fun verifyImmersiveHandoffWhileLoading() {
+    fun cover(color: Int) = BufferedImage(128, 128, BufferedImage.TYPE_INT_RGB).apply {
+        setRGB(0, 0, width, height, IntArray(width * height) { color }, 0, width)
+    }.toComposeImageBitmap()
+    val outgoing = cover(0xff36204a.toInt())
+    val incoming = cover(0xffc7ab62.toInt())
+    val presentation = mutableStateOf(LyricsPresentation(trackKey = "old|path", artwork = outgoing))
+    val mix = mutableStateOf<PlayerMix?>(null)
+    var visible = PlayerImmersiveArtwork()
+    immersivePlayerShader.preload()
+    val scene = ImageComposeScene(width = 16, height = 16) {
+        val artwork = rememberPlayerImmersiveArtwork(presentation.value, mix.value, reducedMotion = false)
+        SideEffect { visible = artwork }
+    }
+    try {
+        var time = 0L
+        fun draw() { scene.render(time.also { time += 16_666_667L }).close() }
+        fun await(condition: () -> Boolean) {
+            val deadline = System.nanoTime() + 4_000_000_000L
+            do {
+                draw()
+                if (condition()) return
+                Thread.sleep(5)
+            } while (System.nanoTime() < deadline)
+            error("Cover preparation did not reach the expected state")
+        }
+        await { visible.layers.isNotEmpty() }
+        val shown = visible.layers.single().artwork
+        val handoff = PlayerMix(1, "old|path", "new", MixArtwork(null, null), 4_000, phase = MixPhase.Handoff)
+        presentation.value = LyricsPresentation(trackKey = "new|path", artworkLoading = true)
+        mix.value = handoff
+        repeat(4) {
+            draw()
+            check(visible.layers.singleOrNull()?.artwork === shown && visible.reveal == null) {
+                "A playback handoff replaced the visible cover before the incoming artwork was ready"
+            }
+        }
+        mix.value = handoff.copy(incomingArtwork = MixArtwork(incoming, null))
+        await { visible.reveal?.incoming != null }
+        check(visible.reveal?.outgoing === shown)
+    } finally { scene.close() }
 }
 
 @OptIn(ExperimentalComposeUiApi::class)
@@ -315,7 +365,7 @@ private fun verifyImmersiveInk() {
         check(palette.backdropTone == null && contrast(ink.primary, base) >= 4.5 && contrast(ink.secondary, base) >= 4.5)
         check(OklabColor.fromRgb(ink.primary).chroma > .02)
         check(contrast(ink.bubbleText, ink.bubble) >= 7.0)
-        check(contrast(ink.primary, ink.rail) >= 3.0)
+        check(contrast(ink.primary, ink.rail) >= 2.0 && contrast(ink.rail, base) >= 2.0)
     }
     val grayFamilies = immersiveInkFamilies(white, intArrayOf(white, 0xffcccccc.toInt()))
     val grayCover = immersivePagePalette(listOf(intArrayOf(white, 0xffcccccc.toInt())), grayFamilies)
@@ -323,7 +373,8 @@ private fun verifyImmersiveInk() {
     check(contrast(grayCover.ink.primary, 0xffcccccc.toInt()) >= 4.5)
     val middle = intArrayOf(0xff777777.toInt())
     val middleInk = immersivePagePalette(listOf(middle)).ink
-    check(middleInk.primary == black && contrast(middleInk.primary, middleInk.rail) >= 3.4)
+    check(middleInk.primary == black && contrast(middleInk.primary, middleInk.rail) >= 2.0 &&
+        contrast(middleInk.rail, middle.single()) >= 2.0)
     val medium = immersivePagePalette(listOf(middle), families)
     val mediumInk = medium.ink
     check(contrast(mediumInk.primary, middle.single()) >= 4.5 && medium.backdropTone == null)
@@ -403,17 +454,21 @@ private fun verifyImmersiveTransition() {
         val gray = artwork(0xff585858.toInt())
         val target = mutableStateOf(black)
         val style = AmllPlayerStyle(320f, 240f)
-        val anchor = style.cover(false)
+        val hiddenLyrics = mutableStateOf(false)
         val split = BufferedImage(128, 128, BufferedImage.TYPE_INT_RGB).apply {
             setRGB(0, 0, 128, 128, IntArray(128 * 128) { if (it / 128 < 64) -1 else 0xff302317.toInt() }, 0, 128)
         }
         val mixedBackdrop = ImmersiveArtwork(effect, prepareImmersiveCover(split.toComposeImageBitmap()) {}, -1)
         var paletteNow: ImmersivePlayerPalette? = null
+        var maxLayers = 0
         val scene = ImageComposeScene(width = 320, height = 240) {
             val layers = rememberImmersiveArtworkLayers(target.value, false)
-            val palette = rememberImmersivePlayerPalette(layers, style, anchor, 42f, false, false)
-            SideEffect { paletteNow = palette }
-            ImmersivePlayerBackground(layers, anchor, palette.tones)
+            val palette = rememberImmersivePlayerPalette(layers, style, 42f, false)
+            SideEffect {
+                paletteNow = palette
+                maxLayers = maxOf(maxLayers, layers.size)
+            }
+            ImmersivePlayerBackground(layers, style.cover(hiddenLyrics.value), palette.tones)
         }
         try {
             fun channel(ms: Long): Int = scene.render(1_000_000L * ms).use { image ->
@@ -432,9 +487,9 @@ private fun verifyImmersiveTransition() {
             target.value = gray
             val retargeted = channel(276)
             check(abs(intermediate - retargeted) <= 32) { "Rapid track change discarded the displayed mix" }
-            channel(300)
-            channel(840)
+            for (time in 292L..884L step 16) channel(time)
             check(channel(900) == 88)
+            check(maxLayers == 2) { "An interrupted crossfade stacked $maxLayers full-page cover shaders" }
 
             target.value = mixedBackdrop
             channel(932)
@@ -445,6 +500,10 @@ private fun verifyImmersiveTransition() {
             val mixedFinal = channel(1480)
             check(checkNotNull(paletteNow).tones.single() == fadeTone) { "Backdrop tone shifted mid-crossfade" }
             check(mixedFade in minOf(88, mixedFinal)..maxOf(88, mixedFinal)) { "Backdrop flashed during the crossfade" }
+            val withLyrics = paletteNow
+            hiddenLyrics.value = true
+            channel(1500)
+            check(paletteNow == withLyrics) { "Moving the cover to hide lyrics changed the page ink or its tone" }
         } finally {
             scene.close()
         }

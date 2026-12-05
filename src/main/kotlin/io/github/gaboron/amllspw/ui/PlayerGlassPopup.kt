@@ -15,16 +15,20 @@ import androidx.compose.ui.geometry.RoundRect
 import androidx.compose.ui.geometry.boundingRect
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.isFinite
 import androidx.compose.ui.graphics.BlurEffect
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.GraphicsLayerScope
 import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.TransformOrigin
+import androidx.compose.ui.graphics.drawOutline
 import androidx.compose.foundation.shape.GenericShape
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.drawscope.clipPath
+import androidx.compose.ui.layout.boundsInWindow
+import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.semantics.contentDescription
@@ -49,7 +53,9 @@ internal class PlayerGlassPopupEntry(val label: String, val dismiss: () -> Unit)
     var expanded by mutableStateOf(false)
     var content by mutableStateOf<(@Composable () -> Unit)?>(null)
     var source: (@Composable () -> Unit)? = null
+    var sourceColor by mutableStateOf(Color.White)
     var sourceHidden by mutableStateOf(false)
+    var pinOpeningGlyph: Boolean = false
     var atPointer: Boolean = false
     var keepOnTrackChange: Boolean = false
     var width: Dp = 280.dp
@@ -63,14 +69,31 @@ internal class PlayerGlassPopups {
     val active: Boolean get() = entries.isNotEmpty()
     var current by mutableStateOf<PlayerGlassPopupEntry?>(null)
         private set
+    private var pageExpanded = true
 
     fun show(entry: PlayerGlassPopupEntry) {
+        if (!pageExpanded) {
+            entry.dismiss()
+            return
+        }
         if (current !== entry) current?.dismiss?.invoke()
         if (entry !in entries) entries += entry
         current = entry
     }
 
     fun dismiss() { entries.toList().forEach { it.dismiss() } }
+
+    fun setPageExpanded(expanded: Boolean) {
+        pageExpanded = expanded
+        if (!expanded) clear()
+    }
+
+    fun clear() {
+        for (entry in entries.toList()) {
+            entry.dismiss()
+            finished(entry)
+        }
+    }
 
     fun dismissForTrackChange() {
         entries.filterNot { it.keepOnTrackChange }.forEach { it.dismiss() }
@@ -86,6 +109,13 @@ internal class PlayerGlassPopups {
 
 internal val LocalPlayerGlassPopups = staticCompositionLocalOf<PlayerGlassPopups?> { null }
 internal val LocalPlayerGlassDark = staticCompositionLocalOf { true }
+internal val LocalPlayerGlassBackdrop = staticCompositionLocalOf<Backdrop?> { null }
+
+internal fun Modifier.playerGlassAnchor(entry: PlayerGlassPopupEntry): Modifier = onGloballyPositioned {
+    val bounds = it.boundsInWindow(clipBounds = false)
+    if (bounds.width > 0 && bounds.height > 0 && bounds.topLeft.isFinite && bounds.bottomRight.isFinite)
+        entry.anchor = bounds.roundToIntRect()
+}
 
 /** The visible page and the menu backdrop replay one live display list. */
 internal fun Modifier.playerGlassBackdrop(backdrop: LayerBackdrop): Modifier =
@@ -161,7 +191,7 @@ private fun PlayerGlassPopup(entry: PlayerGlassPopupEntry, host: PlayerGlassPopu
                             if (current.outline.merged) RoundedCornerShape(with(density) { current.radius.toDp() })
                             else GenericShape { _, _ -> addPath(current.outline.path, -current.outline.bounds.topLeft) }
                         }, optics = { current.optics }, frost = { current.frost }, opacity = { current.opacity },
-                        merged = { current.outline.merged }, layer = {
+                        merged = { current.outline.merged }, clipResult = { !opening && returning }, layer = {
                             translationX = current.outline.bounds.center.x - target.center.x
                             translationY = current.outline.bounds.center.y - target.center.y
                             alpha = current.opacity
@@ -178,7 +208,7 @@ private fun PlayerGlassPopup(entry: PlayerGlassPopupEntry, host: PlayerGlassPopu
                     translationY = current.rect.center.y - contentTarget.center.y
                     alpha = current.content
                     val sigma = current.contentBlur.dp.toPx()
-                    renderEffect = if (sigma > .1f) BlurEffect(sigma, sigma) else null
+                    renderEffect = if (alpha > .001f && sigma > .1f) BlurEffect(sigma, sigma) else null
                 }.drawWithContent {
                     val scale = (current.rect.width / contentTarget.width.coerceAtLeast(1f)).coerceAtLeast(.001f)
                     val center = contentTarget.center - target.topLeft
@@ -190,20 +220,25 @@ private fun PlayerGlassPopup(entry: PlayerGlassPopupEntry, host: PlayerGlassPopu
                 Box(morph.then(if (entry.hasSubmenus) Modifier else Modifier.padding(8.dp)),
                     propagateMinConstraints = true) {
                     CompositionLocalProvider(LocalPlayerGlassSubmenuHost provides submenuHost,
-                        LocalPlayerGlassReducedMotion provides reducedMotion) {
+                        LocalPlayerGlassReducedMotion provides reducedMotion, LocalPlayerGlassBackdrop provides backdrop) {
                         entry.content?.invoke()
                     }
                 }
-                if (returning && target.width > 0f && target.height > 0f && frame.glyph != null && frame.glyphOpacity > 0f) {
+                if (returning && entry.sourceHidden && measured && frame.glyph != null && frame.glyphOpacity > 0f) {
                     Box(Modifier.matchParentSize().requiredSize(with(density) { entry.anchor.width.toDp() },
                         with(density) { entry.anchor.height.toDp() }).graphicsLayer {
-                        val glyph = current.glyph ?: return@graphicsLayer
+                        // A pinned trigger keeps one stationary icon through the handoff
+                        // while the glass surface continues its opening animation.
+                        val glyph = if (opening && entry.pinOpeningGlyph) entry.anchor.toRect()
+                            else current.glyph ?: return@graphicsLayer
                         scaleX = glyph.width / entry.anchor.width.coerceAtLeast(1)
                         scaleY = glyph.height / entry.anchor.height.coerceAtLeast(1)
                         translationX = glyph.center.x - target.center.x
                         translationY = glyph.center.y - target.center.y
                         alpha = current.glyphOpacity
-                    }, contentAlignment = Alignment.Center) { entry.source?.invoke() }
+                    }, contentAlignment = Alignment.Center) {
+                        CompositionLocalProvider(LocalPlayerColor provides entry.sourceColor) { entry.source?.invoke() }
+                    }
                 }
             }
         }
@@ -212,7 +247,7 @@ private fun PlayerGlassPopup(entry: PlayerGlassPopupEntry, host: PlayerGlassPopu
 
 internal fun Modifier.playerGlassSurface(backdrop: Backdrop, dark: Boolean, shape: () -> Shape,
     optics: () -> Float, frost: () -> Float, opacity: () -> Float, merged: () -> Boolean = { true },
-    shadowAlpha: () -> Float = { 1f }, layer: GraphicsLayerScope.() -> Unit = {}): Modifier =
+    shadowAlpha: () -> Float = { 1f }, clipResult: () -> Boolean = { false }, layer: GraphicsLayerScope.() -> Unit = {}): Modifier =
     drawBackdrop(backdrop = backdrop, shape = shape, effects = {
         val strength = optics()
         val brightness = 1f + (if (dark) .8f else .1f) * strength
@@ -225,8 +260,17 @@ internal fun Modifier.playerGlassSurface(backdrop: Backdrop, dark: Boolean, shap
             else HighlightStyle.Plain(color = Color.White.copy(alpha = .27f))) },
         shadow = { Shadow(29.dp, DpOffset(0.dp, 8.dp),
             Color.Black.copy(alpha = (if (dark) .177f else .118f) * shadowAlpha())) },
-        layerBlock = layer, onDrawSurface = {
-            drawRect(if (dark) Color(0xff444444).copy(alpha = .63f) else Color(0xfff9f9f9).copy(alpha = .55f))
+        layerBlock = {
+            layer()
+            // Clip the final filtered output, including the shadow and lens buffers,
+            // while the card is shrinking back into the source button.
+            if (clipResult()) {
+                this.shape = shape()
+                clip = true
+            }
+        }, onDrawSurface = {
+            drawOutline(shape().createOutline(size, layoutDirection, this),
+                if (dark) Color(0xff444444).copy(alpha = .63f) else Color(0xfff9f9f9).copy(alpha = .55f))
         })
 
 internal class GlassPopupPosition(private val entry: PlayerGlassPopupEntry, private val margin: Int,

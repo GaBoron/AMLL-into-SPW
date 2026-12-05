@@ -25,8 +25,7 @@ internal class HostSecondaryLyrics(
     }
 
     fun split(line: LyricLine, japanese: Boolean = false, cantonese: Boolean = false): LyricLine {
-        if (line.romanization.isNotBlank() || line.translation.isBlank() ||
-            line.text.length !in 1..512 || line.translation.length > 16_384) return line
+        if (line.translation.isBlank() || line.text.length !in 1..512 || line.translation.length > 16_384) return line
         val text = Normalizer.normalize(line.text, Normalizer.Form.NFKC)
         val hasKana = hasKana(text)
         val hasHangul = text.any { Character.UnicodeScript.of(it.code) == Character.UnicodeScript.HANGUL }
@@ -46,7 +45,7 @@ internal class HostSecondaryLyrics(
         }
         val koreanReading by lazy { KoreanReadings.analyze(line.text) }
         val cantoneseReading by lazy { runCatching { cantoneseReadings.analyze(line.text) }.getOrDefault(emptyList()) }
-        val (romanization, translation) = line.translation.lines().partition { value ->
+        fun isReading(value: String): Boolean =
             latinReading(value) && when {
                 hasHangul -> !hasKana && hanCount == 0 &&
                     KoreanRomanizationAlignment.match(line.text, koreanReading, value) != null
@@ -54,9 +53,26 @@ internal class HostSecondaryLyrics(
                 hasKana || japanese -> HostRomanization.matches(line.text, japaneseReading, value)
                 else -> markedPinyin(text, value, hanCount)
             }
+        val romanization = mutableListOf<String>()
+        val translation = line.translation.lines().mapNotNull { row ->
+            val parts = inlineSeparator.split(row)
+            val recognized = parts.map(::isReading)
+            if (recognized.none { it }) return@mapNotNull row
+            val separators = inlineSeparator.findAll(row).map { it.value }.toList()
+            val kept = buildString {
+                for ((index, part) in parts.withIndex()) {
+                    if (recognized[index]) romanization += part.trim()
+                    else {
+                        if (isNotEmpty()) append(separators[index - 1])
+                        append(part)
+                    }
+                }
+            }
+            kept.takeIf(String::isNotBlank)
         }
         if (romanization.isEmpty()) return line
-        return line.copy(translation = translation.joinToString("\n"), romanization = romanization.joinToString("\n"))
+        val displayReading = line.romanization.ifBlank { romanization.distinct().joinToString("\n") }
+        return line.copy(translation = translation.joinToString("\n"), romanization = displayReading)
     }
 
     private fun hasKana(text: String): Boolean = text.any { it in '\u3041'..'\u3096' || it in '\u30a1'..'\u30fa' }
@@ -76,6 +92,7 @@ internal class HostSecondaryLyrics(
     }
 
     companion object {
+        private val inlineSeparator = Regex("[\\p{Zs}\\t]+[·•・⋅][\\p{Zs}\\t]+")
         private val combiningMarks = Regex("\\p{M}")
         private val toneNumber = Regex("[A-Za-züÜ][1-5](?:\\b|$)")
         private val syllableBoundary = Regex("[^a-z0-9]+")

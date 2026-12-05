@@ -6,6 +6,8 @@ import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
+import androidx.compose.animation.slideInHorizontally
+import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.animation.togetherWith
 import androidx.compose.animation.core.*
 import androidx.compose.foundation.background
@@ -19,6 +21,8 @@ import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.input.pointer.PointerIcon
+import androidx.compose.ui.input.pointer.pointerHoverIcon
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.platform.LocalDensity
@@ -26,53 +30,63 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.zIndex
+import io.github.gaboron.amllspw.cover.inkLuminance
 import io.github.gaboron.amllspw.timeline.PlaybackClock
 import io.github.gaboron.amllspw.spectrum.SpectrumFrame
 import com.kyant.backdrop.backdrops.rememberLayerBackdrop
-import kotlinx.coroutines.delay
 
 internal data class PlayerLyricFraming(val position: Float = .35f, val anchor: Float = .35f,
     val fontSize: Int? = null, val color: Color? = null, val horizontalPaddingDp: Float? = null,
     val adaptiveInk: Boolean = false)
 internal val LocalPlayerLyricFraming = staticCompositionLocalOf { PlayerLyricFraming() }
 
+private data class SkipIntent(val direction: Int, val requestedAt: Long = System.nanoTime())
+
 @Composable
 internal fun PlayerPage(presentation: LyricsPresentation, options: RenderOptions, modifier: Modifier,
     onPlayback: () -> PlaybackClock.Sample, onSeek: (Long) -> Unit, onTransport: (String) -> Unit, onMore: () -> Unit = {},
     queue: @Composable (Float, Float) -> Unit = { _, _ -> }, readVolume: () -> Float? = { null }, onVolume: (Float) -> Unit = {},
     readMode: () -> String? = { null }, onMode: (String) -> Unit = {},
-    pageMenu: (@Composable (Float) -> Unit)? = null, pageExpanded: Boolean = true,
+    pageMenu: (@Composable (Float) -> Unit)? = null, pageExpanded: Boolean = true, autoHidePointer: Boolean = false,
     readSpectrum: () -> SpectrumFrame? = { null }, onSpectrumActive: () -> Unit = {}, onSpectrumIdle: () -> Unit = {},
     cornerControls: (@Composable (Float) -> Unit)? = null, mix: PlayerMix? = null,
+    onBackgroundDarkChanged: ((Boolean) -> Unit)? = null,
     lyrics: @Composable () -> Unit) {
     val spectrum = rememberPlayerSpectrum(readSpectrum, onSpectrumActive, onSpectrumIdle)
     val glassPopups = remember { PlayerGlassPopups() }
     val backdrop = rememberLayerBackdrop()
-    LaunchedEffect(pageExpanded) { glassPopups.dismiss() }
+    SideEffect { glassPopups.setPageExpanded(pageExpanded) }
     LaunchedEffect(presentation.trackKey) { glassPopups.dismissForTrackChange() }
-    DisposableEffect(glassPopups) { onDispose { glassPopups.dismiss() } }
+    DisposableEffect(glassPopups) { onDispose { glassPopups.clear() } }
     var hiddenLyrics by remember { mutableStateOf(false) }
     val transportState = remember { PlayerTransportState() }
     val readPlayback = { transportState.sample(presentation.trackKey, onPlayback()) }
-    var coverDirection by remember { mutableIntStateOf(1) }
-    LaunchedEffect(presentation.trackKey) { delay(800); coverDirection = 1 }
+    var skipIntent by remember { mutableStateOf<SkipIntent?>(null) }
+    val usedIntent = remember(presentation.trackKey) { skipIntent }
+    val coverDirection = remember(presentation.trackKey) {
+        usedIntent?.takeIf { System.nanoTime() - it.requestedAt < 2_500_000_000L }?.direction ?: 1
+    }
+    LaunchedEffect(presentation.trackKey) { if (skipIntent === usedIntent) skipIntent = null }
     val lyricVisibility by animateFloatAsState(if (hiddenLyrics) 0f else 1f,
         if (options.reducedMotion) snap() else tween(560, easing = FastOutSlowInEasing))
     val activeMix = mix?.takeIf { !options.reducedMotion && it.contains(presentation.trackKey) }
     val immersive = if (options.immersiveCover)
         rememberPlayerImmersiveArtwork(presentation, activeMix, options.reducedMotion) else PlayerImmersiveArtwork()
     val immersiveLayers = immersive.layers
-    val fadeTrackInfo = activeMix?.isIncoming(presentation.trackKey) == true
     val animatedColor by animateColorAsState(if (options.coloredLyrics) Color(presentation.lyricColor) else Color.White,
         tween(if (options.reducedMotion || !options.coloredLyrics) 0 else 650))
     val color = if (options.coloredLyrics) animatedColor else Color.White
     val measurer = rememberTextMeasurer()
     val density = LocalDensity.current
-    CompositionLocalProvider(LocalPlayerColor provides color, LocalPlayerGlassPopups provides glassPopups) {
-        Box(modifier.fillMaxSize()) {
-            BoxWithConstraints(Modifier.fillMaxSize().then(
-                if (glassPopups.active) Modifier.playerGlassBackdrop(backdrop) else Modifier)
-                .clipToBounds().background(Color.Black)) {
+    val pointer = rememberPlayerPointerIdle(autoHidePointer && pageExpanded && !glassPopups.active)
+    val pointerIcon = pointer?.icon
+    val pointerModifier = if (pointer == null) Modifier
+        else Modifier.trackPlayerPointer(pointer).pointerHoverIcon(pointerIcon ?: PointerIcon.Default,
+            overrideDescendants = pointerIcon != null)
+    CompositionLocalProvider(LocalPlayerColor provides color, LocalPlayerGlassPopups provides glassPopups,
+        LocalPlayerIdlePointerIcon provides pointerIcon) {
+        Box(modifier.fillMaxSize().then(pointerModifier)) {
+            BoxWithConstraints(Modifier.fillMaxSize().clipToBounds()) {
                 val preferred = AmllPlayerStyle(maxWidth.value, maxHeight.value)
                 val title = playerTrackTitle(presentation)
                 val artist = playerTrackArtist(presentation)
@@ -95,17 +109,25 @@ internal fun PlayerPage(presentation: LyricsPresentation, options: RenderOptions
                 val lyricTop = if (style.vertical) style.lyricTop else maxOf(30f, style.coverTop - style.height * .04f)
                 val settledCover = if (hiddenLyrics) hidden else shown
                 val palette = if (immersiveLayers.isNotEmpty()) {
-                    rememberImmersivePlayerPalette(immersiveLayers, style, settledCover,
-                        lyricTop, hiddenLyrics, options.coloredLyrics, hasCornerControls = cornerControls != null,
+                    rememberImmersivePlayerPalette(immersiveLayers, style,
+                        lyricTop, options.coloredLyrics, hasCornerControls = cornerControls != null,
                         reveal = immersive.reveal)
                 } else null
                 val ink = palette?.ink
-                if (immersiveLayers.isEmpty() || immersive.reveal?.needsBackground == true)
-                    PlayerBackground(presentation, options.reducedMotion)
-                if (palette != null) {
-                    if (immersive.reveal != null) ImmersivePlayerReveal(immersive.reveal, cover, settledCover, style,
-                        lyricVisibility <= .001f || lyricVisibility >= .999f, palette.tones, palette.revealInkTone)
-                    else ImmersivePlayerBackground(immersiveLayers, cover, palette.tones)
+                if (onBackgroundDarkChanged != null) {
+                    val darkBackground = ink == null || inkLuminance(ink.primary) >= .5
+                    SideEffect { onBackgroundDarkChanged(darkBackground) }
+                }
+                Box(Modifier.fillMaxSize().then(
+                    if (glassPopups.active && pageExpanded) Modifier.playerGlassBackdrop(backdrop) else Modifier)
+                    .background(Color.Black)) {
+                    if (immersiveLayers.isEmpty() || immersive.reveal?.needsBackground == true)
+                        PlayerBackground(presentation, options.reducedMotion)
+                    if (palette != null) {
+                        if (immersive.reveal != null) ImmersivePlayerReveal(immersive.reveal, cover, settledCover, style,
+                            lyricVisibility <= .001f || lyricVisibility >= .999f, palette.tones, palette.revealInkTone)
+                        else ImmersivePlayerBackground(immersiveLayers, cover, palette.tones)
+                    }
                 }
                 val menu: @Composable () -> Unit = {
                     if (pageMenu != null) pageMenu(style.menuSize)
@@ -134,11 +156,12 @@ internal fun PlayerPage(presentation: LyricsPresentation, options: RenderOptions
                                 .zIndex(1f)
                                 .graphicsLayer { alpha = if (style.vertical) movement else 1f },
                             readPlayback, onSeek, { command ->
-                                if (command == "previous" || command == "next") coverDirection = if (command == "previous") -1 else 1
+                                if (command == "previous" || command == "next")
+                                    skipIntent = SkipIntent(if (command == "previous") -1 else 1)
                                 transportState.request(command)
                                 onTransport(command)
                             }, readVolume, onVolume, readMode, onMode, queue = queue, spectrum = spectrum,
-                            info = { PlayerTrackInfo(presentation, style.infoSize, options.reducedMotion, fadeTrackInfo, menu) })
+                            info = { PlayerTrackInfo(presentation, style.infoSize, options.reducedMotion, coverDirection, menu) })
                     }
                 }
                 if (style.vertical && lyricVisibility > .001f) {
@@ -148,7 +171,7 @@ internal fun PlayerPage(presentation: LyricsPresentation, options: RenderOptions
                         Spacer(Modifier.width((style.smallCover + style.em).dp))
                         Box(Modifier.weight(1f)) {
                             ImmersiveControlInk(ink) {
-                                PlayerTrackInfo(presentation, style.smallInfoSize, options.reducedMotion, fadeTrackInfo, menu)
+                                PlayerTrackInfo(presentation, style.smallInfoSize, options.reducedMotion, coverDirection, menu)
                             }
                         }
                     }
@@ -176,21 +199,27 @@ internal fun PlayerPage(presentation: LyricsPresentation, options: RenderOptions
                     }
                 }
             }
-            PlayerGlassPopupHost(glassPopups, backdrop, options.reducedMotion)
+            if (pageExpanded) PlayerGlassPopupHost(glassPopups, backdrop, options.reducedMotion)
         }
     }
 }
 
 @Composable
-private fun PlayerTrackInfo(presentation: LyricsPresentation, size: Float, reducedMotion: Boolean, fade: Boolean,
+private fun PlayerTrackInfo(presentation: LyricsPresentation, size: Float, reducedMotion: Boolean, direction: Int,
     menu: @Composable () -> Unit) {
     val color = LocalPlayerColor.current
     val adaptive = LocalImmersiveControlInk.current
     Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-        val info = TrackInfo(presentation.trackKey, playerTrackTitle(presentation), playerTrackArtist(presentation))
+        val trackDirection = remember(presentation.trackKey) { direction }
+        val info = TrackInfo(presentation.trackKey, playerTrackTitle(presentation), playerTrackArtist(presentation), trackDirection)
         AnimatedContent(info, Modifier.weight(1f).clipToBounds(), contentKey = { it.key }, transitionSpec = {
-            val duration = if (fade && !reducedMotion) 260 else 0
-            fadeIn(tween(duration)) togetherWith fadeOut(tween(duration))
+            if (reducedMotion) fadeIn(snap()) togetherWith fadeOut(snap())
+            else {
+                val travel = targetState.direction
+                val incoming = slideInHorizontally(tween(320)) { it / 4 * travel } + fadeIn(tween(240))
+                val outgoing = slideOutHorizontally(tween(270)) { -it / 4 * travel } + fadeOut(tween(190))
+                incoming togetherWith outgoing
+            }
         }, label = "track information") { displayed ->
             Column(Modifier.fillMaxWidth()) {
                 @Composable fun Line(text: String, ink: Color, alpha: Float, weight: FontWeight) {
@@ -207,7 +236,7 @@ private fun PlayerTrackInfo(presentation: LyricsPresentation, size: Float, reduc
     }
 }
 
-private data class TrackInfo(val key: String, val title: String, val artist: String)
+private data class TrackInfo(val key: String, val title: String, val artist: String, val direction: Int)
 
 private fun playerTrackTitle(presentation: LyricsPresentation) = presentation.title.ifBlank {
     if (presentation.trackKey.isBlank()) "尚未播放" else "未知曲目"

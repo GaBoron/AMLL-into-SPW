@@ -1,0 +1,156 @@
+package io.github.gaboron.amllspw.verify
+
+import androidx.compose.ui.graphics.toComposeImageBitmap
+import io.github.gaboron.amllspw.cover.COVER_SAMPLE_SIZE
+import io.github.gaboron.amllspw.cover.CoverSide
+import io.github.gaboron.amllspw.cover.ImmersiveCoverRenderer
+import io.github.gaboron.amllspw.cover.adaptiveCoverEdges
+import io.github.gaboron.amllspw.cover.component
+import io.github.gaboron.amllspw.cover.prepareImmersiveCover
+import org.jetbrains.skia.Bitmap
+import org.jetbrains.skia.Rect
+import org.jetbrains.skia.Surface
+import java.awt.image.BufferedImage
+import kotlin.math.PI
+import kotlin.math.abs
+import kotlin.math.roundToInt
+import kotlin.math.sin
+
+private const val PAINTED_SIDE = 256
+private const val FRAME_WIDTH = 512
+private const val FRAME_HEIGHT = 384
+private const val COVER_LEFT = 20
+private const val COVER_TOP = 38
+private const val COVER_RIGHT = COVER_LEFT + PAINTED_SIDE
+private const val COVER_BOTTOM = COVER_TOP + PAINTED_SIDE
+
+internal fun verifyAdaptiveCoverExtension() {
+    verifyLocalEvidence()
+    verifyNoStretchedContours()
+
+    val waves = renderExtension { _, y -> gray(wave(y)) }
+    check(waves.grayAt(COVER_LEFT + 128, COVER_TOP + 128) == wave(128))
+    for (y in COVER_TOP + 32..COVER_BOTTOM - 32) {
+        check(abs(waves.grayAt(COVER_RIGHT - 1, y) - waves.grayAt(COVER_RIGHT, y)) <= 4) {
+            "The ambient field introduced a crop seam"
+        }
+    }
+    fun contrast(distance: Int): Int {
+        val column = (56..195).map { y -> waves.grayAt(COVER_RIGHT + distance, COVER_TOP + y) }
+        return column.max() - column.min()
+    }
+    val near = contrast(8)
+    val middle = contrast(56)
+    val outer = contrast(145)
+    check(near > middle + 8 && middle > outer + 5) {
+        "Broad color should decay over distance rather than disappear at the seam: $near/$middle/$outer"
+    }
+    check((9..155).maxOf { abs(contrast(it) - contrast(it - 1)) } <= 4) {
+        "Changing blur radius caused an abrupt step"
+    }
+
+    val square = renderExtension { x, _ -> gray((66 + x * .49).roundToInt()) }
+    val wide = renderExtension(width = 384) { x, _ ->
+        val centeredX = x - 64
+        gray((66 + centeredX * .49 + maxOf(centeredX - 256, 0) * .24).roundToInt())
+    }
+    val probeX = COVER_RIGHT + 24
+    val probeY = COVER_TOP + 133
+    check(wide.grayAt(probeX, probeY) >= square.grayAt(probeX, probeY) + 6) {
+        "Continuous pixels outside the centered crop were not used"
+    }
+    println("Cover extension: radial color diffusion, crop and blur continuity, localized contours, and source margins passed")
+}
+
+private fun verifyNoStretchedContours() {
+    val ground = 0x456b76
+    val branch = renderExtension { x, y ->
+        val stem = 118 + (PAINTED_SIDE - x) / 4
+        if (x >= 165 && (abs(y - stem) <= 2 || abs(y - stem + (PAINTED_SIDE - x) / 5) <= 1)) 0xd0f5ff
+        else ground
+    }
+    val paper = 0xa5914d
+    val lettering = renderExtension { x, y ->
+        val row = y % 31
+        if (y in 40..224 && x + row / 4 >= 235 && (row in 7..11 || row in 18..20 && x < 251)) 0x201b10
+        else paper
+    }
+    val night = 0x234659
+    val cornerLight = renderExtension { x, y ->
+        val dx = PAINTED_SIDE - 4 - x
+        val dy = PAINTED_SIDE - 7 - y
+        if (dx * dx + dy * dy < 9 * 9) 0xb6eeff else night
+    }
+    val poster = renderExtension { x, y ->
+        when {
+            y > 190 + (x - 128) / 4 -> 0xeb7832
+            y > 182 + (x - 128) / 4 && y <= 188 + (x - 128) / 4 -> 0xfff4a3
+            else -> 0xe2b937
+        }
+    }
+    fun maxError(frame: CoverFrame, color: Int, xs: IntRange, ys: IntRange): Int =
+        xs.maxOf { x -> ys.maxOf { y -> colorDifference(frame[x, y], color) } }
+    val branchTrail = maxError(branch, ground, COVER_RIGHT + 38..COVER_RIGHT + 150, COVER_TOP + 108..COVER_TOP + 138)
+    val letterTrail = maxError(lettering, paper, COVER_RIGHT + 35..COVER_RIGHT + 120, COVER_TOP + 42..COVER_TOP + 223)
+    val brightColumn = maxError(cornerLight, night, COVER_RIGHT - 25..COVER_RIGHT + 35, COVER_BOTTOM + 36..COVER_BOTTOM + 71)
+    check(branchTrail <= 10 && letterTrail <= 10 && brightColumn <= 10) {
+        "An edge detail extended into a trail: branch $branchTrail, lettering $letterTrail, corner $brightColumn"
+    }
+    val above = poster[COVER_RIGHT + 58, COVER_TOP + 185]
+    val below = poster[COVER_RIGHT + 58, COVER_TOP + 243]
+    check(component(above, 8) >= component(below, 8) + 16) {
+        "The wide color regions of a high-contrast cover should still inform the extension"
+    }
+}
+
+private fun colorDifference(a: Int, b: Int): Int = (0..16 step 8).maxOf { abs(component(a, it) - component(b, it)) }
+
+private fun verifyLocalEvidence() {
+    val size = COVER_SAMPLE_SIZE
+    val quiet = 42
+    val textured = 78
+    val source = IntArray(size * size) { index ->
+        val x = index % size
+        val y = index / size
+        val grain = if (y in 62..100) ((x xor y) and 1) * 12 - 6 else 0
+        gray(62 + x + grain)
+    }
+    val sameMargin = IntArray(size) { 0xffbfbfbf.toInt() }
+    val unrelatedMargin = IntArray(size) { 0xffff0000.toInt() }
+    val atlas = adaptiveCoverEdges(source, BooleanArray(source.size) { true },
+        listOf(unrelatedMargin, sameMargin, null, null)) {}
+    fun read(side: CoverSide, along: Int, channel: Int): Int =
+        component(atlas[side.ordinal * size + along], channel)
+    check(read(CoverSide.RIGHT, textured, 16) > 150 && read(CoverSide.RIGHT, quiet, 16) == 0)
+    check(read(CoverSide.RIGHT, quiet, 8) >= 245) { "Flat regions should actively suppress borrowed grain" }
+    check(read(CoverSide.RIGHT, quiet, 0) >= 245 && read(CoverSide.LEFT, quiet, 0) == 0)
+}
+
+private fun wave(y: Int) = (128 + 53 * sin(y * 2 * PI / 116)).roundToInt()
+private fun gray(value: Int) = value.coerceIn(0, 255) * 0x010101
+
+private class CoverFrame(private val values: IntArray) {
+    operator fun get(x: Int, y: Int) = values[y * FRAME_WIDTH + x]
+    fun grayAt(x: Int, y: Int) = get(x, y) and 255
+}
+
+private fun renderExtension(width: Int = PAINTED_SIDE, source: (Int, Int) -> Int): CoverFrame {
+    val artwork = BufferedImage(width, PAINTED_SIDE, BufferedImage.TYPE_INT_RGB)
+    for (y in 0 until PAINTED_SIDE) for (x in 0 until width) artwork.setRGB(x, y, source(x, y))
+    val cover = prepareImmersiveCover(artwork.toComposeImageBitmap()) {}
+    val anchor = Rect.makeXYWH(COVER_LEFT.toFloat(), COVER_TOP.toFloat(), PAINTED_SIDE.toFloat(), PAINTED_SIDE.toFloat())
+    return ImmersiveCoverRenderer.makeEffect().use { effect ->
+        ImmersiveCoverRenderer(effect, cover).use { renderer ->
+            Surface.makeRasterN32Premul(FRAME_WIDTH, FRAME_HEIGHT).use { surface ->
+                renderer.draw(surface.canvas, FRAME_WIDTH.toFloat(), FRAME_HEIGHT.toFloat(), anchor)
+                Bitmap().use { bitmap ->
+                    check(bitmap.allocPixels(surface.imageInfo))
+                    check(surface.readPixels(bitmap, 0, 0))
+                    CoverFrame(IntArray(FRAME_WIDTH * FRAME_HEIGHT) { index ->
+                        bitmap.getColor(index % FRAME_WIDTH, index / FRAME_WIDTH)
+                    })
+                }
+            }
+        }
+    }
+}

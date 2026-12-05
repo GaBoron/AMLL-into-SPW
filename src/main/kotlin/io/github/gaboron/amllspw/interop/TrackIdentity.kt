@@ -28,12 +28,11 @@ data class TrackIdentity(val id: String, val path: String) {
 internal fun localMediaPath(value: String): Path? {
     if (value.isBlank()) return null
     return runCatching {
-        val uri = runCatching { URI(value) }.getOrNull()
         val scheme = URI_SCHEME.find(value)?.value?.dropLast(1)
         val windowsDrive = value.length >= 3 && value[0].isLetter() && value[1] == ':' &&
             (value[2] == '\\' || value[2] == '/')
         when {
-            scheme.equals("file", ignoreCase = true) -> uri?.let(Path::of)
+            scheme.equals("file", ignoreCase = true) -> Path.of(URI(value))
             scheme != null && !windowsDrive -> null
             else -> Path.of(value)
         }

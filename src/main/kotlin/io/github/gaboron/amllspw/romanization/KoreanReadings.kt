@@ -94,7 +94,8 @@ internal object KoreanReadings {
         }
         if (right.initial == 'ㅎ') {
             val (residual, moved) = doubleFinals[left.final] ?: (' ' to left.final)
-            aspirated(moved)?.let {
+            // Final ㅅ can combine with ㅎ through its reduced ㄷ sound (못하다 → 모타다).
+            (aspirated(moved) ?: aspirated(reducedFinal(moved)))?.let {
                 left.final = residual
                 right.initial = palatalized(it, right.vowel)
             }

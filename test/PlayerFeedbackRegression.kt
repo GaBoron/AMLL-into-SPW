@@ -4,30 +4,54 @@ import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.offset
+import androidx.compose.foundation.layout.size
 import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.SideEffect
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.ui.ExperimentalComposeUiApi
 import androidx.compose.ui.ImageComposeScene
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.painter.ColorPainter
+import androidx.compose.ui.graphics.toComposeImageBitmap
 import androidx.compose.ui.input.pointer.PointerButton
 import androidx.compose.ui.input.pointer.PointerButtons
 import androidx.compose.ui.input.pointer.PointerEventType
+import androidx.compose.ui.input.pointer.PointerIcon
+import androidx.compose.ui.input.pointer.PointerType
+import androidx.compose.ui.input.pointer.pointerHoverIcon
+import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.text.rememberTextMeasurer
+import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import io.github.gaboron.amllspw.cover.inkContrast
 import io.github.gaboron.amllspw.cover.inkLuminance
+import io.github.gaboron.amllspw.host.NativeFullscreenIcon
 import io.github.gaboron.amllspw.lyrics.LyricDocument
 import io.github.gaboron.amllspw.lyrics.LyricLine
 import io.github.gaboron.amllspw.lyrics.LyricWord
+import io.github.gaboron.amllspw.timeline.PlaybackClock
+import io.github.gaboron.amllspw.ui.AmllPlayerStyle
 import io.github.gaboron.amllspw.ui.LineLayout
 import io.github.gaboron.amllspw.ui.LyricLinePainter
+import io.github.gaboron.amllspw.ui.LyricsPresentation
+import io.github.gaboron.amllspw.ui.PlayerPage
+import io.github.gaboron.amllspw.ui.PlayerPointerIdle
 import io.github.gaboron.amllspw.ui.PlayerMediaButtonContent
 import io.github.gaboron.amllspw.ui.RenderOptions
+import io.github.gaboron.amllspw.ui.WindowPlayerPage
 import io.github.gaboron.amllspw.ui.layoutLyrics
+import io.github.gaboron.amllspw.ui.playerWholeTime
+import io.github.gaboron.amllspw.ui.rememberDisplayedTrackProgress
+import io.github.gaboron.amllspw.ui.trackPlayerPointer
 import org.jetbrains.skia.Bitmap
+import java.awt.event.MouseEvent
+import java.awt.image.BufferedImage
 import kotlin.math.abs
 
 internal fun verifyPlayerFeedback() {
@@ -35,7 +59,308 @@ internal fun verifyPlayerFeedback() {
     verifyWordContrast(0xff38302d.toInt(), 0xfff8d8b0.toInt())
     verifyMediaButtonPull(reducedMotion = false)
     verifyMediaButtonPull(reducedMotion = true)
-    println("Player feedback: timed lyric contrast, button resistance, spring return and click isolation passed")
+    verifySkipRoll(-1)
+    verifySkipRoll(1)
+    verifyProgressHandoff()
+    verifyRapidPlayerSkips()
+    verifyPlayerCaptionPolarity()
+    verifyNativeFullscreenTint()
+    verifyWindowPlayerPage()
+    verifyPlayerClockTicks()
+    verifyPointerHideAndRestore()
+    println("Player feedback: lyric contrast, fullscreen tint, caption polarity, button motion, window animation, rapid skips, clock and pointer passed")
+}
+
+@OptIn(ExperimentalComposeUiApi::class)
+private fun verifyNativeFullscreenTint() {
+    val hostTint = Color(0x80315a9c)
+    val painter = ColorPainter(Color.White)
+    val pageDark = mutableStateOf<Boolean?>(null)
+    val scene = ImageComposeScene(width = 32, height = 32) {
+        NativeFullscreenIcon(painter, "Fullscreen", Modifier.fillMaxSize(), hostTint, pageDark.value)
+    }
+    try {
+        var time = 0L
+        fun pixel() = scene.render(time.also { time += 16_666_667L }).use { image ->
+            Bitmap.makeFromImage(image).use { it.getColor(16, 16) }
+        }
+        fun expect(dark: Boolean?, expected: Int) {
+            pageDark.value = dark
+            val actual = pixel()
+            check(listOf(0, 8, 16, 24).all { shift -> abs((actual ushr shift and 255) - (expected ushr shift and 255)) <= 2 }) {
+                "The fullscreen icon had tint ${actual.toUInt().toString(16)} for page polarity $dark"
+            }
+        }
+        expect(null, 0x80315a9c.toInt())
+        expect(true, 0x80ffffff.toInt())
+        expect(false, 0x80000000.toInt())
+        expect(true, 0x80ffffff.toInt())
+        expect(null, 0x80315a9c.toInt())
+    } finally { scene.close() }
+}
+
+@OptIn(ExperimentalComposeUiApi::class)
+private fun verifyPlayerCaptionPolarity() {
+    fun track(key: String, color: Int): LyricsPresentation {
+        val cover = BufferedImage(96, 96, BufferedImage.TYPE_INT_RGB).apply {
+            setRGB(0, 0, width, height, IntArray(width * height) { color }, 0, width)
+        }.toComposeImageBitmap()
+        return LyricsPresentation(trackKey = key, title = key, artist = "Artist", artwork = cover, backgroundArtwork = cover)
+    }
+    val bright = track("Bright cover", 0xfff4efdd.toInt())
+    val dark = track("Dark cover", 0xff170d25.toInt())
+    val current = mutableStateOf(bright)
+    val immersive = mutableStateOf(false)
+    var darkBackground: Boolean? = null
+    val scene = ImageComposeScene(width = 640, height = 360) {
+        PlayerPage(current.value, RenderOptions(immersiveCover = immersive.value, reducedMotion = true), Modifier,
+            onPlayback = { PlaybackClock.Sample(0, false, 0, 1f) }, onSeek = {}, onTransport = {},
+            onBackgroundDarkChanged = { darkBackground = it }, lyrics = {})
+    }
+    try {
+        var time = 0L
+        fun frame() = scene.render(time.also { time += 16_666_667L }).close()
+        fun expect(expected: Boolean) {
+            frame()
+            val deadline = System.nanoTime() + 5_000_000_000L
+            while (darkBackground != expected && System.nanoTime() < deadline) {
+                Thread.sleep(12)
+                frame()
+            }
+            check(darkBackground == expected) { "The player reported the wrong polarity for ${current.value.title}" }
+        }
+        expect(true)
+        immersive.value = true
+        expect(false)
+        current.value = dark
+        expect(true)
+        current.value = bright
+        expect(false)
+        immersive.value = false
+        expect(true)
+    } finally { scene.close() }
+}
+
+@OptIn(ExperimentalComposeUiApi::class)
+private fun verifyWindowPlayerPage() {
+    val expanded = mutableStateOf(false)
+    val cover = mutableStateOf(Color.Red)
+    val enabled = mutableStateOf(true)
+    val mounted = mutableStateOf(false)
+    val windowSize = mutableStateOf(IntSize(170, 100))
+    val hostStillAnimating = mutableStateOf(false)
+    var viewport = IntSize.Zero
+    var interactive = false
+    val scene = ImageComposeScene(width = 160, height = 100) {
+        Box(Modifier.fillMaxSize().background(Color.Black)) {
+            Box(Modifier.size(48.dp, 8.dp).background(Color.Blue))
+            if (!mounted.value && (expanded.value || hostStillAnimating.value)) {
+                Box(Modifier.fillMaxSize().background(Color.Magenta))
+            }
+            if (enabled.value) WindowPlayerPage(expanded.value, reducedMotion = false, windowSize.value, mounted.value,
+                onMount = { mounted.value = true }, onUnmount = { mounted.value = false }) { open ->
+                SideEffect { interactive = open }
+                Box(Modifier.fillMaxSize().background(cover.value).onSizeChanged { viewport = it })
+            }
+            Box(Modifier.fillMaxWidth().height(4.dp).background(Color.Green))
+        }
+    }
+    try {
+        var time = 0L
+        fun frame() = scene.render(time.also { time += 16_666_667L }).use { image ->
+            Bitmap.makeFromImage(image).use { pixels ->
+                check(pixels.getColor(150, 1) == 0xff00ff00.toInt()) { "The host title bar must stay above the page" }
+                pixels.getColor(156, 96)
+            }
+        }
+        check(frame() == 0xff000000.toInt())
+        expanded.value = true
+        check(frame() == 0xffff00ff.toInt() && !mounted.value) { "An incomplete viewport must keep the host fallback" }
+        expanded.value = false
+        windowSize.value = IntSize(160, 100)
+        repeat(3) { check(frame() == 0xff000000.toInt()) }
+        check(mounted.value) { "The independent surface must take ownership before the first opening frame" }
+        expanded.value = true
+        hostStillAnimating.value = true
+        frame()
+        check(viewport == IntSize(160, 100) && !interactive)
+        repeat(24) { check(frame() and 0xff == 0) { "The host page must never show through the opening animation" } }
+        check(frame() == 0xffff0000.toInt() && interactive)
+        cover.value = Color.Yellow
+        check(frame() == 0xffffff00.toInt()) { "Track updates must cover the entire window content layer" }
+        expanded.value = false
+        frame()
+        check(!interactive)
+        repeat(18) { check(frame() and 0xff == 0) { "The host page must never show through the closing animation" } }
+        check(frame() == 0xff000000.toInt() && mounted.value)
+        enabled.value = false
+        frame()
+        check(frame() == 0xffff00ff.toInt() && !mounted.value) { "Unmounting must restore the host fallback" }
+    } finally { scene.close() }
+}
+
+private fun verifyPlayerClockTicks() {
+    val duration = 256_540L
+    val before = playerWholeTime(33_999L, duration)
+    check(before.elapsed == 33L && before.remaining == 223L)
+    check(playerWholeTime(33_001L, duration) == before)
+    val after = playerWholeTime(34_000L, duration)
+    check(after.elapsed == before.elapsed + 1 && after.remaining == before.remaining - 1)
+    check(playerWholeTime(duration, duration).remaining == 0L)
+}
+
+@OptIn(ExperimentalComposeUiApi::class)
+private fun verifyPointerHideAndRestore() {
+    val idle = PlayerPointerIdle(nowNanos = 0)
+    val mouseSource = java.awt.Canvas()
+    val lyric = Offset(140f, 80f)
+    val scene = ImageComposeScene(width = 160, height = 100) {
+        Box(Modifier.fillMaxSize().trackPlayerPointer(idle)) {
+            Box(Modifier.fillMaxSize().pointerHoverIcon(PointerIcon.Hand))
+        }
+    }
+    try {
+        scene.render(0).close()
+        fun move(position: Offset, screenX: Int?) {
+            val native = screenX?.let {
+                MouseEvent(mouseSource, MouseEvent.MOUSE_MOVED, 0L, 0, position.x.toInt(), position.y.toInt(),
+                    it, 141, 0, false, MouseEvent.NOBUTTON)
+            }
+            scene.sendPointerEvent(PointerEventType.Move, position, nativeEvent = native)
+        }
+        move(lyric, 512)
+        val since = checkNotNull(idle.idleSince)
+        check(since != 0L)
+        move(lyric + Offset(1f, 0f), null)
+        idle.expire(since)
+        check(idle.hidden) { "Layout-driven movement over lyrics must not keep the cursor visible" }
+        scene.sendPointerEvent(PointerEventType.Exit, lyric)
+        scene.sendPointerEvent(PointerEventType.Enter, lyric)
+        check(idle.hidden) { "Changing the lyric hit target woke a stationary desktop pointer" }
+        move(lyric, 512)
+        check(idle.hidden) { "A stationary pointer event must not reveal the cursor" }
+        move(lyric + Offset(3f, 0f), 515)
+        idle.expire(since)
+        check(!idle.hidden && idle.idleSince != since) { "The first motion should reveal and restart the pointer timer" }
+    } finally { scene.close() }
+}
+
+@OptIn(ExperimentalComposeUiApi::class)
+private fun verifyRapidPlayerSkips() {
+    val firstColor = 0xff34105a.toInt()
+    val covers = (0 until 8).map { index ->
+        val color = if (index == 0) firstColor else 0xff000000.toInt() or ((32 * index) shl 8) or (25 * index)
+        BufferedImage(128, 128, BufferedImage.TYPE_INT_RGB).apply {
+            setRGB(0, 0, width, height, IntArray(width * height) { color }, 0, width)
+        }.toComposeImageBitmap()
+    }
+    fun track(index: Int, loading: Boolean = false) = LyricsPresentation(trackKey = "track-$index",
+        title = "Track $index", artist = "Artist", durationMs = 230_000L + index * 1_000L,
+        artwork = covers[index], backgroundArtwork = covers[index], artworkLoading = loading)
+    val current = mutableStateOf(track(0))
+    val marker = Color.Magenta
+    val scene = ImageComposeScene(width = 640, height = 360) {
+        val presentation = current.value
+        PlayerPage(presentation, RenderOptions(immersiveCover = true), Modifier,
+            onPlayback = { PlaybackClock.Sample(if (presentation.trackKey == "track-0") 144_000L else 0L, true, 0, 1f) },
+            onSeek = {}, onTransport = {}, readVolume = { .65f },
+            pageMenu = { Box(Modifier.size(12.dp).background(marker)) },
+            lyrics = { Box(Modifier.size(24.dp).background(marker)) })
+    }
+    try {
+        var time = 0L
+        val coverCenter = AmllPlayerStyle(640f, 360f).cover(false).center
+        fun frame() = scene.render(time.also { time += 16_666_667L }).use { image ->
+            Bitmap.makeFromImage(image).use { bitmap ->
+                fun visible(x: IntRange, y: IntRange) =
+                    x.any { col -> y.any { row -> bitmap.getColor(col, row) == 0xffff00ff.toInt() } }
+                check(visible(0..270, 150..300) && visible(250..620, 0..150)) {
+                    "The rebuilt player lost its controls or lyrics while switching tracks"
+                }
+                bitmap.getColor(coverCenter.x.toInt(), coverCenter.y.toInt())
+            }
+        }
+        val deadline = System.nanoTime() + 5_000_000_000L
+        var initial = frame()
+        while (initial != firstColor && System.nanoTime() < deadline) {
+            Thread.sleep(12)
+            initial = frame()
+        }
+        check(initial == firstColor) { "The immersive layer was never drawn before the fast skips" }
+        for (index in listOf(1, 2, 1, 3, 4, 3, 5, 6, 3, 0, 7, 6)) {
+            current.value = track(index, loading = true)
+            frame()
+            current.value = track(index)
+            repeat(3) {
+                frame()
+                Thread.sleep(12)
+            }
+        }
+        repeat(36) { frame() }
+
+    } finally { scene.close() }
+}
+
+@OptIn(ExperimentalComposeUiApi::class)
+private fun verifySkipRoll(direction: Int) {
+    val color = Color.Red
+    var clicks = 0
+    val scene = ImageComposeScene(width = 120, height = 100) {
+        Box(Modifier.offset(30.dp, 20.dp)) {
+            PlayerMediaButtonContent("Skip", 60f, 16f, enabled = true, reducedMotion = false,
+                icon = { modifier, _ -> Box(modifier.background(color)) }, rollDirection = direction, onClick = { clicks++ })
+        }
+    }
+    try {
+        var time = 0L
+        fun frame(): Set<Int> = scene.render(time.also { time += 16_666_667L }).use { image ->
+            Bitmap.makeFromImage(image).use { pixels ->
+                (0 until pixels.width).filterTo(mutableSetOf()) { x -> pixels.getColor(x, 50) == 0xffff0000.toInt() }
+            }
+        }
+        val rest = frame()
+        val center = Offset(60f, 50f)
+        scene.sendPointerEvent(PointerEventType.Press, center, type = PointerType.Touch)
+        scene.sendPointerEvent(PointerEventType.Release, center, type = PointerType.Touch)
+        val rolled = List(32) { frame() }
+        check(clicks == 1 && rolled.all { xs -> xs.isNotEmpty() && xs.all { it in 30..89 } })
+        val moving = rolled.first { xs -> abs(xs.average() - rest.average()) > 5f }
+        check((moving.average() - rest.average()) * direction > 0f)
+        check(rolled.any { xs -> xs.any { it < 38 } && xs.any { it > 81 } } && rolled.last() == rest) {
+            "The skip glyph should wrap through the opposite edge and settle at its starting point"
+        }
+    } finally { scene.close() }
+}
+
+@OptIn(ExperimentalComposeUiApi::class)
+private fun verifyProgressHandoff() {
+    val track = mutableStateOf("first" to .82f)
+    val snapped = mutableStateOf(false)
+    var displayed = 0f
+    val scene = ImageComposeScene(width = 80, height = 30) {
+        val (key, progress) = track.value
+        val width = rememberDisplayedTrackProgress(key, progress, snapped.value)
+        SideEffect { displayed = width }
+    }
+    try {
+        var time = 0L
+        fun frame(): Float {
+            scene.render(time).close()
+            time += 16_666_667L
+            return displayed
+        }
+        check(frame() == .82f)
+        track.value = "second" to .04f
+        check(frame() == .82f)
+        repeat(8) { frame() }
+        val partial = frame()
+        check(partial in .06f..0.80f)
+        track.value = "third" to 0f
+        check(abs(frame() - partial) < .06f) { "Fast skips should retarget the visible progress" }
+        track.value = "third" to .55f
+        snapped.value = true
+        check(frame() == .55f) { "A seek must interrupt the reset immediately" }
+    } finally { scene.close() }
 }
 
 @OptIn(ExperimentalComposeUiApi::class)

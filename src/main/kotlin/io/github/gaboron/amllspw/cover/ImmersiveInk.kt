@@ -152,8 +152,19 @@ internal fun immersivePagePalette(regions: List<IntArray>, families: List<OklabC
     val bubbleText = if (inkContrast(inkLuminance(BLACK), inkLuminance(bubble)) >=
         inkContrast(inkLuminance(WHITE), inkLuminance(bubble))) BLACK else WHITE
     val primaryLevel = inkLuminance(primary)
-    val rail = (84..96 step 4).asSequence().map { mixInk(primary, average, it / 100.0) }
-        .firstOrNull { inkContrast(primaryLevel, inkLuminance(it)) >= 3.4 } ?: average
+    // Balance the two adjacent contrasts. Using the average backdrop alone makes
+    // the empty rail disappear where the artwork happens to match that average.
+    val railOnLight = when {
+        primaryLevel <= range.darkest -> true
+        primaryLevel >= range.lightest -> false
+        else -> range.prefersDark
+    }
+    val nearBackground = if (railOnLight) range.darkest else range.lightest
+    val rail = (1..32).asSequence().map { mixInk(primary, average, it / 32.0) }.maxBy { color ->
+        val level = inkLuminance(color)
+        val beyondBackdrop = if (railOnLight) level >= nearBackground else level <= nearBackground
+        if (beyondBackdrop) 0.0 else minOf(inkContrast(primaryLevel, level), inkContrast(level, nearBackground))
+    }
     return ImmersivePagePalette(ImmersiveInk(primary, secondary, rail, bubble, bubbleText), tone)
 }
 

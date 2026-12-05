@@ -1,142 +1,111 @@
-@file:OptIn(androidx.compose.runtime.InternalComposeApi::class)
+@file:OptIn(androidx.compose.runtime.InternalComposeApi::class, com.moriafly.salt.ui.UnstableSaltUiApi::class)
 package io.github.gaboron.amllspw.host
 
-import androidx.compose.runtime.*
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.LayoutCoordinates
 import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.toggleableState
+import androidx.compose.ui.state.ToggleableState
+import androidx.compose.ui.unit.dp
+import com.moriafly.salt.ui.popup.PopupMenuScope
 import io.github.gaboron.amllspw.ui.*
-import java.lang.reflect.Method
-import java.lang.reflect.ParameterizedType
-import java.lang.reflect.Proxy
-import java.lang.reflect.WildcardType
 
-/** Read the host's menu DSL, including additions from other plugins, without instantiating its acrylic renderer. */
-internal class NativeGlassMenu(body: Method) {
-    private val scope = (((body.genericParameterTypes[2] as ParameterizedType)
-        .actualTypeArguments[0] as WildcardType).lowerBounds.single() as Class<*>).also { type ->
-        require(type.isInterface)
-        val parameters = type.declaredMethods.filter { !java.lang.reflect.Modifier.isStatic(it.modifiers) }
-            .map { it.parameterTypes.map(Class<*>::getName) }.toSet()
-        require(parameters == setOf(emptyList<String>(),
-            listOf("kotlin.jvm.functions.Function0", "boolean", "kotlin.jvm.functions.Function2"),
-            listOf("kotlin.jvm.functions.Function1", "boolean", "kotlin.jvm.functions.Function2"))) {
-            "宿主菜单内容接口已改变"
-        }
+/** Draws the host's menu entries using the rebuilt player's glass rows and submenu transitions. */
+@Composable
+internal fun NativeGlassMenu(builder: PopupMenuScope.() -> Unit, dismiss: () -> Unit) {
+    var path by remember { mutableStateOf(emptyList<MenuStep>()) }
+    val root = NativeMenuEntries.read(builder)
+    val pages = mutableListOf(GlassMenuPage(emptyList<Int>(), MenuPage(root)))
+    var rows = root
+    for ((depth, step) in path.withIndex()) {
+        val owner = rows.getOrNull(step.index) ?: break
+        rows = owner.children()?.get() ?: break
+        val levelPath = path.take(depth + 1)
+        pages += GlassMenuPage(levelPath.map(MenuStep::index), MenuPage(rows, owner, levelPath), step.trigger)
     }
-    private val invokeBuilder = Function1::class.java.getMethod("invoke", Any::class.java)
-    private val invokeLabel = Function2::class.java.getMethod("invoke", Any::class.java, Any::class.java)
-    private val invokeAction = Function0::class.java.getMethod("invoke")
-    internal class Entry(
-        val label: (@Composable () -> Unit)? = null,
-        val enabled: Boolean = true,
-        val action: (() -> Unit)? = null,
-        val children: (() -> List<Entry>)? = null,
-    ) {
-        companion object {
-            fun destinations(title: String, drawLabel: @Composable (String) -> Unit,
-                choices: List<Pair<String, () -> Unit>>): Entry? = when (choices.size) {
-                0 -> null
-                1 -> Entry(label = { drawLabel(title) }, action = choices.single().second)
-                else -> Entry(label = { drawLabel(title) }, children = {
-                    choices.map { (name, open) -> Entry(label = { drawLabel(name) }, action = open) }
-                })
+    PlayerGlassSubmenus(pages) { (items, owner, levelPath), level, state ->
+        val scroll = rememberScrollState()
+        PlayerGlassMenu(state.active, scroll) {
+            if (owner != null) {
+                MenuRow(owner, state.acceptsBack, state.placeHeader { scroll.value },
+                    rotation = { 90f * state.unfoldProgress().coerceIn(0f, 1f) },
+                    onClickLabel = if (state.active) "返回上一级" else "展开子菜单", onClick = {
+                        path = if (state.active) levelPath.dropLast(1) else levelPath
+                    })
             }
-        }
-    }
-
-    private fun read(builder: Any): List<Entry> {
-        val entries = mutableListOf<Entry>()
-        val receiver = Proxy.newProxyInstance(scope.classLoader, arrayOf(scope)) { proxy, method, args ->
-            when {
-                method.declaringClass == Any::class.java -> when (method.name) {
-                    "toString" -> "GlassMenuScope"
-                    "hashCode" -> System.identityHashCode(proxy)
-                    "equals" -> proxy === args?.get(0)
-                    else -> null
-                }
-                method.parameterCount == 0 -> {
-                    entries += Entry()
-                    null
-                }
-                else -> {
-                    val (callback, enabled, label) = requireNotNull(args)
-                    val draw: @Composable () -> Unit = { invokeLabel.invoke(label, currentComposer, 0) }
-                    entries += if (method.parameterTypes[0] == Function0::class.java)
-                        Entry(draw, enabled as Boolean, action = { invokeAction.invoke(callback) })
-                    else Entry(draw, enabled as Boolean, children = { read(requireNotNull(callback)) })
-                    null
-                }
-            }
-        }
-        invokeBuilder.invoke(builder, receiver)
-        return entries
-    }
-
-    private data class Step(val index: Int, val trigger: GlassMenuTrigger?)
-    private data class Page(val entries: List<Entry>, val owner: Entry? = null, val path: List<Step> = emptyList())
-
-    @Composable
-    fun Content(builder: Any, navigation: List<Entry>, dismiss: () -> Unit) {
-        var path by remember { mutableStateOf(emptyList<Step>()) }
-        val native = read(builder)
-        val root = if (navigation.isEmpty() || native.isEmpty()) navigation + native
-            else navigation + Entry() + native.dropWhile { it.label == null }
-        val pages = mutableListOf(GlassMenuPage(emptyList<Int>(), Page(root)))
-        var entries = root
-        for ((depth, step) in path.withIndex()) {
-            val owner = entries.getOrNull(step.index) ?: break
-            entries = owner.children?.invoke() ?: break
-            val levelPath = path.take(depth + 1)
-            pages += GlassMenuPage(levelPath.map(Step::index), Page(entries, owner, levelPath), step.trigger)
-        }
-        PlayerGlassSubmenus(pages) { (items, owner, levelPath), level, state ->
-            val scroll = rememberScrollState()
-            PlayerGlassMenu(state.active, scroll) {
-                if (owner != null) {
-                    MenuRow(owner, state.acceptsBack, state.placeHeader { scroll.value },
-                        rotation = { 90f * state.unfoldProgress().coerceIn(0f, 1f) },
-                        onClickLabel = if (state.active) "返回上一级" else "展开子菜单", onClick = {
-                            path = if (state.active) levelPath.dropLast(1) else levelPath
-                        })
-                }
-                Column(Modifier.graphicsLayer { alpha = GlassSubmenuMotion.items(state.unfoldProgress()) }) {
-                    if (owner != null) PlayerGlassMenuDivider()
-                    items.forEachIndexed { index, item ->
-                        if (item.label == null) PlayerGlassMenuDivider()
-                        else {
-                            val row = remember { RowCoordinates() }
-                            MenuRow(item, state.active, Modifier.onGloballyPositioned { row.value = it }
-                                .graphicsLayer { alpha = if (state.covers(index)) 0f else 1f }, onClick = {
-                                if (item.children != null) path = levelPath + Step(index, level.trigger(row.value, index))
-                                else {
-                                    dismiss()
-                                    item.action?.invoke()
-                                }
-                            })
+            Column(Modifier.graphicsLayer { alpha = GlassSubmenuMotion.items(state.unfoldProgress()) }) {
+                if (owner != null) PlayerGlassMenuDivider()
+                items.forEachIndexed { index, row ->
+                    if (row.text() == null) PlayerGlassMenuDivider()
+                    else {
+                        val coordinates = remember { MenuRowCoordinates() }
+                        MenuRow(row, state.active, Modifier.onGloballyPositioned { coordinates.value = it }
+                            .graphicsLayer { alpha = if (state.covers(index)) 0f else 1f }) {
+                            if (row.children() != null) path = levelPath + MenuStep(index, level.trigger(coordinates.value, index))
+                            else {
+                                if (row.closeOnClick()) dismiss()
+                                row.action()?.invoke()
+                            }
                         }
                     }
                 }
             }
         }
     }
+}
 
-    private class RowCoordinates(var value: LayoutCoordinates? = null)
+private data class MenuStep(val index: Int, val trigger: GlassMenuTrigger?)
+private data class MenuPage(
+    val rows: List<NativeMenuEntries.Row>,
+    val owner: NativeMenuEntries.Row? = null,
+    val path: List<MenuStep> = emptyList(),
+)
+private class MenuRowCoordinates(var value: LayoutCoordinates? = null)
 
-    @Composable
-    private fun MenuRow(entry: Entry, active: Boolean, modifier: Modifier = Modifier,
-        rotation: () -> Float = { 0f }, onClickLabel: String? = null, onClick: () -> Unit) {
-        PlayerGlassMenuItem(active && entry.enabled, onClick, modifier, onClickLabel) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Box(Modifier.weight(1f)) { entry.label?.invoke() }
-                if (entry.children != null) Box(Modifier.graphicsLayer { rotationZ = rotation() }) {
-                    PlayerGlassMenuText("›", entry.enabled)
-                }
+@Composable
+private fun MenuRow(row: NativeMenuEntries.Row, active: Boolean, modifier: Modifier,
+    rotation: () -> Float = { 0f }, onClickLabel: String? = null, onClick: () -> Unit) {
+    val checked = row.checked()
+    val selection = if (checked == null) Modifier else Modifier.semantics {
+        toggleableState = ToggleableState(checked)
+    }
+    PlayerGlassMenuItem(active && row.enabled(), onClick, modifier.then(row.modifier()).then(selection), onClickLabel) {
+        Row(Modifier.graphicsLayer { alpha = if (row.enabled()) 1f else .4f },
+            horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+            Box(Modifier.size(24.dp), contentAlignment = Alignment.Center) {
+                val icon = row.icon()
+                if (icon != null) icon.invoke(currentComposer, 0)
+                else if (checked == true) NativeMenuCheck()
+            }
+            Box(Modifier.weight(1f)) { row.text().invoke(currentComposer, 0) }
+            if (checked != null && row.icon() != null) Box(Modifier.size(24.dp), contentAlignment = Alignment.Center) {
+                if (checked) NativeMenuCheck()
+            }
+            row.trailing()?.invoke(currentComposer, 0)
+            if (row.children() != null) Box(Modifier.graphicsLayer { rotationZ = rotation() }) {
+                PlayerGlassMenuText("›")
             }
         }
+    }
+}
+
+@Composable
+private fun NativeMenuCheck() {
+    val color = if (LocalPlayerGlassDark.current) Color.White else Color(0xff202020)
+    Canvas(Modifier.size(16.dp)) {
+        val width = size.width
+        val joint = Offset(width * .42f, width * .71f)
+        drawLine(color, Offset(width * .16f, width * .45f), joint, 1.9.dp.toPx(), StrokeCap.Round)
+        drawLine(color, joint, Offset(width * .86f, width * .26f), 1.9.dp.toPx(), StrokeCap.Round)
     }
 }

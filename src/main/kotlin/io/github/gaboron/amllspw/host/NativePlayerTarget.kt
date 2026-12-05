@@ -5,12 +5,11 @@ import org.objectweb.asm.*
 import java.io.File
 import java.util.jar.JarFile
 
-/** Replaces the page's explicit content slot; Workshop skips replacements with nonzero default masks. */
+/** Replaces the sheet's explicit player call; Workshop skips replacements with nonzero default masks. */
 internal data class NativePlayerTarget(
     val page: Member,
     val caller: String,
-    val controls: Map<String, Member>,
-    val popups: Map<String, Popup>,
+    val theme: Member,
     val chrome: List<Chrome>,
     val glassEnabled: Member,
     val glassCaller: Member,
@@ -18,41 +17,68 @@ internal data class NativePlayerTarget(
     val sheetExpanded: Member,
     val sheetBottom: Member,
     val sheetProgress: Member,
-    val artistNames: Member?,
+    val moreMenu: MoreMenu?,
+    val pointerSetting: PointerSetting?,
+    val windowPlayerMount: WindowPlayerMount,
+    val captionThemeCallers: List<Member>,
+    val fullscreenCaption: FullscreenCaption?,
 ) {
     data class Member(val owner: String, val name: String, val descriptor: String) {
         val parameters: List<String> get() = Type.getArgumentTypes(descriptor)
             .takeWhile { it.descriptor != COMPOSER }.map { it.className }
     }
-    enum class ChromeKind { COVER, MINI_PLAYER }
-    data class Chrome(val member: Member, val caller: String, val kind: ChromeKind)
-    data class Popup(val content: Member, val stateOwner: String, val isOpen: Member, val open: Member,
-        val dismiss: Member, val shell: Member, val shellCaller: String, val body: Member?, val scopeOwner: String?)
+    data class MoreMenu(
+        val builder: Member,
+        val artistNames: Member?,
+        val library: Member,
+        val trackFlow: Member,
+        val mediaId: Member,
+        val playerState: Member,
+    )
+    data class Chrome(val member: Member, val caller: String)
+    data class WindowPlayerMount(val scaffold: Member, val caller: Member)
+    data class PointerSetting(val getter: Member, val callers: Set<Member>)
+    data class FullscreenCaption(val icon: Member, val caller: Member)
     private data class Call(val target: Member, val opcode: Int, val defaultMask: Int?)
-    private data class Body(val member: Member, val access: Int, val markers: List<String>, val calls: List<Call>)
+    private data class Body(
+        val member: Member,
+        val access: Int,
+        val markers: List<String>,
+        val calls: List<Call>,
+        val lambdaTargets: List<Member>,
+    )
 
     val parameters: List<String> get() = page.parameters
 
     companion object {
         private const val PAGE = "com.xuncorp.voxzen.ui.player.PlayerScreen (PlayerScreen.kt:"
-        private const val SHEET = "com.xuncorp.voxzen.ui.main.surface.PlayerBottomSheet.<anonymous>.<anonymous> (MainSurface.kt:"
+        private const val SHEET_CONTENT = "com.xuncorp.voxzen.ui.main.surface.PlayerSheetContent (MainSurface.kt:"
+        private const val SHEET_LAMBDA = "com.xuncorp.voxzen.ui.main.surface.PlayerBottomSheet.<anonymous>.<anonymous> (MainSurface.kt:"
+        private const val SHEET_SCAFFOLD = "com.xuncorp.voxzen.ui.main.surface.PlayerBottomSheet (MainSurface.kt:"
         private const val THEME = "com.moriafly.salt.ui.ChangeSaltThemeIsDark (SaltTheme.kt:"
+        private const val TITLE_BAR = "com.xuncorp.voxzen.ui.main.titlebar.MainTitleBar (MainTitleBar.kt:"
+        private const val WINDOW_CAPTIONS = "com.moriafly.salt.ui.platform.windows.WindowsSaltWindowFrame.<anonymous> (WindowsSaltWindowFrame.kt:"
+        private const val FULLSCREEN_CAPTION = "com.xuncorp.voxzen.ui.window.fullscreen.FullscreenButton (FullscreenButton.kt:"
         private const val SURFACE = "com.xuncorp.voxzen.ui.main.surface.MainSurfaceContent (MainSurface.kt:"
+        private const val WINDOW = "com.xuncorp.voxzen.ui.main.ComposableSingletons\$MainWindowContentKt."
         private const val GLASS = "com.xuncorp.voxzen.ui.main.surface.PlayerSurfaceGlass (MainSurface.kt:"
         private const val COVER = "com.xuncorp.voxzen.ui.player.FloatPlaybackCover (FloatPlaybackCover.kt:"
         private const val MINI = "com.xuncorp.voxzen.ui.player.mini.MiniPlayer (MiniPlayerContent.kt:"
-        private const val TRACK_MENU = "com.xuncorp.voxzen.ui.screen.track.popupmenu.MultipleTrackPopupMenu (MultipleTrackPopupMenu.kt:"
         private const val COMPOSER = "Landroidx/compose/runtime/Composer;"
         private const val LOCAL = "()Landroidx/compose/runtime/ProvidableCompositionLocal;"
         private const val SHEET_STATE = "com/xuncorp/voxzen/ui/component/PlayerSheetState"
-        private val controlMarkers = mapOf(
-            "mode" to "com.xuncorp.voxzen.ui.player.mini.PlatformPlaybackModeControl (",
-            "queue" to "com.xuncorp.voxzen.ui.player.mini.PlatformPlaybackQueueControl (",
+        private const val MORE = "com.xuncorp.voxzen.ui.player.popup.PlayerMoreMenuFlyout (PlayerMoreMenuFlyout.kt:"
+        private const val LIBRARY_MENU = "com.xuncorp.voxzen.ui.screen.track.popupmenu.MultipleTrackPopupMenu ("
+        private const val TRACK = "Lcom/xuncorp/voxzen/data/entity/Track;"
+        private const val NAVIGATOR = "Lcom/xuncorp/voxzen/ui/navigation/Navigator;"
+        private const val MENU_SCOPE = "Lcom/moriafly/salt/ui/popup/PopupMenuScope;"
+        private val markers = listOf(PAGE, SHEET_CONTENT, SHEET_LAMBDA, SHEET_SCAFFOLD, THEME, SURFACE, WINDOW, GLASS, COVER, MINI, MORE,
+            LIBRARY_MENU, TITLE_BAR, WINDOW_CAPTIONS, FULLSCREEN_CAPTION)
+        private val autoHidePointer = Member(
+            "com/xuncorp/voxzen/util/AppConfig", "getAutoHideMousePointerOnPlaybackScreen", "()Z",
         )
-        private val popupMarkers = mapOf(
-            "more" to "com.xuncorp.voxzen.ui.player.popup.PlayerMoreMenuFlyout (PlayerMoreMenuFlyout.kt:",
-            "queue" to "com.xuncorp.voxzen.ui.player.queue.PlaybackQueuePopup (PlaybackQueuePopup.kt:",
-        )
+        private val captionThemeFlag =
+            Member("com/moriafly/salt/ui/window/SaltWindowProperties", "getCaptionButtonIsDarkTheme", "()Z")
 
         fun discover(host: File = NativeLyricsTarget.hostArchive(WorkshopApi::class.java)): NativePlayerTarget =
             JarFile(host).use { jar ->
@@ -62,8 +88,7 @@ internal data class NativePlayerTarget(
                     if (!entry.name.endsWith(".class")) continue
                     val bytes = jar.getInputStream(entry).use { it.readBytes() }
                     val pool = String(bytes, Charsets.ISO_8859_1)
-                    if (listOf(PAGE, SHEET, THEME, SURFACE, GLASS, COVER, MINI, TRACK_MENU).any { it in pool } ||
-                        controlMarkers.values.any { it in pool } || popupMarkers.values.any { it in pool }) bodies += read(bytes)
+                    if (markers.any { it in pool }) bodies += read(bytes)
                 }
                 val page = bodies.filter { body -> body.markers.any { it.startsWith(PAGE) } }.singleOrNull()
                     ?: error("无法唯一确认播放页面入口")
@@ -78,76 +103,19 @@ internal data class NativePlayerTarget(
                 }
                 require(sites.size == 1) { "播放页面调用不唯一（${sites.size}）" }
                 val (caller, call) = sites.single()
-                require(caller.markers.any { it.startsWith(SHEET) } && call.opcode == Opcodes.INVOKESTATIC &&
-                    call.defaultMask in listOf(0, 8)) { "播放页面调用约定已改变" }
+                // SPW can place this call in a dedicated composable or directly in the sheet lambda.
+                val sheetContent = caller.markers.any { it.startsWith(SHEET_CONTENT) || it.startsWith(SHEET_LAMBDA) }
+                require(sheetContent && call.opcode == Opcodes.INVOKESTATIC && call.defaultMask == 0) { "播放页面调用约定已改变" }
                 val theme = bodies.singleOrNull { body ->
                     body.markers.any { it.startsWith(THEME) } && body.access and Opcodes.ACC_STATIC != 0 &&
                         body.member.descriptor == "(ZLkotlin/jvm/functions/Function2;${COMPOSER}I)V"
                 } ?: error("无法唯一确认播放页面内容容器")
-                // The outer PlayerScreen call omits Modifier (mask 8), so a registered
-                // replacement there is bypassed. Its theme/content call has no default mask.
+                // Reuse the same Salt theme when replacing the sheet's PlayerScreen call.
                 val contentSites = bodies.filter { it.member.owner == page.member.owner }.flatMap { body ->
                     body.calls.filter { it.target == theme.member }.map { body to it }
                 }
                 require(contentSites.size == 1 && contentSites.single().first.member == page.member &&
                     contentSites.single().second.opcode == Opcodes.INVOKESTATIC) { "播放页面内容调用不唯一" }
-                val controls = controlMarkers.mapNotNull { (role, marker) ->
-                    bodies.singleOrNull { body -> body.markers.any { it.startsWith(marker) } &&
-                        body.access and Opcodes.ACC_STATIC != 0 && body.member.descriptor == "(J${COMPOSER}I)V"
-                    }?.let { role to it.member }
-                }.toMap()
-                val popups = popupMarkers.mapNotNull { (role, marker) ->
-                    runCatching {
-                        val content = bodies.marked(marker)
-                        val popupArgs = Type.getArgumentTypes(content.member.descriptor)
-                        require(content.access and Opcodes.ACC_STATIC != 0 && popupArgs.size == 3 &&
-                            popupArgs[0].sort == Type.OBJECT && popupArgs[1].descriptor == COMPOSER &&
-                            popupArgs[2] == Type.INT_TYPE && Type.getReturnType(content.member.descriptor) == Type.VOID_TYPE)
-                        val stateOwner = popupArgs[0].internalName
-                        val entry = requireNotNull(jar.getJarEntry("$stateOwner.class"))
-                        val stateBodies = jar.getInputStream(entry).use { read(it.readBytes()) }
-                        val isOpen = stateBodies.single { it.member.descriptor == "()Z" && it.access and Opcodes.ACC_PUBLIC != 0 }
-                        val open = stateBodies.single { body -> body.member.descriptor == "()V" &&
-                            body.access and Opcodes.ACC_PUBLIC != 0 && body.calls.any { call ->
-                                call.target.owner == stateOwner && call.target.descriptor == "(Z)V" && call.defaultMask == 1
-                            }
-                        }
-                        val dismiss = stateBodies.single { body -> body.member.descriptor == "()V" &&
-                            body.access and Opcodes.ACC_PUBLIC != 0 && body.calls.any { call ->
-                                call.target.owner == stateOwner && call.target.descriptor == "(Z)V" && call.defaultMask == 0
-                            }
-                        }
-                        // Invoke the original flyout, including its normal builder hooked by SPW Lyrics.
-                        if (role == "more") require(bodies.any { body -> body.member.owner == content.member.owner &&
-                            body.calls.any { it.target.owner == "com/xuncorp/voxzen/service/PlaybackController" &&
-                                it.target.name == "releaseAudioEngine" } })
-                        val menuDescriptor = "(Lkotlin/jvm/functions/Function0;Lkotlin/jvm/functions/Function2;Lkotlin/jvm/functions/Function1;${COMPOSER}II)V"
-                        val outerCall = content.calls.single { call ->
-                            if (role == "more") call.target.descriptor == menuDescriptor
-                            else call.target.descriptor.startsWith("(L$stateOwner;Landroidx/compose/ui/") &&
-                                call.target.descriptor.endsWith(";Lkotlin/jvm/functions/Function3;${COMPOSER}II)V")
-                        }
-                        val outer = jar.bodies(outerCall.target.owner).single { it.member == outerCall.target }
-                        val shell = outer.calls.single { call -> call.opcode == Opcodes.INVOKESTATIC &&
-                            if (role == "more") call.target.descriptor ==
-                                "(Lkotlin/jvm/functions/Function0;Lkotlin/jvm/functions/Function3;Lkotlin/jvm/functions/Function1;${COMPOSER}II)V"
-                            else call.target.descriptor.startsWith("(L$stateOwner;") &&
-                                call.target.descriptor.endsWith(";Landroidx/compose/ui/Modifier;JLkotlin/jvm/functions/Function3;${COMPOSER}II)V")
-                        }
-                        require(shell.defaultMask == 0) { "菜单内容插槽省略了默认参数" }
-                        val body = if (role == "more") jar.bodies(shell.target.owner).marked(
-                            "com.xuncorp.spc.ui.component.popupmenu.PopupMenuContent (PopupMenu.kt:").member else null
-                        val scope = if (role == "queue") {
-                            val entry = bodies.single { it.member.owner == content.member.owner && it.markers.any { marker ->
-                                marker.startsWith("com.xuncorp.voxzen.ui.player.queue.PlaybackQueuePopup.<anonymous> (") } }
-                            Type.getArgumentTypes(entry.member.descriptor)[1].internalName.also { owner ->
-                                require(jar.bodies(owner).isEmpty()) { "播放列表内容作用域不再是标记接口" }
-                            }
-                        } else null
-                        role to Popup(content.member, stateOwner, isOpen.member, open.member, dismiss.member,
-                            shell.target, outer.member.owner, body, scope)
-                    }.onFailure { System.err.println("AMLL: 原生播放器 $role 菜单不可用：${it.message}") }.getOrNull()
-                }.toMap()
                 val surface = bodies.marked(SURFACE)
                 require(surface.member.owner == caller.member.owner) { "播放页面与主界面不属于同一容器" }
                 val glass = bodies.marked(GLASS)
@@ -157,32 +125,30 @@ internal data class NativePlayerTarget(
                     glassArgs[0].sort == Type.OBJECT && glassArgs[1] == Type.BOOLEAN_TYPE &&
                     glassArgs[2].sort == Type.OBJECT && glassArgs[3].descriptor == "Lkotlin/jvm/functions/Function2;" &&
                     glassArgs[4].descriptor == COMPOSER && glassArgs[5] == Type.INT_TYPE) { "播放页面玻璃容器签名已改变" }
-                val cover = bodies.marked(COVER)
-                require(cover.access and Opcodes.ACC_STATIC != 0 &&
-                    cover.member.descriptor == "(ZZ${COMPOSER}II)V") { "浮动封面签名已改变" }
-                val glassSites = bodies.filter { it.member.owner == surface.member.owner && it.markers.any { m -> "MainSurfaceContent." in m } }
-                    .flatMap { body -> body.calls.filter { it.target == glass.member }.map { body to it } }
-                require(glassSites.size == 1 && glassSites.single().second.opcode == Opcodes.INVOKESTATIC) {
-                    "播放页面玻璃容器调用不唯一"
+                val glassSite = bodies.single { body ->
+                    body.member.owner == surface.member.owner && body.markers.any { "MainSurfaceContent." in it } &&
+                        body.calls.any { it.target == glass.member && it.opcode == Opcodes.INVOKESTATIC }
                 }
-                // The material-mode getter supplies the glass wrapper's enable flag and is
-                // shared by the sheet background. It is an ordinary, non-composable getter.
-                val glassEnabled = glassSites.single().first.calls.takeWhile { it.target != glass.member }
-                    .filter { it.opcode == Opcodes.INVOKEVIRTUAL && it.target.descriptor == "()Z" }
-                    .map { it.target }.distinct().singleOrNull() ?: error("无法唯一确认播放页玻璃开关")
-                require(surface.calls.any { it.target == glassEnabled && it.opcode == Opcodes.INVOKEVIRTUAL } &&
-                    Type.getArgumentTypes(glassSites.single().first.member.descriptor).any {
-                        it.descriptor == "L${glassEnabled.owner};"
-                    }) { "播放页玻璃开关来源已改变" }
-                val modeEntry = jar.getJarEntry(glassEnabled.owner + ".class") ?: error("播放页玻璃开关类型不可读取")
-                val mode = jar.getInputStream(modeEntry).use { read(it.readBytes()) }
-                    .singleOrNull { it.member == glassEnabled } ?: error("播放页玻璃开关签名已改变")
+                // The desktop layout reads its material flag immediately before creating the glass wrapper.
+                val glassEnabled = glassSite.calls.takeWhile { it.target != glass.member }.single { call ->
+                    call.opcode == Opcodes.INVOKEVIRTUAL && call.target.descriptor == "()Z" &&
+                        Type.getArgumentTypes(glassSite.member.descriptor).any {
+                            it.descriptor == "L${call.target.owner};"
+                        }
+                }.target
+                val mode = jar.bodies(glassEnabled.owner).single { it.member == glassEnabled }
                 require(mode.access and (Opcodes.ACC_STATIC or Opcodes.ACC_ABSTRACT or Opcodes.ACC_NATIVE) == 0) {
                     "播放页玻璃开关不是实例方法"
                 }
-                val coverCalls = glassSites.single().first.calls.filter { it.target == cover.member }
-                require(coverCalls.size == 1 && coverCalls.single().opcode == Opcodes.INVOKESTATIC &&
-                    coverCalls.single().defaultMask == 0) { "浮动封面调用约定已改变" }
+
+                // The desktop and touch screens both call FloatPlaybackCover. Its own drawing
+                // slot has a unique call site and keeps the original modifiers in the host.
+                val cover = bodies.marked(COVER)
+                require(cover.member.descriptor == "(ZZ${COMPOSER}II)V")
+                val coverContent = cover.calls.single { call ->
+                    call.opcode == Opcodes.INVOKESTATIC && call.defaultMask == 0 &&
+                        call.target.descriptor == "(Lkotlin/jvm/functions/Function0;ZZZLandroidx/compose/ui/Modifier;${COMPOSER}II)V"
+                }.target
 
                 val mini = bodies.marked(MINI)
                 val miniArgs = Type.getArgumentTypes(mini.member.descriptor)
@@ -193,7 +159,8 @@ internal data class NativePlayerTarget(
                     miniArgs[5].descriptor == COMPOSER && miniArgs.drop(6).all { it == Type.INT_TYPE }) {
                     "迷你播放条签名已改变"
                 }
-                val miniCalls = surface.calls.filter { it.target == mini.member }
+                val miniCalls = bodies.filter { it.member.owner == surface.member.owner }
+                    .flatMap { it.calls }.filter { it.target == mini.member }
                 require(miniCalls.size == 1 && miniCalls.single().opcode == Opcodes.INVOKESTATIC &&
                     miniCalls.single().defaultMask in listOf(0, 16)) { "主界面迷你播放条调用约定已改变" }
                 // MiniPlayer also omits a default argument. Suppress its explicit theme/content
@@ -204,10 +171,10 @@ internal data class NativePlayerTarget(
                 require(miniContentSites.size == 1 && miniContentSites.single().first.member == mini.member &&
                     miniContentSites.single().second.opcode == Opcodes.INVOKESTATIC) { "迷你播放条内容调用不唯一" }
 
-                val local = page.calls.filter { it.opcode == Opcodes.INVOKESTATIC && it.target.descriptor == LOCAL }
-                    .map { it.target }.distinct().singleOrNull() ?: error("无法唯一确认播放页状态来源")
-                require(listOf(surface, mini).all { body -> body.calls.any { it.target == local && it.opcode == Opcodes.INVOKESTATIC } }) {
-                    "播放页与原生控件未使用同一页面状态"
+                val local = page.calls.map { it.target }.distinct().single { candidate ->
+                    candidate.descriptor == LOCAL && listOf(surface, mini).all { body ->
+                        body.calls.any { it.target == candidate && it.opcode == Opcodes.INVOKESTATIC }
+                    }
                 }
                 val expanded = surface.calls.filter { it.opcode == Opcodes.INVOKEVIRTUAL &&
                     it.target.owner == SHEET_STATE && it.target.descriptor == "()Z" }
@@ -219,32 +186,129 @@ internal data class NativePlayerTarget(
                     Type.getReturnType(body.member.descriptor).sort == Type.OBJECT }.member
                 val bottomOwner = Type.getReturnType(bottom.descriptor).internalName
                 val bottomBodies = jar.getInputStream(requireNotNull(jar.getJarEntry("$bottomOwner.class"))).use { read(it.readBytes()) }
-                val progress = bottomBodies.single { it.access and Opcodes.ACC_PUBLIC != 0 && it.member.descriptor == "()F" }.member
+                val progress = bottomBodies.single { it.member.name == "progress" && it.member.descriptor == "()F" }.member
                 require(bodies.any { body -> body.member.owner == surface.member.owner &&
                     body.calls.any { it.target == bottom } && body.calls.any { it.target == progress } }) {
                     "播放页滑动进度来源已改变"
                 }
-                NativePlayerTarget(theme.member, page.member.owner, controls, popups, listOf(
-                    Chrome(cover.member, surface.member.owner, ChromeKind.COVER),
-                    Chrome(theme.member, mini.member.owner, ChromeKind.MINI_PLAYER),
-                ), glassEnabled, glassSites.single().first.member, local, expanded, bottom, progress, bodies.artistNames())
+                NativePlayerTarget(page.member, caller.member.owner, theme.member, listOf(
+                    Chrome(coverContent, cover.member.owner),
+                    Chrome(theme.member, mini.member.owner),
+                ), glassEnabled, glassSite.member, local, expanded, bottom, progress, moreMenu(jar, bodies),
+                    pointerSetting(bodies, surface), windowPlayerMount(bodies, glass, glassSite),
+                    captionThemeCallers(bodies, theme.member, local, expanded), fullscreenCaption(bodies))
             }
 
-        private fun List<Body>.artistNames(): Member? {
-            val trackMenu = singleOrNull { body -> body.markers.any { it.startsWith(TRACK_MENU) } } ?: return null
-            val albumArtist = Member("com/xuncorp/voxzen/data/entity/Track", "getAlbumArtist", "()Ljava/lang/String;")
-            // The menu's generated content method applies the same parser to track and album artists.
-            return asSequence()
-                .filter { it.member.owner == trackMenu.member.owner }
-                .flatMap { it.calls.zipWithNext().asSequence() }
-                .filter { (getter, parser) ->
-                    getter.target == albumArtist && getter.opcode == Opcodes.INVOKEVIRTUAL &&
-                        parser.opcode == Opcodes.INVOKESTATIC && parser.target.descriptor == "(Ljava/lang/String;)Ljava/util/List;"
-                }
-                .map { (_, parser) -> parser.target }
-                .distinct()
-                .singleOrNull()
+        private fun captionThemeCallers(bodies: List<Body>, theme: Member, sheetLocal: Member,
+            expanded: Member): List<Member> {
+            fun find(marker: String, usedByCaption: (Body) -> Boolean): Member? {
+                val body = bodies.singleOrNull { candidate -> candidate.markers.any { it.startsWith(marker) } }
+                    ?: return null
+                if (!usedByCaption(body) ||
+                    body.calls.count { it.target == theme && it.opcode == Opcodes.INVOKESTATIC } != 1 ||
+                    bodies.filter { it.member.owner == body.member.owner }.sumOf { caller ->
+                        caller.calls.count { it.target == theme }
+                    } != 1) return null
+                return body.member
+            }
+            // The recorder addresses call sites by class. Each must have one theme call.
+            return listOfNotNull(
+                find(TITLE_BAR) { body -> body.calls.any { it.target == sheetLocal } && body.calls.any { it.target == expanded } },
+                find(WINDOW_CAPTIONS) { body ->
+                    body.member.owner == "com/moriafly/salt/ui/platform/windows/WindowsSaltWindowFrameKt" &&
+                        body.calls.any { it.target == captionThemeFlag }
+                },
+            )
         }
+
+        private fun fullscreenCaption(bodies: List<Body>): FullscreenCaption? {
+            val button = bodies.singleOrNull { body -> body.markers.any { it.startsWith(FULLSCREEN_CAPTION) } }
+                ?: return null
+            val icon = button.calls.singleOrNull { call ->
+                call.opcode == Opcodes.INVOKESTATIC && call.defaultMask == 0 &&
+                    call.target.owner == "com/moriafly/salt/ui/IconKt" &&
+                    call.target.descriptor == "(Landroidx/compose/ui/graphics/painter/Painter;Ljava/lang/String;" +
+                        "Landroidx/compose/ui/Modifier;J${COMPOSER}II)V"
+            } ?: return null
+            if (bodies.filter { it.member.owner == button.member.owner }.sumOf { body ->
+                    body.calls.count { it.target == icon.target }
+                } != 1) return null
+            return FullscreenCaption(icon.target, button.member)
+        }
+
+        private fun windowPlayerMount(bodies: List<Body>, glass: Body, glassSite: Body): WindowPlayerMount {
+            val container = bodies.marked(SHEET_SCAFFOLD)
+            fun Body.hasBox() = calls.any { it.target.owner == "androidx/compose/foundation/layout/BoxKt" }
+            if (!container.hasBox()) {
+                // The extracted sheet and our overlay share the full-window Box in PlayerSurfaceGlass.
+                val content = bodies.singleOrNull { body ->
+                    body.member in glassSite.lambdaTargets && body.calls.any { call ->
+                        call.target == container.member && call.opcode == Opcodes.INVOKESTATIC && call.defaultMask == 0
+                    }
+                }
+                require(content != null && glass.hasBox() && glass.calls.any {
+                    it.target.owner == "androidx/compose/foundation/layout/SizeKt" &&
+                        it.target.name.startsWith("fillMaxSize")
+                }) { "无法确认播放页的窗口容器" }
+            }
+            val scaffold = container.calls.singleOrNull { call ->
+                call.opcode == Opcodes.INVOKESTATIC &&
+                    call.target.owner == "com/moriafly/salt/ui/BottomSheetScaffoldKt" &&
+                    call.target.name.startsWith("BottomSheetScaffold-") &&
+                    call.target.descriptor.endsWith("${COMPOSER}II)V")
+            }?.target ?: error("无法确认独立播放页挂载点")
+            return WindowPlayerMount(scaffold, container.member)
+        }
+
+        private fun pointerSetting(bodies: List<Body>, surface: Body): PointerSetting? {
+            fun readsSetting(body: Body) = body.calls.any { it.opcode == Opcodes.INVOKEVIRTUAL && it.target == autoHidePointer }
+            val window = bodies.singleOrNull { body ->
+                body.markers.any { it.startsWith(WINDOW) } && readsSetting(body)
+            } ?: return null
+            if (!readsSetting(surface)) return null
+            return PointerSetting(autoHidePointer, setOf(surface.member, window.member))
+        }
+
+        private fun moreMenu(jar: JarFile, bodies: List<Body>): MoreMenu? = runCatching {
+            val flyout = bodies.marked(MORE)
+            val media = "Lcom/xuncorp/pisces/PiscesMediaItem;"
+            val builderSignature = "($TRACK$media${NAVIGATOR}Ljava/awt/datatransfer/Clipboard;" +
+                "Lcom/xuncorp/voxzen/service/PlaybackLyricsContent;Ljava/lang/String;" +
+                "Landroidx/compose/runtime/State;$MENU_SCOPE)Lkotlin/Unit;"
+            // The builder is an ordinary lambda target. Its original call to Salt UI supplies
+            // optional arguments, so Workshop cannot replace the window at that call site.
+            val builder = bodies.single { body ->
+                body.member.owner == flyout.member.owner && body.member.descriptor == builderSignature &&
+                    body.access and Opcodes.ACC_STATIC != 0 &&
+                    body.calls.any { it.target.name == "getDesktopLyrics" }
+            }.member
+            val trackFlow = flyout.calls.single { it.opcode == Opcodes.INVOKEVIRTUAL &&
+                it.target.descriptor == "(Ljava/lang/String;)Lkotlinx/coroutines/flow/Flow;" }.target
+            val library = flyout.calls.single { it.opcode == Opcodes.INVOKESTATIC &&
+                it.target.descriptor == "()L${trackFlow.owner};" }.target
+            val mediaId = flyout.calls.single { it.opcode == Opcodes.INVOKEVIRTUAL &&
+                it.target.owner == "com/xuncorp/pisces/PiscesMediaItem" &&
+                it.target.descriptor == "()Ljava/lang/String;" }.target
+            val playerState = flyout.calls.single { it.opcode == Opcodes.INVOKESTATIC &&
+                it.target.owner.startsWith("com/xuncorp/pisces/") &&
+                it.target.descriptor == "()Lkotlinx/coroutines/flow/StateFlow;" }.target
+            MoreMenu(builder, artistNames(jar, bodies), library, trackFlow, mediaId, playerState)
+        }.onFailure { System.err.println("AMLL: 播放器更多菜单不可用：${it.message}") }.getOrNull()
+
+        private fun artistNames(jar: JarFile, bodies: List<Body>): Member? = runCatching {
+            val libraryMenu = bodies.marked(LIBRARY_MENU)
+            // Use the library's own performing-artist accessor so separators and artist
+            // identities match the destinations users already see in SPW.
+            bodies.asSequence().filter { it.member.owner == libraryMenu.member.owner }
+                .flatMap { it.calls.asSequence() }
+                .filter { it.opcode == Opcodes.INVOKESTATIC && it.target.descriptor == "($TRACK)Ljava/util/List;" }
+                .map { it.target }.distinct()
+                .single { target ->
+                    jar.bodies(target.owner).single { it.member == target }.calls.any {
+                        it.target == Member("com/xuncorp/voxzen/data/entity/Track", "getArtist", "()Ljava/lang/String;")
+                    }
+                }
+        }.onFailure { System.err.println("AMLL: 播放器歌手导航不可用：${it.message}") }.getOrNull()
 
         private fun List<Body>.marked(marker: String): Body =
             singleOrNull { body -> body.markers.any { it.startsWith(marker) } } ?: error("无法唯一确认原生页面组件：$marker")
@@ -260,7 +324,8 @@ internal data class NativePlayerTarget(
                     signature: String?, exceptions: Array<out String>?): MethodVisitor {
                     val markers = mutableListOf<String>()
                     val calls = mutableListOf<Call>()
-                    bodies += Body(Member(reader.className, name, descriptor), access, markers, calls)
+                    val lambdaTargets = mutableListOf<Member>()
+                    bodies += Body(Member(reader.className, name, descriptor), access, markers, calls, lambdaTargets)
                     return object : MethodVisitor(Opcodes.ASM9) {
                         var constant: Int? = null
                         override fun visitInsn(opcode: Int) { constant = if (opcode in Opcodes.ICONST_0..Opcodes.ICONST_5) opcode - Opcodes.ICONST_0 else null }
@@ -274,6 +339,15 @@ internal data class NativePlayerTarget(
                         }
                         override fun visitMethodInsn(opcode: Int, owner: String, name: String, descriptor: String, isInterface: Boolean) {
                             calls += Call(Member(owner, name, descriptor), opcode, constant)
+                            constant = null
+                        }
+                        override fun visitInvokeDynamicInsn(name: String, descriptor: String, bootstrap: Handle,
+                            vararg arguments: Any?) {
+                            if (bootstrap.owner == "java/lang/invoke/LambdaMetafactory") {
+                                val target = arguments.getOrNull(1) as? Handle
+                                if (target?.tag == Opcodes.H_INVOKESTATIC)
+                                    lambdaTargets += Member(target.owner, target.name, target.desc)
+                            }
                             constant = null
                         }
                     }

@@ -19,6 +19,8 @@ internal class AmllPreferences : AutoCloseable {
     private val fontSettings = LyricFontSettings(manager)
     private val mutable = MutableStateFlow(decode(manager.getConfig(FILE)))
     val options = mutable.asStateFlow()
+    private val mutableQueueActualOrder = MutableStateFlow(false)
+    val queueActualOrder = mutableQueueActualOrder.asStateFlow()
     private val fontLoader = CustomLyricFontLoader()
     private val fontWorker = Executors.newSingleThreadExecutor { task -> Thread(task, "amll-font-loader").apply { isDaemon = true } }
     private val gate = Any()
@@ -52,6 +54,7 @@ internal class AmllPreferences : AutoCloseable {
     fun setRomanization(visible: Boolean) = saveBoolean("romanization", visible, true)
     fun setFooterVisible(visible: Boolean) = saveBoolean("hide_footer", !visible, false)
     fun setRebuildPlayerPage(enabled: Boolean) = saveBoolean("rebuild_player_page", enabled, false)
+    fun setQueueActualOrder(actual: Boolean) = saveBoolean(QUEUE_ACTUAL_ORDER, actual, false)
 
     private fun saveBoolean(key: String, value: Boolean, default: Boolean) = synchronized(gate) {
         check(!closed) { "插件已停用" }
@@ -74,6 +77,7 @@ internal class AmllPreferences : AutoCloseable {
         val previous: RenderOptions
         synchronized(gate) {
             if (closed) return
+            mutableQueueActualOrder.value = config.get(QUEUE_ACTUAL_ORDER, false)
             previous = mutable.value
             val path = try {
                 fontSettings.read()
@@ -157,5 +161,6 @@ internal class AmllPreferences : AutoCloseable {
     )
     companion object {
         internal const val FILE = "amll.json"
+        private const val QUEUE_ACTUAL_ORDER = "queue_actual_order"
     }
 }
