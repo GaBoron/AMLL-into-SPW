@@ -52,13 +52,17 @@
 
 **要求：SPW 1.20.0 / Workshop API 0.1.0-dev24**
 
-1. 使用 JDK 25 在本分支运行 `./gradlew plugin`（Windows 使用 `gradlew.bat plugin`），再通过 SPW 的插件安装功能导入 `build/libs/` 中的 `.spmod`。
+1. 从 [GitHub Releases](https://github.com/GaBoron/AMLL-into-SPW/releases/latest) 下载 `.spmod`，通过 SPW 的插件安装功能导入。
 2. 授予“修改宿主类 / 界面”和“读取曲库”权限后启用插件。
 3. 进入 SPW 播放界面即可查看歌词，并可在插件设置中调整显示效果。
 
 停用插件后会恢复 SPW 原有歌词界面，并关闭相关接口、清理外部信息。
 
+如需从源码构建，使用 JDK 25 运行 `./gradlew plugin`（Windows 使用 `gradlew.bat plugin`），再导入 `build/libs/` 中的 `.spmod`。
+
 ## 🔌 与其他插件互通
+
+从 v1.0.0 起，下列文档定义的协议属于稳定公开接口，包括 TTML 接入 v1、底部信息栏 v1、重构播放页宿主检测 v2，以及面板和频谱扩展 v1。
 
 - **[原始 TTML 接口](docs/TTML互通.md)**：可接收完整歌词及声部、翻译、注音等信息；其他歌词插件也能接入。
 - **[底部信息栏接口](docs/底部信息栏接口.md)**：其他插件可提供歌曲匹配、作者等 key/value 信息，无需提交 TTML。
