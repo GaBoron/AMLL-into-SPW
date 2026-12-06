@@ -14,7 +14,6 @@ import io.github.gaboron.amllspw.cover.ImmersiveCover
 import io.github.gaboron.amllspw.cover.ImmersiveBackdropSamples
 import io.github.gaboron.amllspw.cover.ImmersiveRevealMask
 import io.github.gaboron.amllspw.cover.ImmersiveRevealInkTone
-import io.github.gaboron.amllspw.cover.ImmersiveRevealProgress
 import io.github.gaboron.amllspw.cover.ImmersiveRevealRenderer
 import io.github.gaboron.amllspw.cover.MATERIAL_COLUMNS
 import io.github.gaboron.amllspw.cover.MATERIAL_ROWS
@@ -129,6 +128,19 @@ private fun verifyImmersiveHandoffWhileLoading() {
         mix.value = handoff.copy(incomingArtwork = MixArtwork(incoming, null))
         await { visible.reveal?.incoming != null }
         check(visible.reveal?.outgoing === shown)
+        mix.value = mix.value?.copy(phase = MixPhase.Finished)
+        draw()
+        mix.value = null
+        repeat(5) {
+            draw()
+            check(visible.reveal?.outgoing === shown && visible.reveal?.progress == 0f) {
+                "Finishing or expiring a host mix discarded the outgoing cover while the texture was still late"
+            }
+        }
+        checkNotNull(visible.reveal).textures.prepared()
+        await { visible.reveal?.progress?.let { it in .25f..0.9f } == true }
+        await { visible.reveal == null }
+        check(visible.layers.single().artwork.cover.original === incoming)
     } finally { scene.close() }
 }
 
@@ -136,45 +148,41 @@ private fun verifyImmersiveHandoffWhileLoading() {
 private fun verifyImmersiveMixTiming() {
     val mix = mutableStateOf(PlayerMix(1, "old", "new", MixArtwork(null, null), 4_000))
     val textures = ImmersiveRevealReadiness()
-    var displayed = ImmersiveRevealProgress(0f, 0f)
+    var displayed = 0f
     val scene = ImageComposeScene(width = 32, height = 32) {
-        val progress = rememberImmersiveMixProgress(mix.value, ready = textures.ready)
+        val progress = rememberImmersiveMixProgress(mix.value, ready = textures.ready).value
         SideEffect { displayed = progress }
     }
     try {
-        fun frame(ms: Long): ImmersiveRevealProgress {
+        fun frame(ms: Long): Float {
             scene.render(ms * 1_000_000).close()
             return displayed
         }
         frame(0)
         frame(16)
-        check(frame(650) == ImmersiveRevealProgress(0f, 0f)) { "The preview ran while its textures were still loading" }
+        check(frame(650) == 0f) { "The preview ran while its textures were still loading" }
         textures.prepared()
-        check(frame(666) == ImmersiveRevealProgress(0f, 0f)) { "The ready frame should start from the outgoing cover" }
+        check(frame(666) == 0f) { "The ready frame should start from the outgoing cover" }
         frame(682)
-        check(frame(858).ground in .10f..0.18f) { "The immersive preview moves too abruptly at the start" }
+        check(frame(858) in .10f..0.18f) { "The immersive preview moves too abruptly at the start" }
         val preview = frame(1_900)
-        check(preview == ImmersiveRevealProgress(.35f, 0f)) { "Only the new backdrop should enter the preview" }
+        check(preview == .34f)
         mix.value = mix.value.copy(phase = MixPhase.Handoff)
-        for (ms in listOf(1_916L, 1_932L, 2_000L, 2_400L)) {
-            check(frame(ms) == preview) { "The music handoff changed the immersive preview" }
-        }
+        check(frame(1_916) == preview)
+        frame(1_932)
+        check(frame(2_200) in preview..0.65f)
+        check(frame(3_050) == .66f) { "The cover should begin changing by the audio handoff" }
         mix.value = mix.value.copy(phase = MixPhase.Finished)
-        check(frame(2_416) == preview) { "The closing spring should continue from the held preview" }
-        frame(2_432)
-        val moving = frame(2_660)
-        check(moving.ground > preview.ground && moving.ground < 1f && moving.detail > 0f && moving.detail < 1f) {
-            "The backdrop and cover should continue the reveal after the mix ends"
-        }
-        check(frame(3_400) == ImmersiveRevealProgress(1f, 1f))
+        check(frame(3_066) == .66f)
+        frame(3_082)
+        check(frame(3_300) in .67f..0.99f) { "The reveal should finish its sweep after the mix ends" }
+        check(frame(4_300) == 1f)
     } finally {
         scene.close()
     }
 }
 
 private fun verifyImmersiveMixReveal() {
-    val anchor = ComposeRect(26f, 40f, 136f, 150f)
-    val bounds = Rect.makeLTRB(anchor.left, anchor.top, anchor.right, anchor.bottom)
     val width = 320f
     val height = 200f
     withRevealRenderer { renderer ->
@@ -183,35 +191,34 @@ private fun verifyImmersiveMixReveal() {
         }
         try {
             Surface.makeRasterN32Premul(width.toInt(), height.toInt()).use { surface ->
-                fun inspect(progress: ImmersiveRevealProgress, materialOnly: Boolean = false,
+                fun inspect(progress: Float, materialOnly: Boolean = false,
                     ink: ImmersiveRevealInkTone? = null, verify: (Bitmap) -> Unit) {
                     val old = if (materialOnly) sources[1] else sources[0]
                     val new = if (materialOnly) sources[3] else sources[2]
-                    renderer.draw(surface.canvas, width, height, bounds, progress, old, new, ink)
+                    renderer.draw(surface.canvas, width, height, progress, old, new, ink)
                     surface.makeImageSnapshot().use { image -> Bitmap.makeFromImage(image).use(verify) }
                 }
-                val preview = ImmersiveRevealProgress(.35f, 0f)
+                val preview = .34f
                 inspect(preview) { pixels ->
                     check((pixels.getColor(81, 95) and 255) == 255) { "The cover detail left before handoff" }
-                    check((pixels.getColor(12, 12) and 255) == 255 && (pixels.getColor(310, 187) and 255) < 30) {
+                    check((pixels.getColor(12, 12) and 255) == 255 && (pixels.getColor(310, 187) and 255) < 115) {
                         "The next material should enter from the right before reaching the opposite side"
                     }
                 }
-                inspect(ImmersiveRevealProgress(.55f, 0f), materialOnly = true) { pixels ->
+                inspect(.55f, materialOnly = true) { pixels ->
                     val rows = listOf(12, 24, 162, 187).map { y ->
                         (0 until width.toInt()).map { x -> pixels.getColor(x, y) and 255 }
                     }
                     val bend = rows.map { row -> row.indexOfFirst { it < 134 } }
-                    check(bend.all { it >= 0 } && bend.max() - bend.min() >= 30) {
+                    check(bend.all { it >= 0 } && bend.max() - bend.min() >= 20) {
                         "The material front should bend across the viewport"
                     }
                     check(rows.all { row -> row.zipWithNext().all { (a, b) -> abs(a - b) <= 3 } }) {
                         "The material front should not create a sharp edge"
                     }
                 }
-                for (detail in listOf(.25f, .50f, .78f)) {
-                    val progress = ImmersiveRevealProgress(.63f, detail)
-                    val mask = ImmersiveRevealMask(width, height, anchor, progress)
+                for (progress in listOf(.25f, .55f, .72f, .87f)) {
+                    val mask = ImmersiveRevealMask(width, height, progress)
                     inspect(progress) { pixels ->
                         // The background can be on a different part of the sweep here. Crossing
                         // the album's bottom edge must still leave a continuous color ramp.
@@ -230,18 +237,18 @@ private fun verifyImmersiveMixReveal() {
                         }
                     }
                 }
-                val handoff = ImmersiveRevealMask(width, height, anchor, ImmersiveRevealProgress(.63f, .50f))
-                check(handoff.incomingWeight(54f, 95f) == 0f && handoff.incomingWeight(111f, 95f) == 1f) {
-                    "The cover should reveal distinct outgoing and incoming areas during handoff"
+                val handoff = ImmersiveRevealMask(width, height, .66f)
+                check(handoff.incomingWeight(54f, 95f) in .1f..0.6f && handoff.incomingWeight(111f, 95f) > .65f) {
+                    "The sweep should visibly cross the left artwork during handoff"
                 }
                 val light = 0xffd0d0d0.toInt()
                 val dark = 0xff3c3c3c.toInt()
                 val families = immersiveInkFamilies(0xffd96f4a.toInt(), intArrayOf(light, dark))
-                val palette = immersivePagePalette(listOf(intArrayOf(light, dark)), families, preserveAccent = true)
+                val palette = immersivePagePalette(listOf(intArrayOf(light, dark)), families)
                 val tone = checkNotNull(palette.backdropTone)
                 check(OklabColor.fromRgb(palette.ink.primary).chroma >= .024)
                 val inkTone = ImmersiveRevealInkTone(tone, listOf(ComposeRect(0f, 8f, width, 32f)))
-                inspect(ImmersiveRevealProgress(.55f, 0f), materialOnly = true, ink = inkTone) { pixels ->
+                inspect(.55f, materialOnly = true, ink = inkTone) { pixels ->
                     val inkLevel = inkLuminance(palette.ink.primary)
                     for (x in listOf(8, 309)) {
                         check(inkContrast(inkLevel, inkLuminance(pixels.getColor(x, 20))) >= 4.48) {
@@ -250,7 +257,7 @@ private fun verifyImmersiveMixReveal() {
                     }
                     check(pixels.getColor(309, 190) == dark) { "Contrast correction spread beyond the text region" }
                 }
-                inspect(ImmersiveRevealProgress(1f, 1f)) { frame ->
+                inspect(1f) { frame ->
                     check(listOf(0 to 0, 54 to 95, 111 to 95, 319 to 199).all { (x, y) ->
                         frame.getColor(x, y) == 0xff121212.toInt()
                     }) { "The reveal left outgoing pixels on screen" }
@@ -369,7 +376,8 @@ private fun verifyImmersiveInk() {
         check(palette.backdropTone == null && contrast(ink.primary, base) >= 4.5 && contrast(ink.secondary, base) >= 4.5)
         check(OklabColor.fromRgb(ink.primary).chroma > .02)
         check(contrast(ink.bubbleText, ink.bubble) >= 7.0)
-        check(contrast(ink.primary, ink.rail) >= 2.0 && contrast(ink.rail, base) >= 2.0)
+        check(contrast(ink.primary, ink.rail) >= 2.7 && contrast(ink.rail, base) >= 1.44)
+        check(contrast(ink.spectrumRail, base) >= 1.63)
     }
     val grayFamilies = immersiveInkFamilies(white, intArrayOf(white, 0xffcccccc.toInt()))
     val grayCover = immersivePagePalette(listOf(intArrayOf(white, 0xffcccccc.toInt())), grayFamilies)
@@ -377,8 +385,15 @@ private fun verifyImmersiveInk() {
     check(contrast(grayCover.ink.primary, 0xffcccccc.toInt()) >= 4.5)
     val middle = intArrayOf(0xff777777.toInt())
     val middleInk = immersivePagePalette(listOf(middle)).ink
-    check(middleInk.primary == black && contrast(middleInk.primary, middleInk.rail) >= 2.0 &&
-        contrast(middleInk.rail, middle.single()) >= 2.0)
+    check(middleInk.primary == black && contrast(middleInk.primary, middleInk.rail) >= 2.7 &&
+        contrast(middleInk.rail, middle.single()) >= 1.44)
+    val smokyLilac = 0xff88899f.toInt()
+    val icyBlue = 0xffc9e7ef.toInt()
+    val rails = immersivePagePalette(listOf(intArrayOf(smokyLilac), intArrayOf(icyBlue)), grayFamilies,
+        railBackdrop = intArrayOf(icyBlue)).ink
+    check(contrast(rails.rail, icyBlue) >= 1.44 && contrast(rails.primary, rails.rail) >= 3.4) {
+        "The empty rail should use the limits of its local backdrop rather than the darker lyric pane"
+    }
     val medium = immersivePagePalette(listOf(middle), families)
     val mediumInk = medium.ink
     check(contrast(mediumInk.primary, middle.single()) >= 4.5 && medium.backdropTone == null)
@@ -578,7 +593,7 @@ private fun verifyImmersiveRevealTextures(cover: ImmersiveCover) {
                 surface.canvas.scale(.25f, .25f)
                 for (step in 0..12) {
                     val amount = step / 12f
-                    renderer.draw(surface.canvas, width, height, anchor, ImmersiveRevealProgress(amount, amount),
+                    renderer.draw(surface.canvas, width, height, amount,
                         artwork, artwork)
                 }
                 surface.makeImageSnapshot().use { image ->

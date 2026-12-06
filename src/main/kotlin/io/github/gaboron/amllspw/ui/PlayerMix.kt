@@ -6,10 +6,8 @@ import androidx.compose.animation.core.rememberTransition
 import androidx.compose.animation.core.spring
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.State
-import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.graphics.ImageBitmap
-import io.github.gaboron.amllspw.cover.ImmersiveRevealProgress
 
 internal enum class MixPhase { Started, Handoff, Finished }
 
@@ -48,23 +46,16 @@ internal fun rememberMixSleeveProgress(mix: PlayerMix, ready: Boolean): State<Fl
 }
 
 @Composable
-internal fun rememberImmersiveMixProgress(mix: PlayerMix, ready: Boolean): ImmersiveRevealProgress {
-    val finished = mix.phase == MixPhase.Finished
-    // Keep the preview target across the musical handoff, just as the ordinary sleeves do.
+internal fun rememberImmersiveMixProgress(mix: PlayerMix, ready: Boolean): State<Float> {
     val target = when {
         !ready -> 0f
-        finished -> 1f
-        else -> .35f
+        mix.phase == MixPhase.Finished -> 1f
+        mix.phase == MixPhase.Handoff -> .66f
+        else -> .34f
     }
-    val state = remember(mix.sequence) { MutableTransitionState(if (finished) target else 0f) }
+    val state = remember(mix.sequence) { MutableTransitionState(0f) }
     state.targetState = target
-    val transition = rememberTransition(state, label = "immersive cover reveal")
-    val ground by transition.animateFloat(
-        transitionSpec = { spring(1f, if (targetState == 1f) 130f else 76f, .001f) },
-        label = "background",
+    return rememberTransition(state, label = "immersive cover reveal").animateFloat(
+        transitionSpec = { spring(1f, if (targetState == 1f) 100f else 76f, .001f) },
     ) { it }
-    val detail by transition.animateFloat(transitionSpec = { spring(1f, 110f, .001f) }, label = "cover detail") {
-        if (it == 1f) 1f else 0f
-    }
-    return ImmersiveRevealProgress(ground, detail)
 }

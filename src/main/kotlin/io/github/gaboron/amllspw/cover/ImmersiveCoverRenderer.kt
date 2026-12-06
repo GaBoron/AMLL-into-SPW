@@ -14,7 +14,7 @@ import org.jetbrains.skia.Shader
 
 /** Draws the cover and its extension in one coordinate system as the layout moves or resizes. */
 internal class ImmersiveCoverRenderer(effect: RuntimeEffect, cover: ImmersiveCover) : AutoCloseable {
-    private data class Frame(val width: Float, val height: Float, val anchor: Rect,
+    private data class Frame(val anchor: Rect,
         val tone: ImmersiveBackdropTone?)
 
     private val builder = RuntimeShaderBuilder(effect)
@@ -34,10 +34,8 @@ internal class ImmersiveCoverRenderer(effect: RuntimeEffect, cover: ImmersiveCov
         val crop = cover.crop
         builder.uniform("crop", crop.left, crop.top, crop.width, crop.height)
         builder.uniform("profile", cover.profile.groundWeight, cover.profile.textureGain, cover.profile.perimeterContrast)
-        cover.surroundings.forEachIndexed { index, color ->
-            builder.uniform("surrounding$index", component(color, 16) / 255f,
-                component(color, 8) / 255f, component(color, 0) / 255f)
-        }
+        val ground = cover.profile.ground
+        builder.uniform("ground", component(ground, 16) / 255f, component(ground, 8) / 255f, component(ground, 0) / 255f)
     }
 
     private fun installTexture(name: String, bitmap: ImageBitmap) {
@@ -50,7 +48,7 @@ internal class ImmersiveCoverRenderer(effect: RuntimeEffect, cover: ImmersiveCov
 
     fun draw(canvas: Canvas, width: Float, height: Float, anchor: Rect, tone: ImmersiveBackdropTone? = null,
         opacity: Float = 1f) {
-        val next = Frame(width, height, anchor, tone)
+        val next = Frame(anchor, tone)
         if (frame != next) {
             val replacement = makeShader(next)
             paint.shader = replacement
@@ -63,11 +61,10 @@ internal class ImmersiveCoverRenderer(effect: RuntimeEffect, cover: ImmersiveCov
     }
 
     private fun makeShader(frame: Frame): Shader {
-        val (width, height, anchor, tone) = frame
+        val (anchor, tone) = frame
         // A narrow viewport can collapse the layout slot. Keep the background defined in that case.
         builder.uniform("anchor", (anchor.left + anchor.right) / 2f, (anchor.top + anchor.bottom) / 2f,
             anchor.width.coerceAtLeast(1f))
-        builder.uniform("viewport", width, height)
         builder.uniform("backdropTone", if (tone?.darken == true) 1f else 0f,
             tone?.knee?.toFloat() ?: 0f, tone?.compression?.toFloat() ?: 0f)
         return builder.makeShader()
@@ -90,14 +87,10 @@ internal class ImmersiveCoverRenderer(effect: RuntimeEffect, cover: ImmersiveCov
             uniform float4 crop;
             uniform float2 originalSize;
             uniform float3 anchor;
-            uniform float2 viewport;
             uniform float3 profile;
+            uniform float3 ground;
             uniform float3 backdropTone;
             uniform float hasAdaptiveEdges;
-            uniform float3 surrounding0;
-            uniform float3 surrounding1;
-            uniform float3 surrounding2;
-            uniform float3 surrounding3;
 
             float3 cellRandom(float2 cell) {
                 float3 h = fract(float3(cell.x, cell.y, cell.x) * float3(0.1031, 0.1030, 0.0973));
@@ -126,14 +119,44 @@ internal class ImmersiveCoverRenderer(effect: RuntimeEffect, cover: ImmersiveCov
                 return mix(a, b, smoothstep(0.0, 1.0, fract(sector))) - half3(128.0 / 255.0);
             }
 
-            half3 broadColor(float2 pixel, float2 p) {
-                float radius = max(abs(p.x), abs(p.y));
-                float2 uv = smoothstep(float2(0.0), float2(1.0), pixel / viewport);
-                half3 tone = mix(mix(surrounding0, surrounding1, uv.x), mix(surrounding2, surrounding3, uv.x), uv.y);
-                float fade = mix(smoothstep(0.86, 1.45, radius), 1.0, profile.x);
-                if (fade >= 1.0) return tone;
-                half3 field = colorField.eval((p / 3.0 + 0.5) * ${COVER_FIELD_SIZE}.0).rgb;
-                return mix(field, tone, fade);
+            half3 fieldColor(float2 p) {
+                return colorField.eval((p / 3.0 + 0.5) * ${COVER_FIELD_SIZE}.0).rgb;
+            }
+
+            float colorDifference(half3 a, half3 b) {
+                float3 channels = abs(float3(a) - float3(b));
+                return max(channels.r, max(channels.g, channels.b));
+            }
+
+            half3 broadColor(float2 p) {
+                // Carry each part of the perimeter into its own space. Compress distance
+                // only after the near field, so the same colors reach the viewport edges.
+                float2 extra = max(abs(p) - 0.59, 0.0);
+                float2 projected = sign(p) * (min(abs(p), 0.59) + 0.28 * extra / (0.28 + extra));
+                half3 field = fieldColor(projected);
+                float normal = max(abs(p.x), abs(p.y));
+                float dominance = abs(abs(p.x) - abs(p.y));
+                float extension = smoothstep(0.55, 0.82, normal) * smoothstep(0.03, 0.24, dominance);
+                if (extension > 0.0) {
+                    bool side = abs(p.x) > abs(p.y);
+                    float2 edge = side ? float2(sign(p.x) * 0.53, clamp(p.y, -0.43, 0.43))
+                                       : float2(clamp(p.x, -0.43, 0.43), sign(p.y) * 0.53);
+                    float2 tangent = side ? float2(0.0, 0.16) : float2(0.16, 0.0);
+                    half3 center = fieldColor(edge);
+                    half3 before = fieldColor(edge - tangent);
+                    half3 after = fieldColor(edge + tangent);
+                    float spread = max(colorDifference(center, before), colorDifference(center, after));
+                    float stable = 1.0 - smoothstep(0.025, 0.10, spread);
+                    half3 edgeTone = (before + center * 2.0 + after) * 0.25;
+                    // Continue diffusing busy strips, so contrast from a repeated pattern
+                    // cannot reappear after the local continuation has softened it.
+                    half3 distant = mix(fieldColor(p), edgeTone, stable);
+                    field = mix(field, distant, extension);
+                }
+                // Suppress residual glints on plain sleeves while keeping distinct edge colors.
+                float deviation = colorDifference(field, half3(ground));
+                float suppression = profile.x * (1.0 - smoothstep(0.07, 0.16, deviation));
+                return mix(field, half3(ground), suppression);
             }
 
             half3 sampleAmbient(float2 p, float distance) {
@@ -141,8 +164,11 @@ internal class ImmersiveCoverRenderer(effect: RuntimeEffect, cover: ImmersiveCov
                 const float last = float(${COVER_AMBIENT_LEVELS} - 1);
                 // The padded plane is sampled at the actual screen position, including beyond corners.
                 float2 uv = p * ${COVER_AMBIENT_SOURCE}.0 + plate * 0.5;
-                float level = smoothstep(0.0, 0.18, distance) + smoothstep(0.07, 0.40, distance)
+                float uniformLevel = smoothstep(0.0, 0.18, distance) + smoothstep(0.07, 0.40, distance)
                     + smoothstep(0.23, 0.70, distance);
+                float regionalLevel = smoothstep(0.0, 0.27, distance) + smoothstep(0.15, 0.47, distance)
+                    + smoothstep(0.26, 0.74, distance);
+                float level = mix(regionalLevel, uniformLevel, profile.x);
                 level = min(last, level + profile.z * 0.35 * smoothstep(0.015, 0.16, distance));
                 float first = floor(level);
                 float second = min(last, first + 1.0);
@@ -244,12 +270,12 @@ internal class ImmersiveCoverRenderer(effect: RuntimeEffect, cover: ImmersiveCov
                 float joinTexture = mix(0.22, 1.0, matte.g);
                 textureEnvelope *= mix(joinTexture, 1.0, smoothstep(0.50, 0.76, radius));
                 float distance = length(max(abs(p) - 0.5, 0.0));
-                half3 background = broadColor(pixel, p);
+                half3 background = broadColor(p);
                 float2 localGrain = float2(0.0);
                 if (radius > 0.34 && distance < 0.74) {
                     float seam = smoothstep(0.34, 0.47, radius);
                     half3 continuation = extendedContinuation(p, distance, localGrain);
-                    float falloff = smoothstep(0.015, 0.53, distance);
+                    float falloff = smoothstep(0.02, mix(0.70, 0.49, profile.x), distance);
                     float strength = (1.0 - falloff) * mix(0.91, 0.60, profile.x);
                     background = mix(background, continuation, strength * seam);
                 }

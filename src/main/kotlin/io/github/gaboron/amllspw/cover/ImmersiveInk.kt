@@ -23,6 +23,7 @@ internal data class ImmersiveInk(
     val primary: Int,
     val secondary: Int,
     val rail: Int,
+    val spectrumRail: Int,
     val bubble: Int,
     val bubbleText: Int,
 )
@@ -101,16 +102,14 @@ private data class InkBackdropRange(val darkest: Double, val lightest: Double) {
 
 /** Keep one ink across all visible regions, even when the artwork spans both polarities. */
 internal fun immersivePagePalette(regions: List<IntArray>, families: List<OklabColor> = emptyList(),
-    adjustBackdrop: Boolean = true, preserveAccent: Boolean = false): ImmersivePagePalette {
+    adjustBackdrop: Boolean = true, railBackdrop: IntArray? = null): ImmersivePagePalette {
     val regionalLevels = regions.map { colors -> DoubleArray(colors.size) { inkLuminance(colors[it]) }.apply { sort() } }
     // Trim isolated texture peaks per region so a small player component still counts.
     val darkest = regionalLevels.minOf { it[(it.lastIndex * .025).toInt()] }
     val lightest = regionalLevels.maxOf { it[it.lastIndex - (it.lastIndex * .025).toInt()] }
     val rawRange = InkBackdropRange(darkest, lightest)
     val neutral = rawRange.foreground(emptyList())
-    val rawAccent = if (preserveAccent && families.isNotEmpty()) rawRange.foreground(families) else null
-    val accentNeedsRoom = rawAccent != null && OklabColor.fromRgb(rawAccent).chroma < DISTINCT_CHROMA
-    val tone = if (adjustBackdrop && (rawRange.contrast(neutral) < READABLE || accentNeedsRoom)) {
+    val tone = if (adjustBackdrop && rawRange.contrast(neutral) < READABLE) {
         val safeRatio = 4.58
         fun correction(darken: Boolean): ImmersiveBackdropTone {
             val neutralBoundary = if (darken) 1.05 / safeRatio - .05 else safeRatio * .05 - .05
@@ -137,9 +136,10 @@ internal fun immersivePagePalette(regions: List<IntArray>, families: List<OklabC
         if (cost(shade) <= cost(lift)) shade else lift
     } else null
     val range = if (tone == null) rawRange else InkBackdropRange(tone.luminance(darkest), tone.luminance(lightest))
-    val primary = if (tone == null && rawAccent != null) rawAccent else range.foreground(families)
+    val primary = range.foreground(families)
     val dark = inkLuminance(primary) < .5
-    val rawAverage = averageInkColor(regions.reduce { combined, region -> combined + region })
+    val pageColors = regions.reduce { combined, region -> combined + region }
+    val rawAverage = averageInkColor(pageColors)
     val average = tone?.color(rawAverage) ?: rawAverage
     val secondary = (7 downTo 1).asSequence().map { mixInk(primary, average, it * .04) }
         .firstOrNull { range.contrast(it) >= READABLE } ?: primary
@@ -151,22 +151,28 @@ internal fun immersivePagePalette(regions: List<IntArray>, families: List<OklabC
     }
     val bubbleText = if (inkContrast(inkLuminance(BLACK), inkLuminance(bubble)) >=
         inkContrast(inkLuminance(WHITE), inkLuminance(bubble))) BLACK else WHITE
-    val primaryLevel = inkLuminance(primary)
-    // Bring the empty rail toward the backdrop while keeping both rail boundaries visible.
-    val railOnLight = when {
-        primaryLevel <= range.darkest -> true
-        primaryLevel >= range.lightest -> false
-        else -> range.prefersDark
-    }
-    val nearBackground = if (railOnLight) range.darkest else range.lightest
-    val candidates = (32 downTo 1).map { mixInk(primary, average, it / 32.0) }
-    fun railContrast(color: Int): Double {
-        val level = inkLuminance(color)
-        val between = if (railOnLight) level < nearBackground else level > nearBackground
-        return if (between) minOf(inkContrast(primaryLevel, level), inkContrast(level, nearBackground)) else 0.0
-    }
-    val rail = candidates.firstOrNull { railContrast(it) >= 2.05 } ?: candidates.maxBy(::railContrast)
-    return ImmersivePagePalette(ImmersiveInk(primary, secondary, rail, bubble, bubbleText), tone)
+    val railColors = railBackdrop?.takeIf { it.isNotEmpty() } ?: pageColors
+    val (rail, spectrumRail) = controlRailColors(primary, railColors, tone)
+    return ImmersivePagePalette(ImmersiveInk(primary, secondary, rail, spectrumRail, bubble, bubbleText), tone)
+}
+
+private fun controlRailColors(primary: Int, backdrop: IntArray, tone: ImmersiveBackdropTone?): Pair<Int, Int> {
+    val level = inkLuminance(primary)
+    val samples = backdrop.sortedBy(::inkLuminance)
+    val darkInk = level < .5
+    // Work against the nearest regular surface under the controls, with a small trim for grain.
+    val trim = (samples.lastIndex * .04).toInt()
+    val base = samples[if (darkInk) trim else samples.lastIndex - trim]
+    val surface = tone?.color(base) ?: base
+    val surfaceLevel = inkLuminance(surface)
+    val candidates = (1..64).map { mixInk(surface, primary, it / 64.0) }
+    fun fromFill(color: Int) = inkContrast(level, inkLuminance(color))
+    fun fromSurface(color: Int) = inkContrast(surfaceLevel, inkLuminance(color))
+    fun rail(surfaceMinimum: Double): Int =
+        candidates.firstOrNull { fromSurface(it) >= surfaceMinimum && fromFill(it) >= 2.7 }
+            ?: candidates.maxBy { minOf(fromSurface(it) / surfaceMinimum, fromFill(it) / 2.7) }
+    // The small spectrum dots need a little more contrast against the page than the solid rail.
+    return rail(1.45) to rail(1.65)
 }
 
 /** Favor related cover and backdrop hues, with alternatives when one hue has little contrast headroom. */

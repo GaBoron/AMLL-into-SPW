@@ -118,7 +118,7 @@ internal fun PlayerPage(presentation: LyricsPresentation, options: RenderOptions
                 val palette = if (immersiveLayers.isNotEmpty()) {
                     rememberImmersivePlayerPalette(immersiveLayers, style,
                         lyricTop, options.coloredLyrics, hasCornerControls = cornerControls != null,
-                        reveal = immersive.reveal)
+                        reveal = immersive.reveal, lyricsHidden = hiddenLyrics)
                 } else null
                 val ink = palette?.ink
                 if (onBackgroundDarkChanged != null) {

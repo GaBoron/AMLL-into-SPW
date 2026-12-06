@@ -56,10 +56,11 @@ internal fun prepareImmersiveCover(artwork: ImageBitmap, checkCancellation: () -
         null
     }
     checkCancellation()
-    val far = COVER_SAMPLE_SIZE / 2
-    val opposite = edge - far
-    val surroundings = listOf(field.color(far, far), field.color(opposite, far),
-        field.color(far, opposite), field.color(opposite, opposite)).map(profile::blendGround)
+    val middle = edge / 2
+    val near = COVER_SAMPLE_SIZE * 3 / 4
+    val far = edge - near
+    val surroundings = listOf(field.color(middle, near), field.color(far, middle),
+        field.color(middle, far), field.color(near, middle))
     return ImmersiveCover(artwork, crop, colors, coverBitmap(COVER_SAMPLE_SIZE, COVER_SAMPLE_SIZE, matte.mask),
         ambient, adaptiveEdges, material, surroundings, profile)
 }

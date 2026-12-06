@@ -118,7 +118,7 @@ internal fun PlayerSlider(value: Float, enabled: Boolean, label: String, reduced
                     val level = spectrum.level(band)
                     val barHeight = (3f + level * (PLAYER_SPECTRUM_PEAK_DP - 3f)).dp.toPx()
                     val lit = (value * spectrum.bands - band).coerceIn(0f, 1f)
-                    val tint = if (ink != null && enabled) lerp(Color(ink.rail), color, lit)
+                    val tint = if (ink != null && enabled) lerp(Color(ink.spectrumRail), color, lit)
                     else color.copy(alpha = if (enabled) .38f + .54f * lit else .16f)
                     drawRoundRect(tint,
                         topLeft = androidx.compose.ui.geometry.Offset(step * (band + .5f) - barWidth / 2f, (size.height - barHeight) / 2f),

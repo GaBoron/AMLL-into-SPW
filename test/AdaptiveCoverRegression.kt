@@ -28,6 +28,26 @@ internal fun verifyAdaptiveCoverExtension() {
     verifyLocalEvidence()
     verifyNoStretchedContours()
 
+    val sky = 0x343953
+    val colorStudy = renderExtension(coverTop = 164) { x, y ->
+        when {
+            y < 55 -> sky
+            x > 166 -> 0xd49d47
+            else -> 0x497d65
+        }
+    }
+    val topDistances = listOf(8, 55, 110, 160)
+    for (distance in topDistances) {
+        val top = colorStudy[COVER_LEFT + 128, 164 - distance]
+        check(colorDifference(top, sky) <= 12) {
+            "A stable top edge lost its color to the other edges at $distance pixels: ${top.toUInt().toString(16)}"
+        }
+    }
+    val right = colorStudy[FRAME_WIDTH - 10, 164 + 160]
+    check(colorDifference(right, 0xd49d47) <= 16) {
+        "A different stable right edge did not keep its own color: ${right.toUInt().toString(16)}"
+    }
+
     val waves = renderExtension { _, y -> gray(wave(y)) }
     check(waves.grayAt(COVER_LEFT + 128, COVER_TOP + 128) == wave(128))
     for (y in COVER_TOP + 32..COVER_BOTTOM - 32) {
@@ -42,11 +62,14 @@ internal fun verifyAdaptiveCoverExtension() {
     val near = contrast(8)
     val middle = contrast(56)
     val outer = contrast(145)
-    check(near > middle + 8 && middle > outer + 5) {
+    check(near > middle + 8 && middle >= outer + 5) {
         "Broad color should decay over distance rather than disappear at the seam: $near/$middle/$outer"
     }
-    check((9..155).maxOf { abs(contrast(it) - contrast(it - 1)) } <= 4) {
-        "Changing blur radius caused an abrupt step"
+    for (distance in 9..155) for (y in COVER_TOP + 56..COVER_TOP + 195) {
+        val x = COVER_RIGHT + distance
+        check(abs(waves.grayAt(x, y) - waves.grayAt(x - 1, y)) <= 4) {
+            "Changing blur radius caused a luminance step at $distance pixels from the cover"
+        }
     }
 
     val square = renderExtension { x, _ -> gray((66 + x * .49).roundToInt()) }
@@ -134,11 +157,11 @@ private class CoverFrame(private val values: IntArray) {
     fun grayAt(x: Int, y: Int) = get(x, y) and 255
 }
 
-private fun renderExtension(width: Int = PAINTED_SIDE, source: (Int, Int) -> Int): CoverFrame {
+private fun renderExtension(width: Int = PAINTED_SIDE, coverTop: Int = COVER_TOP, source: (Int, Int) -> Int): CoverFrame {
     val artwork = BufferedImage(width, PAINTED_SIDE, BufferedImage.TYPE_INT_RGB)
     for (y in 0 until PAINTED_SIDE) for (x in 0 until width) artwork.setRGB(x, y, source(x, y))
     val cover = prepareImmersiveCover(artwork.toComposeImageBitmap()) {}
-    val anchor = Rect.makeXYWH(COVER_LEFT.toFloat(), COVER_TOP.toFloat(), PAINTED_SIDE.toFloat(), PAINTED_SIDE.toFloat())
+    val anchor = Rect.makeXYWH(COVER_LEFT.toFloat(), coverTop.toFloat(), PAINTED_SIDE.toFloat(), PAINTED_SIDE.toFloat())
     return ImmersiveCoverRenderer.makeEffect().use { effect ->
         ImmersiveCoverRenderer(effect, cover).use { renderer ->
             Surface.makeRasterN32Premul(FRAME_WIDTH, FRAME_HEIGHT).use { surface ->
