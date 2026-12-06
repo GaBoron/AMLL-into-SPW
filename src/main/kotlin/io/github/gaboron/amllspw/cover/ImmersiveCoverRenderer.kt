@@ -24,7 +24,7 @@ internal class ImmersiveCoverRenderer(effect: RuntimeEffect, cover: ImmersiveCov
 
     init {
         installTexture("original", cover.original)
-        installTexture("colorField", cover.colorField)
+        installTexture("surround", cover.surround)
         installTexture("detailMask", cover.detailMask)
         installTexture("ambient", cover.ambient)
         installTexture("adaptiveEdges", cover.adaptiveEdges ?: cover.detailMask)
@@ -79,7 +79,7 @@ internal class ImmersiveCoverRenderer(effect: RuntimeEffect, cover: ImmersiveCov
     companion object {
         fun makeEffect(): RuntimeEffect = RuntimeEffect.makeForShader("""
             uniform shader original;
-            uniform shader colorField;
+            uniform shader surround;
             uniform shader detailMask;
             uniform shader ambient;
             uniform shader adaptiveEdges;
@@ -119,43 +119,17 @@ internal class ImmersiveCoverRenderer(effect: RuntimeEffect, cover: ImmersiveCov
                 return mix(a, b, smoothstep(0.0, 1.0, fract(sector))) - half3(128.0 / 255.0);
             }
 
-            half3 fieldColor(float2 p) {
-                return colorField.eval((p / 3.0 + 0.5) * ${COVER_FIELD_SIZE}.0).rgb;
-            }
-
-            float colorDifference(half3 a, half3 b) {
-                float3 channels = abs(float3(a) - float3(b));
-                return max(channels.r, max(channels.g, channels.b));
-            }
-
             half3 broadColor(float2 p) {
-                // Carry each part of the perimeter into its own space. Compress distance
-                // only after the near field, so the same colors reach the viewport edges.
-                float2 extra = max(abs(p) - 0.59, 0.0);
-                float2 projected = sign(p) * (min(abs(p), 0.59) + 0.28 * extra / (0.28 + extra));
-                half3 field = fieldColor(projected);
-                float normal = max(abs(p.x), abs(p.y));
-                float dominance = abs(abs(p.x) - abs(p.y));
-                float extension = smoothstep(0.55, 0.82, normal) * smoothstep(0.03, 0.24, dominance);
-                if (extension > 0.0) {
-                    bool side = abs(p.x) > abs(p.y);
-                    float2 edge = side ? float2(sign(p.x) * 0.53, clamp(p.y, -0.43, 0.43))
-                                       : float2(clamp(p.x, -0.43, 0.43), sign(p.y) * 0.53);
-                    float2 tangent = side ? float2(0.0, 0.16) : float2(0.16, 0.0);
-                    half3 center = fieldColor(edge);
-                    half3 before = fieldColor(edge - tangent);
-                    half3 after = fieldColor(edge + tangent);
-                    float spread = max(colorDifference(center, before), colorDifference(center, after));
-                    float stable = 1.0 - smoothstep(0.025, 0.10, spread);
-                    half3 edgeTone = (before + center * 2.0 + after) * 0.25;
-                    // Continue diffusing busy strips, so contrast from a repeated pattern
-                    // cannot reappear after the local continuation has softened it.
-                    half3 distant = mix(fieldColor(p), edgeTone, stable);
-                    field = mix(field, distant, extension);
-                }
-                // Suppress residual glints on plain sleeves while keeping distinct edge colors.
-                float deviation = colorDifference(field, half3(ground));
-                float suppression = profile.x * (1.0 - smoothstep(0.07, 0.16, deviation));
+                // Use one radial mapping for both axes. Independent axis clamps or
+                // edge projections leave horizontal and vertical color bands.
+                float radius = length(p);
+                float extra = max(radius - 0.68, 0.0);
+                float projected = min(radius, 0.68) + 0.79 * extra / (0.79 + extra);
+                float2 uv = p * (projected / max(radius, 0.0001));
+                half3 field = surround.eval((uv / 3.0 + 0.5) * ${COVER_SURROUND_SIZE}.0).rgb;
+                float3 difference = abs(float3(field) - ground);
+                float deviation = max(difference.r, max(difference.g, difference.b));
+                float suppression = profile.x * (1.0 - smoothstep(0.035, 0.13, deviation));
                 return mix(field, half3(ground), suppression);
             }
 
@@ -232,23 +206,7 @@ internal class ImmersiveCoverRenderer(effect: RuntimeEffect, cover: ImmersiveCov
                 return mix(upper, lower, weight.y);
             }
 
-            float3 adjustBackdrop(float3 color) {
-                bool darken = backdropTone.x > 0.5;
-                float luminance = dot(color, float3(0.2126, 0.7152, 0.0722));
-                float value = darken ? luminance : 1.0 - luminance;
-                float above = max(0.0, value - backdropTone.y);
-                if (above <= 0.0) return color;
-                float mapped = value - above + above / (1.0 + backdropTone.z * above);
-                return darken ? color * (mapped / value) : mix(color, float3(1.0), (value - mapped) / value);
-            }
-
-            float3 decodeSrgb(float3 color) {
-                return mix(color / 12.92, pow((color + 0.055) / 1.055, float3(2.4)), step(0.04045, color));
-            }
-
-            float3 encodeSrgb(float3 color) {
-                return mix(color * 12.92, 1.055 * pow(color, float3(1.0 / 2.4)) - 0.055, step(0.0031308, color));
-            }
+            $immersiveToneShader
 
             half4 main(float2 pixel) {
                 float2 cropRatio = crop.zw / max(crop.z, crop.w);
@@ -259,7 +217,11 @@ internal class ImmersiveCoverRenderer(effect: RuntimeEffect, cover: ImmersiveCov
                 half weight = 0.0;
                 half3 coverColor = half3(0.0);
                 if (radius < 0.5) {
-                    weight = matte.r;
+                    // Two cut edges meeting at a corner need more room to merge
+                    // into the background than the long straight parts of the cover.
+                    float corner = smoothstep(0.38, 0.49, min(abs(p.x), abs(p.y)));
+                    float margin = smoothstep(0.0, 0.065, 0.5 - radius);
+                    weight = matte.r * mix(1.0, margin, corner);
                     half4 cover = original.eval(crop.xy + uv * crop.zw);
                     coverColor = cover.rgb + half3(9.0 / 255.0) * (1.0 - cover.a);
                     if (weight >= 1.0) return half4(coverColor, 1.0);
@@ -275,8 +237,13 @@ internal class ImmersiveCoverRenderer(effect: RuntimeEffect, cover: ImmersiveCov
                 if (radius > 0.34 && distance < 0.74) {
                     float seam = smoothstep(0.34, 0.47, radius);
                     half3 continuation = extendedContinuation(p, distance, localGrain);
-                    float falloff = smoothstep(0.02, mix(0.70, 0.49, profile.x), distance);
-                    float strength = (1.0 - falloff) * mix(0.91, 0.60, profile.x);
+                    float falloff = smoothstep(0.02, mix(0.53, 0.37, profile.x), distance);
+                    // Keep the original adjacent colors at the join. Fade strong local
+                    // deviations faster once the broad perimeter colors take over.
+                    float3 delta = abs(float3(continuation) - float3(background));
+                    float difference = max(delta.r, max(delta.g, delta.b));
+                    float halo = smoothstep(0.10, 0.38, difference) * smoothstep(0.03, 0.23, distance);
+                    float strength = (1.0 - falloff) * (1.0 - 0.56 * halo) * mix(0.91, 0.60, profile.x);
                     background = mix(background, continuation, strength * seam);
                 }
                 half3 detail = surfaceDetail(pixel, -1.0) * (profile.y * textureEnvelope);
@@ -288,7 +255,7 @@ internal class ImmersiveCoverRenderer(effect: RuntimeEffect, cover: ImmersiveCov
                 }
                 background = clamp(background + detail, 0.0, 1.0);
                 // Blend explicitly in linear light on both tagged and untagged Skia surfaces.
-                if (backdropTone.z > 0.0) background = half3(encodeSrgb(adjustBackdrop(decodeSrgb(background))));
+                if (backdropTone.z > 0.0) background = half3(encodeSrgb(adjustBackdrop(decodeSrgb(background), backdropTone)));
                 if (weight <= 0.0) return half4(background, 1.0);
                 // Blending in linear light avoids a dark fringe on light artwork.
                 half3 mixed = half3(encodeSrgb(mix(decodeSrgb(background), decodeSrgb(coverColor), weight)));

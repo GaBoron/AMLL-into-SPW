@@ -57,16 +57,15 @@ internal fun coverAmbientAtlas(
         for (index in 0 until pixels) {
             val start = index * CHANNELS
             val density = signal[start + 3]
-            val support = (density / (.030f + level * .012f)).coerceIn(0f, 1f)
-            val trust = support * support * (3f - 2f * support)
-            val fallback = if (trust < 1f) {
-                val x = COVER_PLATE_SIZE / 2 + 2 * (index % side - side / 2)
-                val y = COVER_PLATE_SIZE / 2 + 2 * (index / side - side / 2)
-                field.color(x, y)
-            } else 0
-            val scale = if (density > 0.00001f) trust / density else 0f
+            // A soft prior keeps a nearly empty neighborhood from turning one
+            // surviving edge sample into a saturated ring.
+            val priorWeight = .011f + .014f * level
+            val x = COVER_PLATE_SIZE / 2 + 2 * (index % side - side / 2)
+            val y = COVER_PLATE_SIZE / 2 + 2 * (index / side - side / 2)
+            val fallback = field.color(x, y)
+            val scale = 1f / (density + priorWeight)
             fun encode(offset: Int, shift: Int): Int {
-                val linear = signal[start + offset] * scale + srgbToLinear[component(fallback, shift)] * (1f - trust)
+                val linear = (signal[start + offset] + srgbToLinear[component(fallback, shift)] * priorWeight) * scale
                 return linearToSrgb[(linear * LINEAR_STEPS).roundToInt().coerceIn(0, LINEAR_STEPS)] shl shift
             }
             atlas[level * pixels + index] = (0xff shl 24) or encode(0, 16) or encode(1, 8) or encode(2, 0)

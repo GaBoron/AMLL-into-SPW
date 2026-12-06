@@ -63,7 +63,7 @@ internal class ImmersiveRevealRenderer(effect: RuntimeEffect) : AutoCloseable {
     companion object {
         fun makeEffect(): RuntimeEffect = RuntimeEffect.makeForShader(SOURCE)
 
-        private const val SOURCE = """
+        private val SOURCE = """
             uniform shader outgoing;
             uniform shader incoming;
             uniform float2 viewport;
@@ -80,25 +80,15 @@ internal class ImmersiveRevealRenderer(effect: RuntimeEffect) : AutoCloseable {
                 return 1.0 - smoothstep(0.0, inkFeather, length(outside));
             }
 
+            $immersiveToneShader
+
             half4 supportInk(float2 pixel, half4 color) {
                 if (inkTone.z <= 0.0 || color.a < 0.999) return color;
                 float coverage = max(regionCoverage(pixel, inkRegion0),
                     max(regionCoverage(pixel, inkRegion1), regionCoverage(pixel, inkRegion2)));
                 if (coverage <= 0.0) return color;
-                float3 rgb = color.rgb;
-                float3 linear = mix(rgb / 12.92, pow((rgb + 0.055) / 1.055, float3(2.4)), step(0.04045, rgb));
-                float luminance = dot(linear, float3(0.2126, 0.7152, 0.0722));
-                bool darken = inkTone.x > 0.5;
-                float level = darken ? luminance : 1.0 - luminance;
-                float above = level - inkTone.y;
-                if (above <= 0.0) return color;
-                float mapped = inkTone.y + above / (1.0 + inkTone.z * above);
-                float ratio = mapped / max(level, 0.00001);
-                float3 adjusted = darken ? linear * ratio : 1.0 - (1.0 - linear) * ratio;
-                adjusted = mix(linear, adjusted, coverage);
-                float3 encoded = mix(adjusted * 12.92, 1.055 * pow(adjusted, float3(1.0 / 2.4)) - 0.055,
-                    step(0.0031308, adjusted));
-                return half4(encoded, color.a);
+                float3 linear = decodeSrgb(color.rgb);
+                return half4(encodeSrgb(mix(linear, adjustBackdrop(linear, inkTone), coverage)), color.a);
             }
 
             half4 main(float2 pixel) {

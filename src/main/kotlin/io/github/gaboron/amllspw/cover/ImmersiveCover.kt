@@ -14,7 +14,7 @@ import kotlin.coroutines.cancellation.CancellationException
 internal class ImmersiveCover(
     val original: ImageBitmap,
     val crop: Rect,
-    val colorField: ImageBitmap,
+    val surround: ImageBitmap,
     val detailMask: ImageBitmap,
     val ambient: ImageBitmap,
     val adaptiveEdges: ImageBitmap?,
@@ -40,8 +40,8 @@ internal fun prepareImmersiveCover(artwork: ImageBitmap, checkCancellation: () -
     val matte = coverEdgeMatte(source, initialField, profile)
     val field = CoverColorField(source, matte.background)
     checkCancellation()
-    val edge = COVER_PLATE_SIZE
-    val colors = coverBitmap(COVER_FIELD_SIZE, COVER_FIELD_SIZE, field.pixels())
+    val surround = field.surroundPixels(checkCancellation)
+    val colors = coverBitmap(COVER_SURROUND_SIZE, COVER_SURROUND_SIZE, surround)
     val ambient = coverBitmap(COVER_AMBIENT_PLATE, COVER_AMBIENT_PLATE * COVER_AMBIENT_LEVELS,
         coverAmbientAtlas(source, matte.background, field, checkCancellation))
     val material = coverBitmap(MATERIAL_COLUMNS * MATERIAL_TILE, MATERIAL_ROWS * MATERIAL_TILE, extractCoverMaterial(source))
@@ -56,11 +56,12 @@ internal fun prepareImmersiveCover(artwork: ImageBitmap, checkCancellation: () -
         null
     }
     checkCancellation()
-    val middle = edge / 2
-    val near = COVER_SAMPLE_SIZE * 3 / 4
-    val far = edge - near
-    val surroundings = listOf(field.color(middle, near), field.color(far, middle),
-        field.color(middle, far), field.color(near, middle))
+    val middle = COVER_SURROUND_SIZE / 2
+    val near = COVER_SURROUND_SIZE / 4
+    val far = COVER_SURROUND_SIZE - 1 - near
+    fun surroundColor(x: Int, y: Int) = surround[y * COVER_SURROUND_SIZE + x]
+    val surroundings = listOf(surroundColor(middle, near), surroundColor(far, middle),
+        surroundColor(middle, far), surroundColor(near, middle))
     return ImmersiveCover(artwork, crop, colors, coverBitmap(COVER_SAMPLE_SIZE, COVER_SAMPLE_SIZE, matte.mask),
         ambient, adaptiveEdges, material, surroundings, profile)
 }

@@ -14,6 +14,7 @@ private const val READABLE_WITH_MARGIN = 4.55
 private const val COMFORTABLE = 5.5
 private const val DISTINCT_CHROMA = .024
 private const val SOFT_CHROMA = .012
+private const val SHADOW_COLOR_FLOOR = .025
 private val linearSrgb = DoubleArray(256) { channel ->
     val value = channel / 255.0
     if (value <= .04045) value / 12.92 else ((value + .055) / 1.055).pow(2.4)
@@ -40,16 +41,48 @@ internal data class ImmersiveBackdropTone(val darken: Boolean, val knee: Double,
         val source = inkLuminance(rgb)
         val mapped = luminance(source)
         if (abs(mapped - source) < 1e-8) return rgb
-        val factor = if (darken) mapped / source else (mapped - source) / (1 - source)
+        val peak = linearSrgb[maxOf(component(rgb, 16), component(rgb, 8), component(rgb, 0))]
+        val scale = if (darken) mapped / source else minOf(
+            (mapped + SHADOW_COLOR_FLOOR) / (source + SHADOW_COLOR_FLOOR),
+            (1 - mapped) / (peak - source).coerceAtLeast(.00001),
+        )
         fun channel(shift: Int): Int {
             val level = linearSrgb[component(rgb, shift)]
-            val adjusted = if (darken) level * factor else level + (1 - level) * factor
+            val adjusted = (mapped + (level - source) * scale).coerceIn(0.0, 1.0)
             val encoded = if (adjusted <= .0031308) adjusted * 12.92 else 1.055 * adjusted.pow(1 / 2.4) - .055
             return (encoded * 255).roundToInt().coerceIn(0, 255) shl shift
         }
         return BLACK or channel(16) or channel(8) or channel(0)
     }
 }
+
+/** The cover and its mix reveal run the same tone transform in linear sRGB. */
+internal val immersiveToneShader = """
+    float3 decodeSrgb(float3 color) {
+        return mix(color / 12.92, pow((color + 0.055) / 1.055, float3(2.4)), step(0.04045, color));
+    }
+
+    float3 encodeSrgb(float3 color) {
+        return mix(color * 12.92, 1.055 * pow(color, float3(1.0 / 2.4)) - 0.055, step(0.0031308, color));
+    }
+
+    float3 adjustBackdrop(float3 color, float3 tone) {
+        bool darken = tone.x > 0.5;
+        float luminance = dot(color, float3(0.2126, 0.7152, 0.0722));
+        float value = darken ? luminance : 1.0 - luminance;
+        float above = value - tone.y;
+        if (above <= 0.0) return color;
+        float mappedValue = tone.y + above / (1.0 + tone.z * above);
+        float mapped = darken ? mappedValue : 1.0 - mappedValue;
+        // Lift luminance with a hue-preserving gain in the shadows. Limit it only
+        // where a channel would run out of gamut, or the source is almost black.
+        float peak = max(color.r, max(color.g, color.b));
+        float scale = darken ? mapped / max(luminance, 0.00001) :
+            min((mapped + $SHADOW_COLOR_FLOOR) / (luminance + $SHADOW_COLOR_FLOOR),
+                (1.0 - mapped) / max(peak - luminance, 0.00001));
+        return clamp(mapped + (color - luminance) * scale, 0.0, 1.0);
+    }
+""".trimIndent()
 
 internal data class ImmersivePagePalette(val ink: ImmersiveInk, val backdropTone: ImmersiveBackdropTone?)
 

@@ -18,6 +18,7 @@ import io.github.gaboron.amllspw.cover.ImmersiveRevealRenderer
 import io.github.gaboron.amllspw.cover.MATERIAL_COLUMNS
 import io.github.gaboron.amllspw.cover.MATERIAL_ROWS
 import io.github.gaboron.amllspw.cover.MATERIAL_TILE
+import io.github.gaboron.amllspw.cover.component
 import io.github.gaboron.amllspw.cover.coverBackdropProfile
 import io.github.gaboron.amllspw.cover.coverDetailMask
 import io.github.gaboron.amllspw.cover.coverEdgeMatte
@@ -410,6 +411,12 @@ private fun verifyImmersiveInk() {
     val lift = checkNotNull(bright.backdropTone)
     check(bright.ink.primary == black && !lift.darken && lift.color(white) == white)
     check(contrast(bright.ink.primary, lift.color(dark)) >= 4.5)
+    val wood = 0xff503026.toInt()
+    val liftedWood = lift.color(wood)
+    check(abs(inkLuminance(liftedWood) - lift.luminance(inkLuminance(wood))) < .003)
+    check(component(liftedWood, 16) - component(liftedWood, 0) >= component(wood, 16) - component(wood, 0)) {
+        "Lifting a warm shadow to support text washed out the brown hue"
+    }
     val mixedGrays = listOf(intArrayOf(0xff282828.toInt()), intArrayOf(0xff707070.toInt()))
     val alternatives = immersiveInkFamilies(0xff4553ae.toInt(), intArrayOf(0xffaaaaaa.toInt()))
     val coverHueOnly = immersivePagePalette(mixedGrays, alternatives.take(1), adjustBackdrop = false)
@@ -449,16 +456,20 @@ private fun verifyImmersiveInk() {
 
     ImmersiveCoverRenderer.makeEffect().use { effect ->
         val flat = BufferedImage(128, 128, BufferedImage.TYPE_INT_RGB).apply {
-            setRGB(0, 0, 128, 128, IntArray(128 * 128) { dark }, 0, 128)
+            setRGB(0, 0, 128, 128, IntArray(128 * 128) { wood }, 0, 128)
         }
         val backdrop = prepareImmersiveCover(flat.toComposeImageBitmap()) {}
         val rendered = ImmersiveBackdropSamples.render(effect, backdrop, 640f, 400f,
             ComposeRect(80f, 60f, 240f, 220f), lift).colors(ComposeRect(400f, 200f, 560f, 300f))
-        check(rendered.all { contrast(black, it) >= 4.5 && abs(inkLuminance(it) - lift.luminance(inkLuminance(dark))) < .003 }) {
+        check(rendered.all { contrast(black, it) >= 4.5 && abs(inkLuminance(it) - lift.luminance(inkLuminance(wood))) < .003 &&
+            colorDifferenceForTone(it, liftedWood) <= 1 }) {
             "The rasterized shadow lift disagreed with the sampled contrast"
         }
     }
 }
+
+private fun colorDifferenceForTone(a: Int, b: Int): Int =
+    (0..16 step 8).maxOf { abs(component(a, it) - component(b, it)) }
 
 @OptIn(ExperimentalComposeUiApi::class)
 private fun verifyImmersiveTransition() {

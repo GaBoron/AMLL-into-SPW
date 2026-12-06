@@ -1,10 +1,15 @@
 package io.github.gaboron.amllspw.cover
 
+import kotlin.math.abs
+import kotlin.math.exp
+import kotlin.math.hypot
+import kotlin.math.roundToInt
+
 internal const val COVER_SAMPLE_SIZE = 128
 internal const val COVER_PLATE_SIZE = COVER_SAMPLE_SIZE * 3
+internal const val COVER_SURROUND_SIZE = 96
 private const val CELL = 8
-internal const val COVER_FIELD_SIZE = COVER_PLATE_SIZE / CELL
-private const val GRID = COVER_FIELD_SIZE
+private const val GRID = COVER_PLATE_SIZE / CELL
 private const val FIRST = COVER_SAMPLE_SIZE / CELL
 private const val LAST = FIRST * 2
 
@@ -59,6 +64,69 @@ internal class CoverColorField(source: IntArray, edgeBackground: BooleanArray? =
 
     fun pixels(): IntArray = IntArray(GRID * GRID) { index ->
         pack(red[index].toInt(), green[index].toInt(), blue[index].toInt())
+    }
+
+    /**
+     * Spread the robust perimeter samples in two dimensions. The kernel widens
+     * with distance so nearby colors join smoothly across the corners and fine
+     * edge markings cannot keep the same width across the background.
+     */
+    fun surroundPixels(checkCancellation: () -> Unit): IntArray {
+        val perimeter = buildList {
+            for (y in FIRST until LAST) for (x in FIRST until LAST) {
+                if (x != FIRST && x != LAST - 1 && y != FIRST && y != LAST - 1) continue
+                val at = y * GRID + x
+                add(EdgeColor(coverCoordinate(x, GRID), coverCoordinate(y, GRID), red[at], green[at], blue[at]))
+            }
+        }
+        val size = COVER_SURROUND_SIZE
+        val result = IntArray(size * size)
+        val cellWidth = COVER_PLATE_SIZE / size.toFloat()
+        for (y in 0 until size) {
+            checkCancellation()
+            val py = coverCoordinate(y, size)
+            for (x in 0 until size) {
+                val px = coverCoordinate(x, size)
+                val distance = hypot(maxOf(abs(px) - .5f, 0f), maxOf(abs(py) - .5f, 0f))
+                val blend = edgeRamp(.05f, .32f, distance)
+                val near = if (blend < 1f) color(((x + .5f) * cellWidth).toInt(), ((y + .5f) * cellWidth).toInt()) else 0
+                result[y * size + x] = if (blend == 0f) near else diffuse(perimeter, px, py, distance, near, blend)
+            }
+        }
+        return result
+    }
+
+    private fun diffuse(perimeter: List<EdgeColor>, x: Float, y: Float, distance: Float, near: Int, blend: Float): Int {
+        val radius = .095f + .22f * edgeRamp(.05f, .83f, distance)
+        val scale = -.5f / (radius * radius)
+        var sum = 0f
+        var r = 0f
+        var g = 0f
+        var b = 0f
+        for (sample in perimeter) {
+            val dx = x - sample.x
+            val dy = y - sample.y
+            // Subtract the common distance to the cover before exponentiating.
+            val weight = exp((dx * dx + dy * dy - distance * distance) * scale)
+            r += sample.red * weight
+            g += sample.green * weight
+            b += sample.blue * weight
+            sum += weight
+        }
+        fun channel(total: Float, shift: Int): Int {
+            val local = component(near, shift)
+            return (local + (total / sum - local) * blend).roundToInt().coerceIn(0, 255)
+        }
+        return pack(channel(r, 16), channel(g, 8), channel(b, 0))
+    }
+
+    private data class EdgeColor(val x: Float, val y: Float, val red: Float, val green: Float, val blue: Float)
+
+    private fun coverCoordinate(pixel: Int, size: Int): Float = 3f * ((pixel + .5f) / size - .5f)
+
+    private fun edgeRamp(start: Float, end: Float, distance: Float): Float {
+        val t = ((distance - start) / (end - start)).coerceIn(0f, 1f)
+        return t * t * (3f - 2f * t)
     }
 
     private fun representativeColor(samples: IntArray, count: Int): Float {

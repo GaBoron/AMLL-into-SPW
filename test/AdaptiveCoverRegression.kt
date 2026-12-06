@@ -27,6 +27,7 @@ private const val COVER_BOTTOM = COVER_TOP + PAINTED_SIDE
 internal fun verifyAdaptiveCoverExtension() {
     verifyLocalEvidence()
     verifyNoStretchedContours()
+    verifyNoDistantAxisBands()
 
     val sky = 0x343953
     val colorStudy = renderExtension(coverTop = 164) { x, y ->
@@ -123,6 +124,39 @@ private fun verifyNoStretchedContours() {
     val below = poster[COVER_RIGHT + 58, COVER_TOP + 243]
     check(component(above, 8) >= component(below, 8) + 16) {
         "The wide color regions of a high-contrast cover should still inform the extension"
+    }
+}
+
+private fun verifyNoDistantAxisBands() {
+    // Bright window dividers and dark figure silhouettes touching a cover can
+    // produce long stripes if any single row or column is extended on its own.
+    val cover = renderExtension { x, y ->
+        val color = when {
+            x + y < 195 -> 0x365c61
+            y < 183 -> 0x203745
+            else -> 0x30596b
+        }
+        when {
+            x > 208 && (y in 48..58 || y in 103..115 || y in 165..176) -> 0x9de0d2
+            y > 208 && (x in 86..99 || x in 136..152 || x in 181..197) -> 0x121920
+            else -> color
+        }
+    }
+    fun ridge(sample: (Int) -> Int, offset: Int): Int {
+        val color = sample(offset)
+        val before = sample(offset - 5)
+        val after = sample(offset + 5)
+        return (0..16 step 8).maxOf { shift ->
+            abs(2 * component(color, shift) - component(before, shift) - component(after, shift))
+        }
+    }
+
+    val x = COVER_RIGHT + 155
+    val y = COVER_BOTTOM + 80
+    val horizontal = (COVER_TOP + 25..COVER_BOTTOM - 25).maxOf { row -> ridge({ cover[x, it] }, row) }
+    val vertical = (COVER_LEFT + 45..COVER_RIGHT - 20).maxOf { column -> ridge({ cover[it, y] }, column) }
+    check(horizontal <= 5 && vertical <= 5) {
+        "A narrow color change survived far from the cover: horizontal=$horizontal, vertical=$vertical"
     }
 }
 
