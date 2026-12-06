@@ -37,7 +37,6 @@ import io.github.gaboron.amllspw.cover.ImmersiveRevealMask
 import io.github.gaboron.amllspw.cover.ImmersiveRevealInkTone
 import io.github.gaboron.amllspw.cover.ImmersiveRevealProgress
 import io.github.gaboron.amllspw.cover.ImmersiveRevealRenderer
-import io.github.gaboron.amllspw.cover.ImmersiveRevealTextures
 import io.github.gaboron.amllspw.cover.blendImmersiveColors
 import io.github.gaboron.amllspw.cover.immersiveInkFamilies
 import io.github.gaboron.amllspw.cover.immersivePagePalette
@@ -78,7 +77,7 @@ private fun settledArtwork(artwork: ImmersiveArtwork?) =
 
 private data class ImmersiveArtworkColors(
     val rasters: List<ImmersiveBackdropSamples?>, val regions: List<IntArray>?, val surroundings: IntArray,
-    val tone: ImmersiveBackdropTone?, val materials: List<ImmersiveBackdropSamples?>,
+    val tone: ImmersiveBackdropTone?,
 )
 
 private data class ImmersivePaletteLayout(val anchor: Rect, val regions: List<Rect>)
@@ -96,7 +95,6 @@ internal fun rememberImmersivePlayerPalette(layers: List<ImmersiveArtworkLayer>,
     lyricTop: Float, colored: Boolean, hasCornerControls: Boolean = false,
     reveal: ImmersiveArtworkReveal? = null): ImmersivePlayerPalette {
     val density = LocalDensity.current.density
-    val showingReveal = reveal != null
     // A cover owns its page ink and tone across the lyric toggle. Sample each layout
     // against its own cover position so the artwork is only counted beneath real content.
     val layouts = remember(style, lyricTop, density, hasCornerControls) {
@@ -129,12 +127,12 @@ internal fun rememberImmersivePlayerPalette(layers: List<ImmersiveArtworkLayer>,
     val samples = layers.map { layer ->
         val artwork = layer.artwork
         key(artwork) {
-            remember(artwork, layouts, style.width, style.height, density, colored, showingReveal) {
-                fun sample(tone: ImmersiveBackdropTone? = null, materialOnly: Boolean = false) =
+            remember(artwork, layouts, style.width, style.height, density, colored) {
+                fun sample(tone: ImmersiveBackdropTone? = null) =
                     layouts.map { layout ->
                         if (style.width > 0f && style.height > 0f) runCatching {
                             ImmersiveBackdropSamples.render(artwork.effect, artwork.cover, style.width * density,
-                                style.height * density, layout.anchor, tone, materialOnly)
+                                style.height * density, layout.anchor, tone)
                         }.getOrNull() else null
                     }
                 val sampled = sample()
@@ -144,8 +142,7 @@ internal fun rememberImmersivePlayerPalette(layers: List<ImmersiveArtworkLayer>,
                 val tone = immersivePagePalette(regionColors(sampled) ?: listOf(surroundings), families).backdropTone
                 val displayed = if (tone == null) sampled else sample(tone)
                 val corrected = if (tone == null) surroundings else IntArray(surroundings.size) { tone.color(surroundings[it]) }
-                val material = if (showingReveal) sample(tone, materialOnly = true) else emptyList()
-                ImmersiveArtworkColors(displayed, regionColors(displayed), corrected, tone, material)
+                ImmersiveArtworkColors(displayed, regionColors(displayed), corrected, tone)
             }
         }
     }
@@ -160,7 +157,7 @@ internal fun rememberImmersivePlayerPalette(layers: List<ImmersiveArtworkLayer>,
         } }
         val regions = layouts.flatMap { it.regions }
         val spatial = contrastProgress != null && samples.size == 2 &&
-            samples.all { it.rasters.none { raster -> raster == null } && it.materials.none { raster -> raster == null } }
+            samples.all { it.rasters.none { raster -> raster == null } }
         val weights = if (spatial) {
             val exposed = layouts.flatMapIndexed { index, layout ->
                 val mask = checkNotNull(masks[index])
@@ -173,10 +170,8 @@ internal fun rememberImmersivePlayerPalette(layers: List<ImmersiveArtworkLayer>,
             layouts.flatMapIndexed { index, layout ->
                 val outgoing = checkNotNull(samples[0].rasters[index])
                 val incoming = checkNotNull(samples[1].rasters[index])
-                val oldMaterial = checkNotNull(samples[0].materials[index])
-                val newMaterial = checkNotNull(samples[1].materials[index])
                 val mask = checkNotNull(masks[index])
-                layout.regions.map { outgoing.revealColors(it, incoming, oldMaterial, newMaterial, mask) }
+                layout.regions.map { outgoing.revealColors(it, incoming, mask) }
             }
         } else if (samples.all { it.regions != null }) {
             List(regions.size) { region -> blendImmersiveColors(samples.map { checkNotNull(it.regions)[region] }, weights) }
@@ -191,6 +186,7 @@ internal fun rememberImmersivePlayerPalette(layers: List<ImmersiveArtworkLayer>,
 }
 
 internal val immersivePlayerShader = PlayerRenderResource(ImmersiveCoverRenderer::makeEffect)
+internal val immersiveRevealShader = PlayerRenderResource(ImmersiveRevealRenderer::makeEffect)
 
 @Composable
 internal fun rememberPlayerImmersiveArtwork(presentation: LyricsPresentation, mix: PlayerMix?,
@@ -245,17 +241,19 @@ internal fun ImmersivePlayerReveal(reveal: ImmersiveArtworkReveal, anchor: Rect,
     val new = reveal.incoming
     val oldTone = old?.let { tones.firstOrNull() }
     val newTone = new?.let { tones.lastOrNull() }
-    val transition = remember { runCatching { ImmersiveRevealRenderer() }.getOrNull() }
+    val revealEffect = immersiveRevealShader.rememberValue()
+    val transition = remember(revealEffect) { revealEffect?.let(::ImmersiveRevealRenderer) }
     DisposableEffect(transition) { onDispose { transition?.close() } }
     var textures by remember(old, new, width, height, bounds, oldTone, newTone) {
-        mutableStateOf<Pair<ImmersiveRevealTextures?, ImmersiveRevealTextures?>?>(null)
+        mutableStateOf<Pair<ImageBitmap?, ImageBitmap?>?>(null)
     }
-    LaunchedEffect(old, new, width, height, bounds, oldTone, newTone) {
+    LaunchedEffect(transition, old, new, width, height, bounds, oldTone, newTone) {
+        val effect = (old ?: new)?.effect ?: return@LaunchedEffect
         if (transition == null || width <= 0f || height <= 0f) return@LaunchedEffect
         delay(48) // Coalesce viewport changes before allocating the plates.
         textures = try {
             withContext(Dispatchers.Default) {
-                rasterizeImmersiveReveal(old?.cover, new?.cover, width, height, bounds, oldTone, newTone) { ensureActive() }
+                rasterizeImmersiveReveal(effect, old?.cover, new?.cover, width, height, bounds, oldTone, newTone) { ensureActive() }
             }
         } catch (cancelled: CancellationException) {
             throw cancelled
@@ -287,18 +285,16 @@ internal fun ImmersivePlayerReveal(reveal: ImmersiveArtworkReveal, anchor: Rect,
     Canvas(Modifier.fillMaxSize()) {
         drawIntoCanvas {
             transition.draw(it.skiaCanvas, size.width, size.height, bounds, reveal.progress,
-                shaders.oldArtwork, shaders.oldMaterial, shaders.newArtwork, shaders.newMaterial, ink)
+                shaders.oldArtwork, shaders.newArtwork, ink)
         }
     }
 }
 
-private class ImmersiveRevealShaders(old: ImmersiveRevealTextures?, new: ImmersiveRevealTextures?, width: Float, height: Float) :
+private class ImmersiveRevealShaders(old: ImageBitmap?, new: ImageBitmap?, width: Float, height: Float) :
     AutoCloseable {
     private val shaders = mutableListOf<Shader>()
-    val oldArtwork = make(old?.artwork, width, height)
-    val oldMaterial = make(old?.material, width, height)
-    val newArtwork = make(new?.artwork, width, height)
-    val newMaterial = make(new?.material, width, height)
+    val oldArtwork = make(old, width, height)
+    val newArtwork = make(new, width, height)
 
     private fun make(bitmap: ImageBitmap?, width: Float, height: Float): Shader =
         (if (bitmap == null) Shader.makeColor(0) else immersiveRevealTextureShader(bitmap, width, height)).also(shaders::add)

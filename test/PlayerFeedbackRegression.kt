@@ -31,6 +31,7 @@ import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import io.github.gaboron.amllspw.cover.inkContrast
 import io.github.gaboron.amllspw.cover.inkLuminance
+import io.github.gaboron.amllspw.host.NativeEndSeek
 import io.github.gaboron.amllspw.host.NativeFullscreenIcon
 import io.github.gaboron.amllspw.lyrics.LyricDocument
 import io.github.gaboron.amllspw.lyrics.LyricLine
@@ -40,9 +41,11 @@ import io.github.gaboron.amllspw.ui.AmllPlayerStyle
 import io.github.gaboron.amllspw.ui.LineLayout
 import io.github.gaboron.amllspw.ui.LyricLinePainter
 import io.github.gaboron.amllspw.ui.LyricsPresentation
+import io.github.gaboron.amllspw.ui.PlayerControls
 import io.github.gaboron.amllspw.ui.PlayerPage
 import io.github.gaboron.amllspw.ui.PlayerPointerIdle
 import io.github.gaboron.amllspw.ui.PlayerMediaButtonContent
+import io.github.gaboron.amllspw.ui.PlayerValueHandoff
 import io.github.gaboron.amllspw.ui.RenderOptions
 import io.github.gaboron.amllspw.ui.WindowPlayerPage
 import io.github.gaboron.amllspw.ui.layoutLyrics
@@ -62,6 +65,8 @@ internal fun verifyPlayerFeedback() {
     verifySkipRoll(-1)
     verifySkipRoll(1)
     verifyProgressHandoff()
+    verifySeekAndVolumeHandoff()
+    verifyLiveVolumeDrag()
     verifyRapidPlayerSkips()
     verifyPlayerCaptionPolarity()
     verifyNativeFullscreenTint()
@@ -491,4 +496,53 @@ private fun verifyMediaButtonPull(reducedMotion: Boolean) {
         release(center + Offset(2f, 2f))
         check(playClicks == 1 && nextClicks == 0) { "A normal click was swallowed by the drag handler" }
     } finally { scene.close() }
+}
+
+private fun verifySeekAndVolumeHandoff() {
+    val seek = NativeEndSeek()
+    check(seek.target("a", 60_000L, 60_000L, 0L) == 59_750L)
+    check(seek.target("a", 60_000L, 60_000L, 100_000_000L) == null)
+    check(seek.target("b", 60_000L, 60_000L, 100_000_000L) == 59_750L)
+    check(seek.target("b", 3_000L, 60_000L, 150_000_000L) == 3_000L)
+    check(seek.target("b", 60_100L, 60_000L, 200_000_000L) == 59_750L)
+    check(seek.target("b", 60_000L, 60_000L, 1_200_000_000L) == 59_750L)
+    check(seek.target("short", 1L, 1L, 0L) == 0L)
+
+    val handoff = PlayerValueHandoff(.01f)
+    handoff.preview = .9f
+    check(handoff.value(.2f) == .9f && handoff.committedValue(.2f) == .2f)
+    handoff.submit(.9f, .2f, 0L)
+    handoff.preview = null
+    handoff.sample(.2f, 100L)
+    check(handoff.committedValue(.2f) == .9f)
+    handoff.sample(.895f, 200L)
+    check(handoff.committedValue(.895f) == .895f)
+}
+
+@OptIn(ExperimentalComposeUiApi::class)
+private fun verifyLiveVolumeDrag() {
+    val changes = mutableListOf<Float>()
+    val scene = ImageComposeScene(width = 340, height = 240) {
+        PlayerControls(LyricsPresentation(trackKey = "volume", durationMs = 60_000L),
+            AmllPlayerStyle(840f, 600f), RenderOptions(reducedMotion = true), Modifier.fillMaxSize(),
+            onPlayback = { PlaybackClock.Sample(20_000L, false, 0L, 1f) },
+            onSeek = { error("The volume drag must not seek") }, onTransport = {},
+            readVolume = { .2f }, onVolume = { changes += it }, readMode = { null }, onMode = {}) {}
+    }
+    try {
+        scene.render(0L).close()
+        scene.sendPointerEvent(PointerEventType.Press, Offset(100f, 228f), type = PointerType.Touch)
+        scene.render(16_666_667L).close()
+        check(changes.single() in .24f..0.27f)
+        scene.sendPointerEvent(PointerEventType.Move, Offset(240f, 228f), type = PointerType.Touch)
+        scene.render(33_333_334L).close()
+        check(changes.size == 2 && changes.last() in .73f..0.75f) {
+            "The audio sink should receive changed volumes before pointer release: $changes"
+        }
+        scene.sendPointerEvent(PointerEventType.Release, Offset(240f, 228f), type = PointerType.Touch)
+        scene.render(50_000_001L).close()
+        check(changes.size == 2) { "Releasing an unchanged value sent a duplicate update" }
+    } finally {
+        scene.close()
+    }
 }

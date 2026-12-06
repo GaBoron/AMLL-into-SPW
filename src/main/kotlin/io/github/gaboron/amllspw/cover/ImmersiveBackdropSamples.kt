@@ -19,23 +19,13 @@ internal class ImmersiveBackdropSamples private constructor(
 ) {
     fun colors(region: Rect): IntArray = sampleRegion(region) { index, _, _ -> pixels[index] }
 
-    fun revealColors(region: Rect, incoming: ImmersiveBackdropSamples, outgoingMaterial: ImmersiveBackdropSamples,
-        incomingMaterial: ImmersiveBackdropSamples, mask: ImmersiveRevealMask): IntArray =
+    fun revealColors(region: Rect, incoming: ImmersiveBackdropSamples, mask: ImmersiveRevealMask): IntArray =
         sampleRegion(region) { index, x, y ->
-            val oldGround = outgoingMaterial.pixels[index]
-            val newGround = incomingMaterial.pixels[index]
-            val groundWeight = mask.ground(x, y)
-            val detailWeight = mask.detail(x, y)
+            val weight = mask.incomingWeight(x, y)
             fun channel(shift: Int): Int {
-                fun component(color: Int) = color ushr shift and 255
-                val old = component(oldGround)
-                val ground = old + (component(newGround) - old) * groundWeight
-                val detail = if (detailWeight == null) 0f else {
-                    val earlier = component(pixels[index]) - old
-                    val later = component(incoming.pixels[index]) - component(newGround)
-                    earlier + (later - earlier) * detailWeight
-                }
-                return (ground + detail).roundToInt().coerceIn(0, 255) shl shift
+                val old = component(pixels[index], shift)
+                val next = component(incoming.pixels[index], shift)
+                return (old + (next - old) * weight).roundToInt() shl shift
             }
             0xff000000.toInt() or channel(16) or channel(8) or channel(0)
         }
@@ -55,7 +45,7 @@ internal class ImmersiveBackdropSamples private constructor(
 
     companion object {
         fun render(effect: RuntimeEffect, cover: ImmersiveCover, width: Float, height: Float, anchor: Rect,
-            tone: ImmersiveBackdropTone? = null, materialOnly: Boolean = false): ImmersiveBackdropSamples {
+            tone: ImmersiveBackdropTone? = null): ImmersiveBackdropSamples {
             val extent = maxOf(width, height)
             val columns = (72 * width / extent).roundToInt().coerceAtLeast(24)
             val rows = (72 * height / extent).roundToInt().coerceAtLeast(24)
@@ -63,7 +53,7 @@ internal class ImmersiveBackdropSamples private constructor(
                 surface.canvas.scale(columns / width, rows / height)
                 ImmersiveCoverRenderer(effect, cover).use {
                     it.draw(surface.canvas, width, height, SkiaRect.makeLTRB(anchor.left, anchor.top, anchor.right, anchor.bottom),
-                        tone, materialOnly)
+                        tone)
                 }
                 Bitmap().use { bitmap ->
                     check(bitmap.allocPixels(surface.imageInfo) && surface.readPixels(bitmap, 0, 0))

@@ -27,6 +27,8 @@ import java.util.concurrent.Executors
 import java.util.concurrent.RejectedExecutionException
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicLong
+import java.util.concurrent.atomic.AtomicReference
+import kotlin.math.roundToInt
 
 /** Serial ownership of track selection and lyric IO; UI reads immutable presentations. */
 internal class AmllRuntime : AutoCloseable {
@@ -36,6 +38,9 @@ internal class AmllRuntime : AutoCloseable {
         Thread(task, "amll-playback-seek").apply { isDaemon = true }
     }
     private val seekRequest = AtomicLong()
+    private val nativeEndSeek = NativeEndSeek()
+    private data class VolumeRequest(val trackKey: String, val value: Float, val local: (Float) -> Unit)
+    private val pendingVolume = AtomicReference<VolumeRequest?>()
     private val mutablePresentation = MutableStateFlow(LyricsPresentation())
     val presentation = mutablePresentation.asStateFlow()
     private val mutableMix = MutableStateFlow<PlayerMix?>(null)
@@ -199,13 +204,18 @@ internal class AmllRuntime : AutoCloseable {
     private fun seekCurrent(trackKey: String, position: Long) {
         val current = currentIdentity() ?: return
         if (trackKey != "${current.id}|${current.path}" || presentation.value.trackKey != trackKey) return
-        val target = position.coerceAtLeast(0)
+        val scene = presentation.value
+        val track = externalTrack
+        if (scene.trackKey != trackKey || scene.externalPlayback != (track != null)) return
+        if (track == null && external.snapshot() != null) return
+        val target = if (track == null) nativeEndSeek.target(trackKey, position, scene.durationMs) ?: return
+            else position.coerceAtLeast(0L)
         clock.expectSeek(trackKey, target)
         try {
-            val track = externalTrack
             if (track == null) WorkshopApi.playback.seekTo(target)
             else check(external.seek(track, target)) { "外部音源未接受跳转，请确认当前歌曲与跳转支持。" }
         } catch (error: Throwable) {
+            if (track == null) nativeEndSeek.clear()
             clock.cancelExpectedSeek(trackKey, target)
             throw error
         }
@@ -237,13 +247,29 @@ internal class AmllRuntime : AutoCloseable {
         presentation.value.trackKey == trackKey
     }?.let { it.volumePercent / 100f }
 
-    fun changeVolume(trackKey: String, value: Float, local: (Float) -> Unit) = enqueue {
-        if (!isActive || presentation.value.trackKey != trackKey ||
-            currentIdentity()?.let { "${it.id}|${it.path}" } != trackKey) return@enqueue
+    fun changeVolume(trackKey: String, value: Float, local: (Float) -> Unit) {
+        if (closed || !value.isFinite()) return
+        val request = VolumeRequest(trackKey, value.coerceIn(0f, 1f), local)
+        // Coalesce pointer samples so a slow audio engine cannot accumulate a queue of old volumes.
+        if (pendingVolume.getAndSet(request) != null) return
+        try {
+            worker.schedule({
+                val latest = pendingVolume.getAndSet(null)
+                if (latest != null) runCatching { applyVolume(latest) }
+                    .onFailure { System.err.println("AMLL: ${it.message}") }
+            }, 16L, TimeUnit.MILLISECONDS)
+        } catch (_: RejectedExecutionException) {
+            pendingVolume.set(null)
+        }
+    }
+
+    private fun applyVolume(request: VolumeRequest) {
+        if (!isActive || presentation.value.trackKey != request.trackKey ||
+            currentIdentity()?.let { "${it.id}|${it.path}" } != request.trackKey) return
         val remote = externalTrack
-        if (remote != null) check(external.volume(remote, (value.coerceIn(0f, 1f) * 100).toInt())) {
+        if (remote != null) check(external.volume(remote, (request.value * 100).roundToInt())) {
             "外部音源未接受音量操作"
-        } else if (external.snapshot() == null) local(value)
+        } else if (external.snapshot() == null) request.local(request.value)
     }
 
     fun localPlayerAction(trackKey: String, action: () -> Unit) = enqueue {

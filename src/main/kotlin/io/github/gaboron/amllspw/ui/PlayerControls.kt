@@ -71,7 +71,8 @@ internal fun PlayerControls(presentation: LyricsPresentation, style: AmllPlayerS
     var progressInterrupted by remember(presentation.trackKey) { mutableStateOf(false) }
     val displayedProgress = rememberDisplayedTrackProgress(presentation.trackKey, progress,
         options.reducedMotion || progressInterrupted)
-    val position = if (progress == sourceProgress) sourcePosition else (progress.toDouble() * duration).roundToLong()
+    val committed = seekValue.committedValue(sourceProgress)
+    val position = if (committed == sourceProgress) sourcePosition else (committed.toDouble() * duration).roundToLong()
     val time = playerWholeTime(position, duration)
     val enabled = presentation.trackKey.isNotBlank()
     val transportEnabled = enabled && presentation.transportAvailable
@@ -132,19 +133,30 @@ internal fun PlayerControls(presentation: LyricsPresentation, style: AmllPlayerS
                     transportEnabled, options.reducedMotion, rollDirection = 1) { onTransport("next") }
                 queue(buttonSize.value, sideIconSize)
             }
-            if (volume != null) Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                val speakerAlpha = if (LocalImmersiveControlInk.current != null) .85f else .5f
-                PlayerIcon("icon_speaker", null, Modifier.size(24.dp), speakerAlpha)
-                key("player-volume") {
-                    PlayerSlider(volumeValue.value(volume!!), enabled, "音量", options.reducedMotion,
-                        Modifier.weight(1f), spectrum = spectrum,
-                        formatValue = { "${(it * 100).roundToInt()}%" },
-                        onPreview = { volumeValue.preview = it }, onCommit = {
-                            volumeValue.submit(it, volume!!)
-                            onVolume(it)
-                        })
+            volume?.let { reportedVolume ->
+                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                    val speakerAlpha = if (LocalImmersiveControlInk.current != null) .85f else .5f
+                    PlayerIcon("icon_speaker", null, Modifier.size(24.dp), speakerAlpha)
+                    key("player-volume") {
+                        PlayerSlider(volumeValue.value(reportedVolume), enabled, "音量", options.reducedMotion,
+                            Modifier.weight(1f), spectrum = spectrum,
+                            formatValue = { "${(it * 100).roundToInt()}%" },
+                            onPreview = { value ->
+                                val previous = volumeValue.preview
+                                volumeValue.preview = value
+                                if (value != null && value != previous) {
+                                    volumeValue.submit(value, reportedVolume)
+                                    onVolume(value)
+                                }
+                            }, onCommit = {
+                                if (it != volumeValue.preview) {
+                                    volumeValue.submit(it, reportedVolume)
+                                    onVolume(it)
+                                }
+                            })
+                    }
+                    PlayerIcon("icon_speaker_3", null, Modifier.size(24.dp), speakerAlpha)
                 }
-                PlayerIcon("icon_speaker_3", null, Modifier.size(24.dp), speakerAlpha)
             }
         }
     }

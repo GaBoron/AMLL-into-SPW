@@ -38,7 +38,7 @@ internal fun coverAmbientAtlas(
             val sample = (y * 2 + dy) * COVER_SAMPLE_SIZE + x * 2 + dx
             val color = source[sample]
             // Prefer connected background. Other pixels still provide color where a region has no backdrop samples.
-            val weight = if (background[sample]) .25f else .025f
+            val weight = if (background[sample]) .25f else .065f
             signal[output] += srgbToLinear[component(color, 16)] * weight
             signal[output + 1] += srgbToLinear[component(color, 8)] * weight
             signal[output + 2] += srgbToLinear[component(color, 0)] * weight
@@ -47,7 +47,7 @@ internal fun coverAmbientAtlas(
     }
 
     // Three box passes on each axis approximate a Gaussian. The passes are cumulative.
-    val radii = intArrayOf(3, 6, 12, 20)
+    val radii = intArrayOf(4, 7, 13, 20)
     for ((level, radius) in radii.withIndex()) {
         checkCancellation()
         repeat(3) {
@@ -57,7 +57,7 @@ internal fun coverAmbientAtlas(
         for (index in 0 until pixels) {
             val start = index * CHANNELS
             val density = signal[start + 3]
-            val support = (density / .022f).coerceIn(0f, 1f)
+            val support = (density / (.030f + level * .012f)).coerceIn(0f, 1f)
             val trust = support * support * (3f - 2f * support)
             val fallback = if (trust < 1f) {
                 val x = COVER_PLATE_SIZE / 2 + 2 * (index % side - side / 2)

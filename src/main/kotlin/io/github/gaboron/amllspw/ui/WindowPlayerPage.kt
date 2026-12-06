@@ -44,7 +44,7 @@ internal fun WindowPlayerPage(expanded: Boolean, reducedMotion: Boolean, windowS
 }
 
 @Composable
-private fun WindowPlayerAnimation(expanded: Boolean, reducedMotion: Boolean,
+internal fun WindowPlayerAnimation(expanded: Boolean, reducedMotion: Boolean,
     content: @Composable (Boolean) -> Unit) {
     val visibility = remember { MutableTransitionState(false) }
     visibility.targetState = expanded

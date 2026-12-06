@@ -177,7 +177,7 @@ private fun verifyImmersiveMixReveal() {
     val bounds = Rect.makeLTRB(anchor.left, anchor.top, anchor.right, anchor.bottom)
     val width = 320f
     val height = 200f
-    ImmersiveRevealRenderer().use { renderer ->
+    withRevealRenderer { renderer ->
         val sources = listOf(255, 208, 18, 60).map { level ->
             Shader.makeColor(0xff000000.toInt() or (level shl 16) or (level shl 8) or level)
         }
@@ -187,18 +187,18 @@ private fun verifyImmersiveMixReveal() {
                     ink: ImmersiveRevealInkTone? = null, verify: (Bitmap) -> Unit) {
                     val old = if (materialOnly) sources[1] else sources[0]
                     val new = if (materialOnly) sources[3] else sources[2]
-                    renderer.draw(surface.canvas, width, height, bounds, progress, old, sources[1], new, sources[3], ink)
+                    renderer.draw(surface.canvas, width, height, bounds, progress, old, new, ink)
                     surface.makeImageSnapshot().use { image -> Bitmap.makeFromImage(image).use(verify) }
                 }
                 val preview = ImmersiveRevealProgress(.35f, 0f)
                 inspect(preview) { pixels ->
                     check((pixels.getColor(81, 95) and 255) == 255) { "The cover detail left before handoff" }
-                    check((pixels.getColor(12, 12) and 255) == 208 && (pixels.getColor(310, 187) and 255) < 70) {
+                    check((pixels.getColor(12, 12) and 255) == 255 && (pixels.getColor(310, 187) and 255) < 30) {
                         "The next material should enter from the right before reaching the opposite side"
                     }
                 }
                 inspect(ImmersiveRevealProgress(.55f, 0f), materialOnly = true) { pixels ->
-                    val rows = listOf(12, 52, 150, 187).map { y ->
+                    val rows = listOf(12, 24, 162, 187).map { y ->
                         (0 until width.toInt()).map { x -> pixels.getColor(x, y) and 255 }
                     }
                     val bend = rows.map { row -> row.indexOfFirst { it < 134 } }
@@ -213,12 +213,16 @@ private fun verifyImmersiveMixReveal() {
                     val progress = ImmersiveRevealProgress(.63f, detail)
                     val mask = ImmersiveRevealMask(width, height, anchor, progress)
                     inspect(progress) { pixels ->
+                        // The background can be on a different part of the sweep here. Crossing
+                        // the album's bottom edge must still leave a continuous color ramp.
+                        for (x in 32..130) {
+                            val above = pixels.getColor(x, 149) and 255
+                            val below = pixels.getColor(x, 150) and 255
+                            check(abs(above - below) <= 4) { "Color jumps at the bottom album edge at x=$x" }
+                        }
                         for (y in 0 until height.toInt() step 5) {
                             for (x in 0 until width.toInt() step 3) {
-                                val ground = 208f - 148f * mask.ground(x + .5f, y + .5f)
-                                val detailWeight = mask.detail(x + .5f, y + .5f)
-                                val detailColor = if (detailWeight == null) 0f else 47f - 89f * detailWeight
-                                val expected = (ground + detailColor).roundToInt().coerceIn(0, 255)
+                                val expected = (255f - 237f * mask.incomingWeight(x + .5f, y + .5f)).roundToInt()
                                 check(abs((pixels.getColor(x, y) and 255) - expected) <= 2) {
                                     "Foreground contrast sampling disagrees with the cover at $x,$y"
                                 }
@@ -227,7 +231,7 @@ private fun verifyImmersiveMixReveal() {
                     }
                 }
                 val handoff = ImmersiveRevealMask(width, height, anchor, ImmersiveRevealProgress(.63f, .50f))
-                check(handoff.detail(54f, 95f) == 0f && handoff.detail(111f, 95f) == 1f) {
+                check(handoff.incomingWeight(54f, 95f) == 0f && handoff.incomingWeight(111f, 95f) == 1f) {
                     "The cover should reveal distinct outgoing and incoming areas during handoff"
                 }
                 val light = 0xffd0d0d0.toInt()
@@ -550,13 +554,6 @@ private fun verifyImmersiveRendering() {
                         }
                         val corner = result.getColor(width - 1, height - 1)
                         check(corner == 0xff8f8f8f.toInt()) { "The distant field changed uniform edge brightness" }
-                        renderer.draw(surface.canvas, width.toFloat(), height.toFloat(), anchor, materialOnly = true)
-                        check(surface.readPixels(result, 0, 0))
-                        val materialA = result.getColor(x + 191, y + 192) and 255
-                        val materialB = result.getColor(x + 192, y + 192) and 255
-                        check(abs(materialA - materialB) < 32 && result.getColor(width - 1, height - 1) == corner) {
-                            "Removing cover detail should retain the surrounding material and its color"
-                        }
                     }
                 }
             }
@@ -569,32 +566,34 @@ private fun verifyImmersiveRevealTextures(cover: ImmersiveCover) {
     val height = 2160f
     val anchor = Rect.makeXYWH(180f, 240f, 1200f, 1200f)
     var rasterPasses = 0
-    val (first, second) = rasterizeImmersiveReveal(cover, null, width, height, anchor, null, null) { rasterPasses++ }
-    val plate = checkNotNull(first)
-    check(second == null && rasterPasses == 2)
-    check(listOf(plate.artwork, plate.material).all { it.width == 960 && it.height == 540 }) {
-        "A 4K mix exceeded the bounded texture size"
+    val (first, second) = ImmersiveCoverRenderer.makeEffect().use { effect ->
+        rasterizeImmersiveReveal(effect, cover, null, width, height, anchor, null, null) { rasterPasses++ }
     }
-    ImmersiveRevealRenderer().use { renderer ->
-        immersiveRevealTextureShader(plate.artwork, width, height).use { artwork ->
-            immersiveRevealTextureShader(plate.material, width, height).use { material ->
-                Surface.makeRasterN32Premul(960, 540).use { surface ->
-                    surface.canvas.scale(.25f, .25f)
-                    for (step in 0..12) {
-                        val amount = step / 12f
-                        renderer.draw(surface.canvas, width, height, anchor, ImmersiveRevealProgress(amount, amount),
-                            artwork, material, artwork, material)
-                    }
-                    surface.makeImageSnapshot().use { image ->
-                        Bitmap.makeFromImage(image).use { bitmap ->
-                            check(bitmap.getColor(959, 539) == 0xff8f8f8f.toInt()) {
-                                "The cached texture did not map to the full viewport"
-                            }
+    val plate = checkNotNull(first)
+    check(second == null && rasterPasses == 1)
+    check(plate.width == 960 && plate.height == 540) { "A 4K mix exceeded the bounded texture size" }
+    withRevealRenderer { renderer ->
+        immersiveRevealTextureShader(plate, width, height).use { artwork ->
+            Surface.makeRasterN32Premul(960, 540).use { surface ->
+                surface.canvas.scale(.25f, .25f)
+                for (step in 0..12) {
+                    val amount = step / 12f
+                    renderer.draw(surface.canvas, width, height, anchor, ImmersiveRevealProgress(amount, amount),
+                        artwork, artwork)
+                }
+                surface.makeImageSnapshot().use { image ->
+                    Bitmap.makeFromImage(image).use { bitmap ->
+                        check(bitmap.getColor(959, 539) == 0xff8f8f8f.toInt()) {
+                            "The cached texture did not map to the full viewport"
                         }
                     }
                 }
             }
         }
     }
-    check(rasterPasses == 2) { "Drawing the mix should reuse the prepared textures" }
+    check(rasterPasses == 1) { "Drawing the mix should reuse the prepared texture" }
+}
+
+private inline fun withRevealRenderer(verify: (ImmersiveRevealRenderer) -> Unit) {
+    ImmersiveRevealRenderer.makeEffect().use { effect -> ImmersiveRevealRenderer(effect).use(verify) }
 }

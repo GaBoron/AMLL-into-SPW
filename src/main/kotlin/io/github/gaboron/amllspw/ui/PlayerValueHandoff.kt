@@ -10,7 +10,9 @@ internal class PlayerValueHandoff(private val tolerance: Float) {
     var preview by mutableStateOf<Float?>(null)
     private var submitted by mutableStateOf<Submission?>(null)
 
-    fun value(source: Float): Float = preview ?: submitted?.value ?: source
+    fun value(source: Float): Float = preview ?: committedValue(source)
+
+    fun committedValue(source: Float): Float = submitted?.value ?: source
 
     fun submit(value: Float, source: Float, now: Long = System.nanoTime()) {
         submitted = Submission(value.coerceIn(0f, 1f), source, now + 2_500_000_000L)

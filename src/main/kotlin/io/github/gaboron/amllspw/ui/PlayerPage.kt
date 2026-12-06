@@ -34,6 +34,8 @@ import io.github.gaboron.amllspw.cover.inkLuminance
 import io.github.gaboron.amllspw.timeline.PlaybackClock
 import io.github.gaboron.amllspw.spectrum.SpectrumFrame
 import com.kyant.backdrop.backdrops.rememberLayerBackdrop
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 
 internal data class PlayerLyricFraming(val position: Float = .35f, val anchor: Float = .35f,
     val fontSize: Int? = null, val color: Color? = null, val horizontalPaddingDp: Float? = null,
@@ -55,6 +57,11 @@ internal fun PlayerPage(presentation: LyricsPresentation, options: RenderOptions
     val spectrum = rememberPlayerSpectrum(readSpectrum, onSpectrumActive, onSpectrumIdle)
     val glassPopups = remember { PlayerGlassPopups() }
     val backdrop = rememberLayerBackdrop()
+    LaunchedEffect(Unit) {
+        // Let the opening page draw before preparing the popup renderer on a background thread.
+        withFrameNanos { }
+        withContext(Dispatchers.Default) { playerGlassWarmup.preload() }
+    }
     SideEffect { glassPopups.setPageExpanded(pageExpanded) }
     LaunchedEffect(presentation.trackKey) { glassPopups.dismissForTrackChange() }
     DisposableEffect(glassPopups) { onDispose { glassPopups.clear() } }

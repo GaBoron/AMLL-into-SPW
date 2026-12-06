@@ -187,10 +187,7 @@ private fun PlayerGlassPopup(entry: PlayerGlassPopupEntry, host: PlayerGlassPopu
                     val bounds = frame.outline.bounds
                     Box(Modifier.matchParentSize().requiredSize(with(density) { bounds.width.coerceAtLeast(1f).toDp() },
                         with(density) { bounds.height.coerceAtLeast(1f).toDp() }).playerGlassSurface(backdrop, dark,
-                        shape = {
-                            if (current.outline.merged) RoundedCornerShape(with(density) { current.radius.toDp() })
-                            else GenericShape { _, _ -> addPath(current.outline.path, -current.outline.bounds.topLeft) }
-                        }, optics = { current.optics }, frost = { current.frost }, opacity = { current.opacity },
+                        shape = { current.surfaceShape(density) }, optics = { current.optics }, frost = { current.frost }, opacity = { current.opacity },
                         merged = { current.outline.merged }, clipResult = { !opening && returning }, layer = {
                             translationX = current.outline.bounds.center.x - target.center.x
                             translationY = current.outline.bounds.center.y - target.center.y
@@ -244,6 +241,10 @@ private fun PlayerGlassPopup(entry: PlayerGlassPopupEntry, host: PlayerGlassPopu
         }
     }
 }
+
+internal fun PlayerGlassFrame.surfaceShape(density: Density): Shape =
+    if (outline.merged) RoundedCornerShape(with(density) { radius.toDp() })
+    else GenericShape { _, _ -> addPath(outline.path, -outline.bounds.topLeft) }
 
 internal fun Modifier.playerGlassSurface(backdrop: Backdrop, dark: Boolean, shape: () -> Shape,
     optics: () -> Float, frost: () -> Float, opacity: () -> Float, merged: () -> Boolean = { true },

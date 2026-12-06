@@ -30,16 +30,21 @@ internal class ImmersiveRevealMask(
         return passingBand(t, wave, 1.18f, 1.40f, .118f + .18f * bend)
     }
 
-    fun detail(x: Float, y: Float): Float? {
+    fun incomingWeight(x: Float, y: Float): Float {
+        val ground = ground(x, y)
         val px = (x - anchor.center.x) / size
         val py = (y - anchor.center.y) / size
-        if (maxOf(abs(px), abs(py)) >= .5f) return null
+        val edge = maxOf(abs(px), abs(py))
+        if (edge >= .5f) return ground
         val u = px + .5f
         val v = py + .5f
         val t = progress.detail.coerceIn(0f, 1f)
         val bend = v * (1f - v)
         val wave = .86f * u + .14f * v + bend * (.30f - .45f * v + .12f * t)
-        return passingBand(t, wave, 1.24f, 1.48f, .13f + .12f * bend)
+        val detail = passingBand(t, wave, 1.24f, 1.48f, .13f + .12f * bend)
+        val feather = ((.5f - edge) / .13f).coerceIn(0f, 1f)
+        val cover = feather * feather * (3f - 2f * feather)
+        return ground + (detail - ground) * cover
     }
 
     private fun passingBand(progress: Float, wave: Float, start: Float, travel: Float, feather: Float): Float {
@@ -49,14 +54,13 @@ internal class ImmersiveRevealMask(
     }
 }
 
-/** Sweeps separate soft bands across the material and the anchored cover using cached textures. */
-internal class ImmersiveRevealRenderer : AutoCloseable {
-    private val effect = RuntimeEffect.makeForShader(SOURCE)
+/** Sweeps the background and cover at their own pace, joining the reveal weights across the cover edge. */
+internal class ImmersiveRevealRenderer(effect: RuntimeEffect) : AutoCloseable {
     private val builder = RuntimeShaderBuilder(effect)
     private val paint = Paint()
 
     fun draw(canvas: Canvas, width: Float, height: Float, anchor: Rect, progress: ImmersiveRevealProgress,
-        outgoing: Shader, outgoingMaterial: Shader, incoming: Shader, incomingMaterial: Shader,
+        outgoing: Shader, incoming: Shader,
         ink: ImmersiveRevealInkTone? = null) {
         val centerX = (anchor.left + anchor.right) * .5f
         val centerY = (anchor.top + anchor.bottom) * .5f
@@ -66,16 +70,14 @@ internal class ImmersiveRevealRenderer : AutoCloseable {
         val tone = ink?.tone
         builder.uniform("inkTone", if (tone?.darken == true) 1f else 0f, tone?.knee?.toFloat() ?: 0f,
             tone?.compression?.toFloat() ?: 0f)
-        builder.uniform("inkFeather", maxOf(16f, height * .16f))
+        builder.uniform("inkFeather", maxOf(16f, height * .22f))
         for (index in 0..2) {
             val region = ink?.textRegions?.getOrNull(index)
             builder.uniform("inkRegion$index", region?.left ?: 0f, region?.top ?: 0f,
                 region?.right ?: -1f, region?.bottom ?: -1f)
         }
         builder.child("outgoing", outgoing)
-        builder.child("outgoingMaterial", outgoingMaterial)
         builder.child("incoming", incoming)
-        builder.child("incomingMaterial", incomingMaterial)
         builder.makeShader().use { shader ->
             paint.shader = shader
             try {
@@ -89,15 +91,14 @@ internal class ImmersiveRevealRenderer : AutoCloseable {
     override fun close() {
         paint.close()
         builder.close()
-        effect.close()
     }
 
-    private companion object {
-        const val SOURCE = """
+    companion object {
+        fun makeEffect(): RuntimeEffect = RuntimeEffect.makeForShader(SOURCE)
+
+        private const val SOURCE = """
             uniform shader outgoing;
-            uniform shader outgoingMaterial;
             uniform shader incoming;
-            uniform shader incomingMaterial;
             uniform float3 anchor;
             uniform float2 viewport;
             uniform float2 progress;
@@ -149,21 +150,19 @@ internal class ImmersiveRevealRenderer : AutoCloseable {
                 float groundWave = 0.74 * uv.x + 0.26 * uv.y
                     + groundBend * (0.46 - 0.30 * uv.y + 0.20 * progress.x);
                 float g = passingBand(progress.x, groundWave, 1.18, 1.40, 0.118 + 0.18 * groundBend);
-                half4 oldGround = outgoingMaterial.eval(pixel);
-                half4 newGround = incomingMaterial.eval(pixel);
-                half4 material = mix(oldGround, newGround, g);
-                if (max(abs(p.x), abs(p.y)) >= 0.5) return supportInk(pixel, material);
-                float2 cover = p + 0.5;
-                float detailBend = cover.y * (1.0 - cover.y);
-                float detailWave = 0.86 * cover.x + 0.14 * cover.y
-                    + detailBend * (0.30 - 0.45 * cover.y + 0.12 * progress.y);
-                float d = passingBand(progress.y, detailWave, 1.24, 1.48, 0.13 + 0.12 * detailBend);
-                half3 detail;
-                if (d <= 0.0) detail = outgoing.eval(pixel).rgb - oldGround.rgb;
-                else if (d >= 1.0) detail = incoming.eval(pixel).rgb - newGround.rgb;
-                else detail = mix(outgoing.eval(pixel).rgb - oldGround.rgb,
-                    incoming.eval(pixel).rgb - newGround.rgb, d);
-                return supportInk(pixel, half4(clamp(material.rgb + detail, 0.0, material.a), material.a));
+                float edge = max(abs(p.x), abs(p.y));
+                float weight = g;
+                if (edge < 0.5) {
+                    float2 cover = p + 0.5;
+                    float detailBend = cover.y * (1.0 - cover.y);
+                    float detailWave = 0.86 * cover.x + 0.14 * cover.y
+                        + detailBend * (0.30 - 0.45 * cover.y + 0.12 * progress.y);
+                    float d = passingBand(progress.y, detailWave, 1.24, 1.48, 0.13 + 0.12 * detailBend);
+                    weight = mix(g, d, 1.0 - smoothstep(0.37, 0.5, edge));
+                }
+                if (weight <= 0.0) return supportInk(pixel, outgoing.eval(pixel));
+                if (weight >= 1.0) return supportInk(pixel, incoming.eval(pixel));
+                return supportInk(pixel, mix(outgoing.eval(pixel), incoming.eval(pixel), weight));
             }
         """
     }

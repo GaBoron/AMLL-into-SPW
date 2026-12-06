@@ -51,9 +51,10 @@ internal class CoverColorField(source: IntArray, edgeBackground: BooleanArray? =
             green[index] = tone(g, backdropG)
             blue[index] = tone(b, backdropB)
         }
-        solve(red)
-        solve(green)
-        solve(blue)
+        for (channel in listOf(red, green, blue)) {
+            if (edgeBackground != null) smoothPerimeter(channel)
+            solve(channel)
+        }
     }
 
     fun pixels(): IntArray = IntArray(GRID * GRID) { index ->
@@ -66,6 +67,25 @@ internal class CoverColorField(source: IntArray, edgeBackground: BooleanArray? =
         var total = 0
         for (i in trim until count - trim) total += samples[i]
         return total.toFloat() / (count - trim * 2)
+    }
+
+    private fun smoothPerimeter(colors: FloatArray) {
+        val source = colors.copyOf()
+        for (y in FIRST until LAST) for (x in FIRST until LAST) {
+            if (x != FIRST && x != LAST - 1 && y != FIRST && y != LAST - 1) continue
+            var sum = 0f
+            var weight = 0f
+            for (dy in -1..1) for (dx in -1..1) {
+                val column = (x + dx).coerceIn(FIRST, LAST - 1)
+                val row = (y + dy).coerceIn(FIRST, LAST - 1)
+                if (column != FIRST && column != LAST - 1 && row != FIRST && row != LAST - 1) continue
+                val tap = if (dx == 0 && dy == 0) 4f else 1f
+                sum += source[row * GRID + column] * tap
+                weight += tap
+            }
+            // Filter along the perimeter without pulling a different interior color over the edge.
+            colors[y * GRID + x] = sum / weight
+        }
     }
 
     private fun solve(colors: FloatArray) {

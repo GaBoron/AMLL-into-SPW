@@ -27,9 +27,13 @@ import io.github.gaboron.amllspw.ui.NativeLyricsSurface
 import io.github.gaboron.amllspw.ui.PlayerIcon
 import io.github.gaboron.amllspw.ui.RenderOptions
 import io.github.gaboron.amllspw.ui.playerGlassBackdrop
+import io.github.gaboron.amllspw.ui.warmPlayerGlass
+import io.github.gaboron.amllspw.ui.warmPlayerWindow
 import org.jetbrains.skia.Bitmap
 
 internal fun verifyPlayerFirstRender() {
+    warmPlayerWindow()
+    warmPlayerGlass()
     verifyFirstLyricsAndIcons()
     verifyLiveGlassBackdrop()
     println("Player first render: background lyric layout, shared SVG tint and live backdrop passed")

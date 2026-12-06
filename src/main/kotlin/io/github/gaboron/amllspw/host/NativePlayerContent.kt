@@ -26,6 +26,8 @@ import io.github.gaboron.amllspw.ui.PlayerMediaButton
 import io.github.gaboron.amllspw.ui.LocalPlayerGlassDark
 import io.github.gaboron.amllspw.ui.ArtworkFlowRenderer
 import io.github.gaboron.amllspw.ui.immersivePlayerShader
+import io.github.gaboron.amllspw.ui.immersiveRevealShader
+import io.github.gaboron.amllspw.ui.playerWindowWarmup
 import io.github.gaboron.amllspw.ui.preloadPlayerIcons
 import java.lang.invoke.MethodType
 import java.lang.reflect.Method
@@ -102,10 +104,14 @@ internal class NativePlayerContent(val target: NativePlayerTarget,
                 // Let the host finish its initial composition before optional rendering work.
                 delay(400)
                 runtime.preferences.options.first { it.rebuildPlayerPage }
+                playerWindowWarmup.preload()
+                ensureActive()
                 preloadPlayerIcons { ensureActive() }
                 ArtworkFlowRenderer.shader.preload()
                 runtime.preferences.options.first { it.rebuildPlayerPage && it.immersiveCover }
                 immersivePlayerShader.preload()
+                ensureActive()
+                immersiveRevealShader.preload()
             }
             runtime.preferences.options.collect { rebuildPage = it.rebuildPlayerPage }
         }
