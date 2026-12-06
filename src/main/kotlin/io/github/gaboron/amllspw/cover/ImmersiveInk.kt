@@ -58,14 +58,22 @@ internal data class ImmersiveBackdropTone(val darken: Boolean, val knee: Double,
     }
 }
 
-internal fun RuntimeShaderBuilder.setImmersiveTone(tone: ImmersiveBackdropTone?, regions: List<Rect>?, height: Float) {
+internal data class ImmersiveToneMask(val regions: List<Rect>, val next: List<Rect> = emptyList(), val fraction: Float = 0f)
+
+internal fun RuntimeShaderBuilder.setImmersiveTone(tone: ImmersiveBackdropTone?, regions: List<Rect>?, height: Float,
+    next: List<Rect> = emptyList(), fraction: Float = 0f) {
     uniform("inkTone", if (tone?.darken == true) 1f else 0f, tone?.knee?.toFloat() ?: 0f,
         tone?.compression?.toFloat() ?: 0f)
     uniform("inkFeather", if (regions == null) 0f else maxOf(16f, height * .32f))
-    for (index in 0..2) {
-        val region = regions?.getOrNull(index)
-        uniform("inkRegion$index", region?.left ?: 0f, region?.top ?: 0f, region?.right ?: -1f, region?.bottom ?: -1f)
+    uniform("inkRegionBlend", fraction)
+    fun installRegions(prefix: String, bounds: List<Rect>?) {
+        for (index in 0..2) {
+            val region = bounds?.getOrNull(index)
+            uniform("$prefix$index", region?.left ?: 0f, region?.top ?: 0f, region?.right ?: -1f, region?.bottom ?: -1f)
+        }
     }
+    installRegions("inkRegion", regions)
+    installRegions("nextInkRegion", next)
 }
 
 /** The cover and its mix reveal run the same tone transform in linear sRGB. */
@@ -75,6 +83,10 @@ internal val immersiveToneShader = """
     uniform float4 inkRegion0;
     uniform float4 inkRegion1;
     uniform float4 inkRegion2;
+    uniform float4 nextInkRegion0;
+    uniform float4 nextInkRegion1;
+    uniform float4 nextInkRegion2;
+    uniform float inkRegionBlend;
 
     float regionCoverage(float2 pixel, float4 region) {
         if (region.z < region.x || region.w < region.y) return 0.0;
@@ -111,6 +123,11 @@ internal val immersiveToneShader = """
         if (inkTone.z <= 0.0) return color;
         float coverage = inkFeather <= 0.0 ? 1.0 : max(regionCoverage(pixel, inkRegion0),
             max(regionCoverage(pixel, inkRegion1), regionCoverage(pixel, inkRegion2)));
+        if (inkRegionBlend > 0.0 && inkFeather > 0.0) {
+            float next = max(regionCoverage(pixel, nextInkRegion0),
+                max(regionCoverage(pixel, nextInkRegion1), regionCoverage(pixel, nextInkRegion2)));
+            coverage = mix(coverage, next, inkRegionBlend);
+        }
         if (coverage <= 0.0) return color;
         float3 linear = decodeSrgb(color);
         return half3(encodeSrgb(mix(linear, adjustBackdrop(linear, inkTone), coverage)));

@@ -33,6 +33,7 @@ import io.github.gaboron.amllspw.cover.ImmersiveBackdropSamples
 import io.github.gaboron.amllspw.cover.ImmersiveBackdropTone
 import io.github.gaboron.amllspw.cover.ImmersiveCoverRenderer
 import io.github.gaboron.amllspw.cover.ImmersiveInk
+import io.github.gaboron.amllspw.cover.ImmersiveToneMask
 import io.github.gaboron.amllspw.cover.ImmersiveRevealMask
 import io.github.gaboron.amllspw.cover.ImmersiveRevealInkTone
 import io.github.gaboron.amllspw.cover.ImmersiveRevealRenderer
@@ -55,7 +56,15 @@ import kotlin.math.roundToInt
 internal data class ImmersiveArtwork(val effect: RuntimeEffect, val cover: ImmersiveCover, val accent: Int)
 internal data class ImmersiveArtworkLayer(val artwork: ImmersiveArtwork, val weight: Float)
 internal data class ImmersivePlayerPalette(val ink: ImmersiveInk, val tones: List<ImmersiveBackdropTone?>,
-    val revealInkTone: ImmersiveRevealInkTone? = null, val textRegions: List<Rect> = emptyList())
+    val revealInkTone: ImmersiveRevealInkTone? = null, val textRegions: List<Rect>,
+    val shownRegions: List<Rect>, val hiddenRegions: List<Rect>) {
+    // Use the same continuous progress as the cover geometry, including a reversed click.
+    fun toneMask(lyricVisibility: Float): ImmersiveToneMask = when {
+        lyricVisibility >= 1f -> ImmersiveToneMask(shownRegions)
+        lyricVisibility <= 0f -> ImmersiveToneMask(hiddenRegions)
+        else -> ImmersiveToneMask(shownRegions, hiddenRegions, 1f - lyricVisibility)
+    }
+}
 internal data class ImmersiveArtworkReveal(val outgoing: ImmersiveArtwork?, val incoming: ImmersiveArtwork?,
     val progress: Float, val textures: ImmersiveRevealReadiness) {
     val needsBackground: Boolean get() = outgoing == null || incoming == null
@@ -189,7 +198,8 @@ internal fun rememberImmersivePlayerPalette(layers: List<ImmersiveArtworkLayer>,
         val page = immersivePagePalette(blended, families, adjustBackdrop = mask != null,
             railBackdrop = layout.rails?.let(::colors))
         ImmersivePlayerPalette(page.ink, samples.map { it.tone },
-            page.backdropTone?.let { ImmersiveRevealInkTone(it, layout.regions) }, layout.regions)
+            page.backdropTone?.let { ImmersiveRevealInkTone(it, layout.regions) }, layout.regions,
+            layouts[0].regions, layouts[1].regions)
     }
 }
 
@@ -253,7 +263,7 @@ internal fun rememberPlayerImmersiveArtwork(presentation: LyricsPresentation, mi
 
 @Composable
 internal fun ImmersivePlayerReveal(reveal: ImmersiveArtworkReveal, anchor: Rect, settledAnchor: Rect,
-    style: AmllPlayerStyle, layoutSettled: Boolean, palette: ImmersivePlayerPalette) {
+    style: AmllPlayerStyle, layoutSettled: Boolean, palette: ImmersivePlayerPalette, lyricVisibility: Float) {
     val density = LocalDensity.current.density
     val width = style.width * density
     val height = style.height * density
@@ -310,7 +320,7 @@ internal fun ImmersivePlayerReveal(reveal: ImmersiveArtworkReveal, anchor: Rect,
             new?.takeIf { incoming > 0f }?.let { ImmersiveArtworkLayer(it, incoming) to newTone },
         )
         if (visible.isNotEmpty()) ImmersivePlayerBackground(visible.map { it.first }, anchor,
-            visible.map { it.second }, textRegions, coverage = visible.sumOf { it.first.weight.toDouble() }.toFloat())
+            visible.map { it.second }, palette.toneMask(lyricVisibility), coverage = visible.sumOf { it.first.weight.toDouble() }.toFloat())
         return
     }
     SideEffect { reveal.textures.prepared() }
@@ -395,7 +405,7 @@ internal fun rememberImmersiveArtworkLayers(artwork: ImmersiveArtwork, reducedMo
 
 @Composable
 internal fun ImmersivePlayerBackground(layers: List<ImmersiveArtworkLayer>, anchor: Rect,
-    tones: List<ImmersiveBackdropTone?>, textRegions: List<Rect>, coverage: Float = 1f) {
+    tones: List<ImmersiveBackdropTone?>, toneMask: ImmersiveToneMask, coverage: Float = 1f) {
     val renderers = layers.map { (artwork) ->
         key(artwork) {
             val renderer = remember(artwork.effect, artwork.cover) { ImmersiveCoverRenderer(artwork.effect, artwork.cover) }
@@ -418,7 +428,7 @@ internal fun ImmersivePlayerBackground(layers: List<ImmersiveArtworkLayer>, anch
                 covered += weight
                 val opacity = (weight / covered).coerceIn(0f, 1f)
                 renderers[index].draw(canvas.skiaCanvas, size.width, size.height, bounds, tones[index], opacity = opacity,
-                    textRegions = textRegions)
+                    regionBlend = toneMask)
             }
         }
     }

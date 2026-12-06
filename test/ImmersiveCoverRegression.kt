@@ -25,6 +25,7 @@ import io.github.gaboron.amllspw.cover.ImmersiveBackdropSamples
 import io.github.gaboron.amllspw.cover.ImmersiveRevealMask
 import io.github.gaboron.amllspw.cover.ImmersiveRevealInkTone
 import io.github.gaboron.amllspw.cover.ImmersiveRevealRenderer
+import io.github.gaboron.amllspw.cover.ImmersiveToneMask
 import io.github.gaboron.amllspw.cover.MATERIAL_COLUMNS
 import io.github.gaboron.amllspw.cover.MATERIAL_ROWS
 import io.github.gaboron.amllspw.cover.MATERIAL_TILE
@@ -511,6 +512,28 @@ private fun verifyImmersiveInk() {
         check(localized.colors(empty).all { colorDifferenceForTone(it, wood) <= 1 }) {
             "The text correction replaced the cover's shadow in an empty part of the page"
         }
+        ImmersiveCoverRenderer(effect, backdrop).use { renderer ->
+            Surface.makeRasterN32Premul(640, 400).use { surface ->
+                fun sample(mask: ImmersiveToneMask): Double {
+                    renderer.draw(surface.canvas, 640f, 400f, Rect.makeXYWH(80f, 60f, 160f, 160f), lift,
+                        regionBlend = mask)
+                    return surface.makeImageSnapshot().use { image ->
+                        Bitmap.makeFromImage(image).use { inkLuminance(it.getColor(480, 285)) }
+                    }
+                }
+                val shown = listOf(text)
+                val hidden = emptyList<ComposeRect>()
+                val start = sample(ImmersiveToneMask(shown))
+                val middle = sample(ImmersiveToneMask(shown, hidden, .5f))
+                val end = sample(ImmersiveToneMask(hidden))
+                check(start > middle && middle > end && abs(middle - (start + end) / 2) < .003) {
+                    "The lyric correction should fade smoothly from its current strength"
+                }
+                check(abs(middle - sample(ImmersiveToneMask(hidden, shown, .5f))) < .003) {
+                    "Reversing the lyric toggle changed the correction mid-transition"
+                }
+            }
+        }
     }
 }
 
@@ -544,7 +567,8 @@ private fun verifyImmersiveTransition() {
                 paletteNow = palette
                 maxLayers = maxOf(maxLayers, layers.size)
             }
-            ImmersivePlayerBackground(layers, style.cover(hiddenLyrics.value), palette.tones, palette.textRegions)
+            ImmersivePlayerBackground(layers, style.cover(hiddenLyrics.value), palette.tones,
+                palette.toneMask(if (hiddenLyrics.value) 0f else 1f))
         }
         try {
             fun channel(ms: Long): Int = scene.render(1_000_000L * ms).use { image ->

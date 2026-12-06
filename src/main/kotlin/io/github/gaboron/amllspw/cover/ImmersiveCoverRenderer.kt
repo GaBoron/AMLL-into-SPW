@@ -16,7 +16,7 @@ import org.jetbrains.skia.Shader
 /** Draws the cover and its extension in one coordinate system as the layout moves or resizes. */
 internal class ImmersiveCoverRenderer(effect: RuntimeEffect, cover: ImmersiveCover) : AutoCloseable {
     private data class Frame(val anchor: Rect, val tone: ImmersiveBackdropTone?, val textRegions: List<PageRect>?,
-        val height: Float)
+        val height: Float, val regionBlend: ImmersiveToneMask?)
 
     private val builder = RuntimeShaderBuilder(effect)
     private val paint = Paint()
@@ -48,8 +48,8 @@ internal class ImmersiveCoverRenderer(effect: RuntimeEffect, cover: ImmersiveCov
     }
 
     fun draw(canvas: Canvas, width: Float, height: Float, anchor: Rect, tone: ImmersiveBackdropTone? = null,
-        opacity: Float = 1f, textRegions: List<PageRect>? = null) {
-        val next = Frame(anchor, tone, textRegions, height)
+        opacity: Float = 1f, textRegions: List<PageRect>? = null, regionBlend: ImmersiveToneMask? = null) {
+        val next = Frame(anchor, tone, textRegions, height, regionBlend)
         if (frame != next) {
             val replacement = makeShader(next)
             paint.shader = replacement
@@ -62,11 +62,12 @@ internal class ImmersiveCoverRenderer(effect: RuntimeEffect, cover: ImmersiveCov
     }
 
     private fun makeShader(frame: Frame): Shader {
-        val (anchor, tone, textRegions, height) = frame
+        val (anchor, tone, textRegions, height, regionBlend) = frame
         // A narrow viewport can collapse the layout slot. Keep the background defined in that case.
         builder.uniform("anchor", (anchor.left + anchor.right) / 2f, (anchor.top + anchor.bottom) / 2f,
             anchor.width.coerceAtLeast(1f))
-        builder.setImmersiveTone(tone, textRegions, height)
+        builder.setImmersiveTone(tone, regionBlend?.regions ?: textRegions, height,
+            regionBlend?.next.orEmpty(), regionBlend?.fraction ?: 0f)
         return builder.makeShader()
     }
 
