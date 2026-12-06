@@ -73,17 +73,7 @@ internal fun verifyAdaptiveCoverExtension() {
         }
     }
 
-    val square = renderExtension { x, _ -> gray((66 + x * .49).roundToInt()) }
-    val wide = renderExtension(width = 384) { x, _ ->
-        val centeredX = x - 64
-        gray((66 + centeredX * .49 + maxOf(centeredX - 256, 0) * .24).roundToInt())
-    }
-    val probeX = COVER_RIGHT + 24
-    val probeY = COVER_TOP + 133
-    check(wide.grayAt(probeX, probeY) >= square.grayAt(probeX, probeY) + 6) {
-        "Continuous pixels outside the centered crop were not used"
-    }
-    println("Cover extension: radial color diffusion, crop and blur continuity, localized contours, and source margins passed")
+    println("Cover extension: radial color diffusion, edge and blur continuity, and localized contours passed")
 }
 
 private fun verifyNoStretchedContours() {
@@ -172,15 +162,11 @@ private fun verifyLocalEvidence() {
         val grain = if (y in 62..100) ((x xor y) and 1) * 12 - 6 else 0
         gray(62 + x + grain)
     }
-    val sameMargin = IntArray(size) { 0xffbfbfbf.toInt() }
-    val unrelatedMargin = IntArray(size) { 0xffff0000.toInt() }
-    val atlas = adaptiveCoverEdges(source, BooleanArray(source.size) { true },
-        listOf(unrelatedMargin, sameMargin, null, null)) {}
+    val atlas = adaptiveCoverEdges(source, BooleanArray(source.size) { true }) {}
     fun read(side: CoverSide, along: Int, channel: Int): Int =
         component(atlas[side.ordinal * size + along], channel)
     check(read(CoverSide.RIGHT, textured, 16) > 150 && read(CoverSide.RIGHT, quiet, 16) == 0)
     check(read(CoverSide.RIGHT, quiet, 8) >= 245) { "Flat regions should actively suppress borrowed grain" }
-    check(read(CoverSide.RIGHT, quiet, 0) >= 245 && read(CoverSide.LEFT, quiet, 0) == 0)
 }
 
 private fun wave(y: Int) = (128 + 53 * sin(y * 2 * PI / 116)).roundToInt()
@@ -191,9 +177,9 @@ private class CoverFrame(private val values: IntArray) {
     fun grayAt(x: Int, y: Int) = get(x, y) and 255
 }
 
-private fun renderExtension(width: Int = PAINTED_SIDE, coverTop: Int = COVER_TOP, source: (Int, Int) -> Int): CoverFrame {
-    val artwork = BufferedImage(width, PAINTED_SIDE, BufferedImage.TYPE_INT_RGB)
-    for (y in 0 until PAINTED_SIDE) for (x in 0 until width) artwork.setRGB(x, y, source(x, y))
+private fun renderExtension(coverTop: Int = COVER_TOP, source: (Int, Int) -> Int): CoverFrame {
+    val artwork = BufferedImage(PAINTED_SIDE, PAINTED_SIDE, BufferedImage.TYPE_INT_RGB)
+    for (y in 0 until PAINTED_SIDE) for (x in 0 until PAINTED_SIDE) artwork.setRGB(x, y, source(x, y))
     val cover = prepareImmersiveCover(artwork.toComposeImageBitmap()) {}
     val anchor = Rect.makeXYWH(COVER_LEFT.toFloat(), coverTop.toFloat(), PAINTED_SIDE.toFloat(), PAINTED_SIDE.toFloat())
     return ImmersiveCoverRenderer.makeEffect().use { effect ->

@@ -3,11 +3,10 @@ package io.github.gaboron.amllspw.cover
 import kotlin.math.abs
 import kotlin.math.roundToInt
 
-/** Each row describes the grain and available original pixels along one side. */
+/** Each row describes the grain along one side. */
 internal fun adaptiveCoverEdges(
     source: IntArray,
     background: BooleanArray,
-    margins: List<IntArray?>,
     checkCancellation: () -> Unit,
 ): IntArray {
     val size = COVER_SAMPLE_SIZE
@@ -17,8 +16,7 @@ internal fun adaptiveCoverEdges(
         val strip = EdgeStrip(source, background, edge)
         for (along in 0 until size) {
             val (grain, grainConfidence) = strip.grain(along)
-            val marginConfidence = margins[side]?.let { strip.marginConfidence(along, it) } ?: 0f
-            atlas[side * size + along] = pack(grain * 255f, grainConfidence * 255f, marginConfidence * 255f)
+            atlas[side * size + along] = pack(grain * 255f, grainConfidence * 255f)
         }
     }
     return atlas
@@ -68,22 +66,6 @@ private class EdgeStrip(source: IntArray, background: BooleanArray, edge: CoverS
         }
         return ramp(1f, 10f, energy / samples.coerceAtLeast(1)) to ramp(18f, 88f, samples.toFloat())
     }
-
-    fun marginConfidence(along: Int, margin: IntArray): Float {
-        var error = 0f
-        for (offset in -4..4) {
-            val at = (along + offset).coerceIn(0, width - 1)
-            val edge = pixels[index(0, at)]
-            val inner = pixels[index(2, at)]
-            val outside = margin[at]
-            error += (0..16 step 8).maxOf { shift ->
-                val value = component(edge, shift)
-                val gradient = (value - component(inner, shift)).coerceIn(-5, 5)
-                abs(component(outside, shift) - (value + gradient).coerceIn(0, 255))
-            }
-        }
-        return 1f - ramp(7f, 24f, error / 9f)
-    }
 }
 
 private fun ramp(start: Float, end: Float, value: Float): Float {
@@ -91,7 +73,7 @@ private fun ramp(start: Float, end: Float, value: Float): Float {
     return t * t * (3f - 2f * t)
 }
 
-private fun pack(red: Float, green: Float, blue: Float): Int {
+private fun pack(red: Float, green: Float): Int {
     fun encode(value: Float) = value.roundToInt().coerceIn(0, 255)
-    return (0xff shl 24) or (encode(red) shl 16) or (encode(green) shl 8) or encode(blue)
+    return (0xff shl 24) or (encode(red) shl 16) or (encode(green) shl 8)
 }

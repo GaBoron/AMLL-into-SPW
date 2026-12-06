@@ -9,9 +9,11 @@ import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.*
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.shadow
@@ -49,9 +51,9 @@ internal fun PlayerArtwork(presentation: LyricsPresentation, modifier: Modifier,
         transformOrigin = TransformOrigin(0f, .5f)
     }.clickable(interactionSource = null, indication = null, role = Role.Button, onClickLabel = toggleLabel,
         onClick = onToggleLyrics)
-        .semantics { contentDescription = toggleLabel }) {
-        if (mix == null && pause > .001f && coverSize > 100f) Canvas(Modifier.fillMaxSize().graphicsLayer {
-            translationX = coverSize.dp.toPx() * .3f * pause
+        .semantics { contentDescription = toggleLabel }, contentAlignment = Alignment.Center) {
+        if (mix == null && pause > .001f && coverSize > 100f) Canvas(Modifier.aspectRatio(frame.image.sleeveAspect).graphicsLayer {
+            translationX = size.width * .3f * pause
             alpha = pause
             rotationZ = -12f * (1f - pause)
         }) {
@@ -126,10 +128,14 @@ internal fun mixingSleeves(width: Float, overflow: Float, progress: Float): Mixi
 @Composable
 private fun ArtworkSleeve(image: ImageBitmap?, shape: RoundedCornerShape, paused: Boolean, label: String?,
     modifier: Modifier = Modifier) {
-    Box(Modifier.fillMaxSize().then(modifier).shadow(if (paused) 13.dp else 19.dp, shape,
-        ambientColor = Color.Black.copy(alpha = .19f), spotColor = Color.Black.copy(alpha = .19f))
-        .clip(shape).background(Color.Black)) {
-        if (image != null) Image(image, label, Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
-        else if (label != null) Box(Modifier.fillMaxSize().semantics { contentDescription = "暂无歌曲封面" })
+    // Mix transforms apply to the stable slot. Only the fitted sleeve receives a shadow and clipping.
+    Box(Modifier.fillMaxSize().then(modifier), contentAlignment = Alignment.Center) {
+        val sleeve = Modifier.aspectRatio(image.sleeveAspect).shadow(if (paused) 13.dp else 19.dp, shape,
+            ambientColor = Color.Black.copy(alpha = .19f), spotColor = Color.Black.copy(alpha = .19f))
+            .clip(shape).background(Color.Black)
+        if (image != null) Image(image, label, sleeve, contentScale = ContentScale.Fit)
+        else Box(sleeve.then(if (label == null) Modifier else Modifier.semantics { contentDescription = "暂无歌曲封面" }))
     }
 }
+
+private val ImageBitmap?.sleeveAspect: Float get() = this?.let { it.width.toFloat() / it.height } ?: 1f

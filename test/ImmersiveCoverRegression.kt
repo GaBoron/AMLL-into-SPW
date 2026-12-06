@@ -1,5 +1,6 @@
 package io.github.gaboron.amllspw.verify
 
+import androidx.compose.ui.graphics.asSkiaBitmap
 import androidx.compose.ui.graphics.toComposeImageBitmap
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.mutableStateOf
@@ -91,6 +92,7 @@ internal fun verifyImmersiveCover() {
     verifyCoverMaterial()
     verifyCoverEdgeMatte()
     verifyImmersiveRendering()
+    verifyRectangularImmersiveCovers()
     verifyAdaptiveCoverExtension()
     verifyImmersiveInk()
     verifyImmersiveTransition()
@@ -611,12 +613,11 @@ private fun verifyImmersiveTransition() {
 }
 
 private fun verifyImmersiveRendering() {
-    // Deliberately use a non-square source and features narrower than a synthesis sample.
-    val source = BufferedImage(450, 384, BufferedImage.TYPE_INT_RGB)
+    // Features narrower than a synthesis sample should still use the original image.
+    val source = BufferedImage(384, 384, BufferedImage.TYPE_INT_RGB)
     for (y in 0 until source.height) for (x in 0 until source.width) {
         val color = when {
-            x < 33 || x >= 417 -> 0xfff01010.toInt()
-            x in 110..339 && y in 80..303 -> if (x % 2 == 0) 0xff101010.toInt() else 0xfff0f0f0.toInt()
+            x in 77..306 && y in 80..303 -> if (x % 2 == 1) 0xff101010.toInt() else 0xfff0f0f0.toInt()
             else -> 0xff8f8f8f.toInt()
         }
         source.setRGB(x, y, color)
@@ -653,6 +654,52 @@ private fun verifyImmersiveRendering() {
                     }
                 }
             }
+        }
+    }
+}
+
+private fun verifyRectangularImmersiveCovers() {
+    val orange = 0xffe56a24.toInt()
+    val teal = 0xff2d91aa.toInt()
+    fun prepare(portrait: Boolean): ImmersiveCover {
+        val image = BufferedImage(if (portrait) 120 else 240, if (portrait) 240 else 120, BufferedImage.TYPE_INT_RGB)
+        for (y in 0 until image.height) for (x in 0 until image.width) {
+            val along = if (portrait) y else x
+            val across = if (portrait) x else y
+            val color = when {
+                across in 40..79 && along in 37..53 -> orange
+                across in 40..79 && along in 186..202 -> teal
+                else -> 0xff282433.toInt()
+            }
+            image.setRGB(x, y, color)
+        }
+        return prepareImmersiveCover(image.toComposeImageBitmap()) {}
+    }
+    val portrait = prepare(true)
+    val landscape = prepare(false)
+    val viewport = 320f
+    val anchor = Rect.makeXYWH(40f, 40f, 240f, 240f)
+    ImmersiveCoverRenderer.makeEffect().use { effect ->
+        val (outgoing, incoming) = rasterizeImmersiveReveal(effect, portrait, landscape,
+            viewport, viewport, anchor, null, null) {}
+        for ((cover, texture, isPortrait) in listOf(Triple(portrait, outgoing, true), Triple(landscape, incoming, false))) {
+            val first = if (isPortrait) 160 to 85 else 85 to 160
+            val last = if (isPortrait) 160 to 235 else 235 to 160
+            val beside = if (isPortrait) 189 to 85 else 85 to 189
+            fun verify(bitmap: Bitmap) {
+                check(bitmap.getColor(first.first, first.second) == orange)
+                check(bitmap.getColor(last.first, last.second) == teal)
+                check(bitmap.getColor(beside.first, beside.second) != orange) {
+                    "The artwork was stretched along the short side"
+                }
+            }
+            ImmersiveCoverRenderer(effect, cover).use { renderer ->
+                Surface.makeRasterN32Premul(viewport.toInt(), viewport.toInt()).use { surface ->
+                    renderer.draw(surface.canvas, viewport, viewport, anchor)
+                    surface.makeImageSnapshot().use { image -> Bitmap.makeFromImage(image).use(::verify) }
+                }
+            }
+            checkNotNull(texture).asSkiaBitmap().let(::verify)
         }
     }
 }

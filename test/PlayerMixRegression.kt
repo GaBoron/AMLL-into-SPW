@@ -8,6 +8,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.ui.ExperimentalComposeUiApi
 import androidx.compose.ui.ImageComposeScene
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.toComposeImageBitmap
 import androidx.compose.ui.unit.dp
 import io.github.gaboron.amllspw.timeline.PlaybackClock
@@ -93,6 +94,7 @@ internal fun verifyPlayerMix() {
         scene.close()
     }
     verifyMixSleevePath()
+    verifyRectangularSleeves()
 
     val clock = PlaybackClock { 0L }
     clock.playing("B", true)
@@ -103,6 +105,57 @@ internal fun verifyPlayerMix() {
     check(clock.sample("B").positionMs == 12_500L)
     verifyMixLyricsHold()
     println("Player mix: complete covers, smooth sleeve path, held overlap, spring return and lyric handoff passed")
+}
+
+@OptIn(ExperimentalComposeUiApi::class)
+private fun verifyRectangularSleeves() {
+    val start = 0xffcd5724.toInt()
+    val end = 0xff379664.toInt()
+    val middle = 0xff424e7b.toInt()
+    fun cover(portrait: Boolean): ImageBitmap {
+        val image = BufferedImage(if (portrait) 60 else 120, if (portrait) 120 else 60, BufferedImage.TYPE_INT_RGB)
+        for (y in 0 until image.height) for (x in 0 until image.width) {
+            image.setRGB(x, y, when (if (portrait) y else x) {
+                in 0..23 -> start
+                in 96..119 -> end
+                else -> middle
+            })
+        }
+        return image.toComposeImageBitmap()
+    }
+    val portrait = cover(true)
+    val landscape = cover(false)
+    val presentation = mutableStateOf(LyricsPresentation(trackKey = "portrait", artwork = portrait))
+    val mix = mutableStateOf<PlayerMix?>(null)
+    val scene = ImageComposeScene(width = 260, height = 180) {
+        PlayerArtwork(presentation.value, Modifier.size(180.dp), 180f, 180f,
+            { PlaybackClock.Sample(0L, true, 0L, 1f) }, false, 1, "歌词", {}, mix.value, 70f)
+    }
+    try {
+        fun frame(ms: Long, vararg points: Pair<Int, Int>) = scene.render(ms * 1_000_000).use { image ->
+            Bitmap.makeFromImage(image).use { bitmap -> points.map { (x, y) -> bitmap.getColor(x, y) } }
+        }
+        check(frame(0, 90 to 10, 90 to 170, 5 to 90) == listOf(start, end, 0)) {
+            "A portrait cover must fill the slot vertically and keep its top and bottom"
+        }
+        mix.value = PlayerMix(2, "portrait", "landscape", MixArtwork(portrait, null), 4_000,
+            MixArtwork(landscape, null))
+        frame(16)
+        frame(32)
+        check(frame(700, 65 to 34, 65 to 146, 147 to 90, 217 to 90) == listOf(start, end, start, end)) {
+            "The mix preview cropped an outgoing or incoming cover"
+        }
+        presentation.value = LyricsPresentation(trackKey = "landscape", artwork = landscape)
+        mix.value = mix.value?.copy(phase = MixPhase.Finished)
+        frame(716)
+        frame(732)
+        val settled = listOf(10 to 90, 170 to 90, 90 to 5)
+        check(frame(1_700, *settled.toTypedArray()) == listOf(start, end, 0))
+        mix.value = null
+        check(frame(1_716, *settled.toTypedArray()) == listOf(start, end, 0))
+    } finally {
+        scene.close()
+    }
 }
 
 private fun verifyMixSleevePath() {

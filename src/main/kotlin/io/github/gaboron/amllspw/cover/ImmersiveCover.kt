@@ -23,17 +23,12 @@ internal class ImmersiveCover(
     val profile: CoverBackdropProfile,
 )
 
-/** Match the player's square center crop for both the original and synthesized pixels. */
-internal fun coverCrop(width: Int, height: Int): Rect {
-    val edge = minOf(width, height).toFloat()
-    return Rect.makeXYWH((width - edge) / 2f, (height - edge) / 2f, edge, edge)
-}
-
 internal fun prepareImmersiveCover(artwork: ImageBitmap, checkCancellation: () -> Unit): ImmersiveCover {
-    val fullCrop = coverCrop(artwork.width, artwork.height)
-    val fullSource = sampleCover(artwork, fullCrop)
-    val crop = trimCoverMatte(fullCrop, fullSource)
-    val source = if (crop == fullCrop) fullSource else sampleCover(artwork, crop)
+    val bounds = Rect.makeWH(artwork.width.toFloat(), artwork.height.toFloat())
+    val fullSource = sampleCover(artwork, bounds)
+    // Keep the established matte treatment for square covers. Rectangular artwork uses the entire source.
+    val crop = if (artwork.width == artwork.height) trimCoverMatte(bounds, fullSource) else bounds
+    val source = if (crop == bounds) fullSource else sampleCover(artwork, crop)
     val initialField = CoverColorField(source)
     val profile = coverBackdropProfile(source)
     checkCancellation()
@@ -46,8 +41,7 @@ internal fun prepareImmersiveCover(artwork: ImageBitmap, checkCancellation: () -
         coverAmbientAtlas(source, matte.background, field, checkCancellation))
     val material = coverBitmap(MATERIAL_COLUMNS * MATERIAL_TILE, MATERIAL_ROWS * MATERIAL_TILE, extractCoverMaterial(source))
     val adaptiveEdges = try {
-        val margins = CoverSide.entries.map { sampleCoverMargin(artwork, fullCrop, crop, it) }
-        val pixels = adaptiveCoverEdges(source, matte.background, margins, checkCancellation)
+        val pixels = adaptiveCoverEdges(source, matte.background, checkCancellation)
         coverBitmap(COVER_SAMPLE_SIZE, CoverSide.entries.size, pixels)
     } catch (cancelled: CancellationException) {
         throw cancelled
@@ -71,46 +65,19 @@ private fun coverBitmap(width: Int, height: Int, pixels: IntArray): ImageBitmap 
         setRGB(0, 0, width, height, pixels, 0, width)
     }.toComposeImageBitmap()
 
-private fun sampleCoverMargin(artwork: ImageBitmap, fullCrop: Rect, crop: Rect, edge: CoverSide): IntArray? {
-    val vertical = edge == CoverSide.LEFT || edge == CoverSide.RIGHT
-    val available = when (edge) {
-        CoverSide.LEFT -> crop.left
-        CoverSide.RIGHT -> artwork.width - crop.right
-        CoverSide.TOP -> crop.top
-        CoverSide.BOTTOM -> artwork.height - crop.bottom
-    }
-    val size = if (vertical) crop.width else crop.height
-    val depth = minOf(size * 2f / COVER_SAMPLE_SIZE, available)
-    if (depth < 1f) return null
-    val strip = when (edge) {
-        CoverSide.LEFT -> if (crop.left == fullCrop.left)
-            Rect.makeXYWH(crop.left - depth, crop.top, depth, crop.height) else return null
-        CoverSide.RIGHT -> if (crop.right == fullCrop.right)
-            Rect.makeXYWH(crop.right, crop.top, depth, crop.height) else return null
-        CoverSide.TOP -> if (crop.top == fullCrop.top)
-            Rect.makeXYWH(crop.left, crop.top - depth, crop.width, depth) else return null
-        CoverSide.BOTTOM -> if (crop.bottom == fullCrop.bottom)
-            Rect.makeXYWH(crop.left, crop.bottom, crop.width, depth) else return null
-    }
-    return sampleCover(artwork, strip, if (vertical) 1 else COVER_SAMPLE_SIZE, if (vertical) COVER_SAMPLE_SIZE else 1)
-}
-
-private fun sampleCover(
-    artwork: ImageBitmap,
-    crop: Rect,
-    width: Int = COVER_SAMPLE_SIZE,
-    height: Int = COVER_SAMPLE_SIZE,
-): IntArray {
-    return Surface.makeRasterN32Premul(width, height).use { surface ->
+private fun sampleCover(artwork: ImageBitmap, crop: Rect): IntArray {
+    val size = COVER_SAMPLE_SIZE
+    // Synthesis uses normalized UVs. The shader restores the source ratio when drawing the cover.
+    return Surface.makeRasterN32Premul(size, size).use { surface ->
         surface.canvas.clear(0xff090909.toInt())
         Image.makeFromBitmap(artwork.asSkiaBitmap()).use { image ->
             surface.canvas.drawImageRect(image, crop,
-                Rect.makeWH(width.toFloat(), height.toFloat()), SamplingMode.LINEAR, null, true)
+                Rect.makeWH(size.toFloat(), size.toFloat()), SamplingMode.LINEAR, null, true)
         }
         Bitmap().use { bitmap ->
             check(bitmap.allocPixels(surface.imageInfo))
             check(surface.readPixels(bitmap, 0, 0))
-            IntArray(width * height) { bitmap.getColor(it % width, it / width) }
+            IntArray(size * size) { bitmap.getColor(it % size, it / size) }
         }
     }
 }

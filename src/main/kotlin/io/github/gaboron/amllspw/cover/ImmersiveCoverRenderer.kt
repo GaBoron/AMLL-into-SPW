@@ -31,7 +31,6 @@ internal class ImmersiveCoverRenderer(effect: RuntimeEffect, cover: ImmersiveCov
         installTexture("adaptiveEdges", cover.adaptiveEdges ?: cover.detailMask)
         installTexture("material", cover.material)
         builder.uniform("hasAdaptiveEdges", if (cover.adaptiveEdges == null) 0f else 1f)
-        builder.uniform("originalSize", cover.original.width.toFloat(), cover.original.height.toFloat())
         val crop = cover.crop
         builder.uniform("crop", crop.left, crop.top, crop.width, crop.height)
         builder.uniform("profile", cover.profile.groundWeight, cover.profile.textureGain, cover.profile.perimeterContrast)
@@ -65,7 +64,7 @@ internal class ImmersiveCoverRenderer(effect: RuntimeEffect, cover: ImmersiveCov
         val (anchor, tone, textRegions, height, regionBlend) = frame
         // A narrow viewport can collapse the layout slot. Keep the background defined in that case.
         builder.uniform("anchor", (anchor.left + anchor.right) / 2f, (anchor.top + anchor.bottom) / 2f,
-            anchor.width.coerceAtLeast(1f))
+            minOf(anchor.width, anchor.height).coerceAtLeast(1f))
         builder.setImmersiveTone(tone, regionBlend?.regions ?: textRegions, height,
             regionBlend?.next.orEmpty(), regionBlend?.fraction ?: 0f)
         return builder.makeShader()
@@ -86,7 +85,6 @@ internal class ImmersiveCoverRenderer(effect: RuntimeEffect, cover: ImmersiveCov
             uniform shader adaptiveEdges;
             uniform shader material;
             uniform float4 crop;
-            uniform float2 originalSize;
             uniform float3 anchor;
             uniform float3 profile;
             uniform float3 ground;
@@ -151,44 +149,20 @@ internal class ImmersiveCoverRenderer(effect: RuntimeEffect, cover: ImmersiveCov
                 return mix(a, b, fract(level));
             }
 
-            half3 sourceColor(float2 at) {
-                half4 pixel = original.eval(clamp(at, float2(0.5), originalSize - 0.5));
-                return pixel.rgb + half3(9.0 / 255.0) * (1.0 - pixel.a);
-            }
-
-            half3 extendRealMargin(half3 fill, float2 p, float distance, float confidence) {
-                if (confidence <= 0.0) return fill;
-                float2 at = crop.xy + (p + 0.5) * crop.zw;
-                float2 available = min(at, originalSize - at) / crop.zw;
-                float extent = min(available.x, available.y);
-                float weight = confidence * smoothstep(0.0, 0.04, extent) * (1.0 - smoothstep(0.08, 0.25, distance));
-                if (weight <= 0.0) return fill;
-                float2 tap = crop.zw * mix(0.004, 0.040, smoothstep(0.025, 0.30, distance));
-                half3 actual = (4.0 * sourceColor(at) + sourceColor(at + float2(tap.x, 0.0)) +
-                    sourceColor(at - float2(tap.x, 0.0)) + sourceColor(at + float2(0.0, tap.y)) +
-                    sourceColor(at - float2(0.0, tap.y))) * 0.125;
-                float3 difference = abs(float3(actual) - float3(fill));
-                float disagreement = max(difference.r, max(difference.g, difference.b));
-                return mix(fill, actual, weight * (1.0 - smoothstep(0.16, 0.34, disagreement)));
-            }
-
-            half3 extendedContinuation(float2 p, float distance, out float2 localGrain) {
+            float2 edgeGrain(float2 p, float distance) {
                 const float side = ${COVER_SAMPLE_SIZE}.0;
-                half3 fill = sampleAmbient(p, distance);
-                localGrain = float2(0.0);
-                if (hasAdaptiveEdges < 0.5 || distance <= 0.0 || distance >= 0.64) return fill;
+                if (hasAdaptiveEdges < 0.5 || distance <= 0.0 || distance >= 0.64) return float2(0.0);
 
                 bool vertical = abs(p.x) > abs(p.y);
                 float along = (vertical ? p.y : p.x) + 0.5;
                 float corner = smoothstep(0.0, 0.12, min(along, 1.0 - along));
                 float support = corner * smoothstep(0.0, 0.05, distance) *
                     (1.0 - smoothstep(0.18, 0.64, distance));
-                if (support <= 0.0) return fill;
+                if (support <= 0.0) return float2(0.0);
                 float edge = vertical ? (p.x < 0.0 ? 0.0 : 1.0) : (p.y < 0.0 ? 2.0 : 3.0);
                 float2 row = float2(clamp(along * side, 0.5, side - 0.5), edge + 0.5);
-                float3 materialInfo = adaptiveEdges.eval(row).rgb;
-                localGrain = float2(materialInfo.r, materialInfo.g * support);
-                return extendRealMargin(fill, p, distance, materialInfo.b * support);
+                float2 materialInfo = adaptiveEdges.eval(row).rg;
+                return float2(materialInfo.x, materialInfo.y * support);
             }
 
             half3 surfaceDetail(float2 pixel, float sector) {
@@ -235,7 +209,8 @@ internal class ImmersiveCoverRenderer(effect: RuntimeEffect, cover: ImmersiveCov
                 float2 localGrain = float2(0.0);
                 if (radius > 0.34 && distance < 0.74) {
                     float seam = smoothstep(0.34, 0.47, radius);
-                    half3 continuation = extendedContinuation(p, distance, localGrain);
+                    half3 continuation = sampleAmbient(p, distance);
+                    localGrain = edgeGrain(p, distance);
                     float falloff = smoothstep(0.04, mix(0.59, 0.41, profile.x), distance);
                     // Keep the original adjacent colors at the join. Fade strong local
                     // deviations faster once the broad perimeter colors take over.
