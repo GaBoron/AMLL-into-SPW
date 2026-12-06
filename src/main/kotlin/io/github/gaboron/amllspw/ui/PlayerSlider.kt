@@ -46,8 +46,6 @@ import kotlin.math.tanh
 internal const val PLAYER_SPECTRUM_HEIGHT_DP = 60f
 internal const val PLAYER_SPECTRUM_PEAK_DP = 47.4f
 
-private enum class SliderDrag { Idle, Dragging, Cancelled }
-
 /** Eight-pixel resting rail, twenty-pixel hover rail, no separate thumb, and a soft twelve-pixel edge bounce. */
 @Composable
 internal fun PlayerSlider(value: Float, enabled: Boolean, label: String, reducedMotion: Boolean,
@@ -59,15 +57,21 @@ internal fun PlayerSlider(value: Float, enabled: Boolean, label: String, reduced
     onPreview: (Float?) -> Unit = {}, onCommit: (Float) -> Unit) {
     val interactions = remember { MutableInteractionSource() }
     val hovered by interactions.collectIsHoveredAsState()
-    var drag by remember { mutableStateOf(SliderDrag.Idle) }
-    val dragging = drag == SliderDrag.Dragging
-    val cancelled = drag == SliderDrag.Cancelled
+    var dragging by remember { mutableStateOf(false) }
+    var cancelledFrom by remember { mutableStateOf<Float?>(null) }
+    val returnFrom = cancelledFrom
+    val playbackBlend = if (returnFrom != null && !reducedMotion) {
+        val blend = remember(returnFrom) { Animatable(0f) }
+        // Blend into the live playback value so incoming samples never restart the return.
+        LaunchedEffect(blend) { blend.animateTo(1f, tween(260, easing = FastOutSlowInEasing)) }
+        blend
+    } else null
     var overshoot by remember { mutableFloatStateOf(0f) }
     val preview by rememberUpdatedState(onPreview)
     val commit by rememberUpdatedState(onCommit)
     val height by animateFloatAsState(if (dragging || hovered) 20f else 8f,
         if (reducedMotion) snap() else if (dragging || hovered) tween(280) else spring(.42f, 200f))
-    val bounce by animateFloatAsState(overshoot, if (reducedMotion || cancelled) snap() else spring(.35f, 300f))
+    val bounce by animateFloatAsState(overshoot, if (reducedMotion) snap() else spring(.35f, 300f))
     val color = LocalPlayerColor.current
     val ink = LocalImmersiveControlInk.current
     val density = LocalDensity.current
@@ -75,7 +79,7 @@ internal fun PlayerSlider(value: Float, enabled: Boolean, label: String, reduced
     var bubbleWidth by remember { mutableIntStateOf(0) }
     Box(modifier.fillMaxWidth().height(if (spectrum != null) PLAYER_SPECTRUM_HEIGHT_DP.dp else 24.dp)
         .zIndex(if (dragging) 1f else 0f).onSizeChanged { width = it.width }) {
-        Canvas(Modifier.fillMaxSize().graphicsLayer { translationX = if (cancelled) 0f else bounce.dp.toPx() }
+        Canvas(Modifier.fillMaxSize().graphicsLayer { translationX = bounce.dp.toPx() }
             .hoverable(interactions, enabled).pointerInput(enabled, gestureKey, cancelOnSecondaryPress) {
                 if (!enabled) return@pointerInput
                 awaitEachGesture {
@@ -86,9 +90,11 @@ internal fun PlayerSlider(value: Float, enabled: Boolean, label: String, reduced
                         return@awaitEachGesture
                     }
                     down.consume()
-                    drag = SliderDrag.Dragging
+                    cancelledFrom = null
+                    dragging = true
                     try {
-                        preview((down.position.x / size.width).coerceIn(0f, 1f))
+                        var position = (down.position.x / size.width).coerceIn(0f, 1f)
+                        preview(position)
                         while (true) {
                             val event = awaitPointerEvent()
                             val change = event.changes.firstOrNull { it.id == down.id } ?: break
@@ -98,12 +104,12 @@ internal fun PlayerSlider(value: Float, enabled: Boolean, label: String, reduced
                             if (event.changes.count { it.pressed } > 1) break
                             if (primaryMouseDrag && event.buttons.isSecondaryPressed) {
                                 change.consume()
-                                drag = SliderDrag.Cancelled
+                                cancelledFrom = position
                                 // awaitEachGesture waits for all buttons to be released before accepting a new down.
                                 break
                             }
                             val raw = change.position.x / size.width
-                            val position = raw.coerceIn(0f, 1f)
+                            position = raw.coerceIn(0f, 1f)
                             overshoot = when { raw < 0 -> tanh(raw * 2) * 12; raw > 1 -> tanh((raw - 1) * 2) * 12; else -> 0f }
                             preview(position)
                             change.consume()
@@ -114,7 +120,7 @@ internal fun PlayerSlider(value: Float, enabled: Boolean, label: String, reduced
                             if (released || !change.pressed) break
                         }
                     } finally {
-                        if (drag == SliderDrag.Dragging) drag = SliderDrag.Idle
+                        dragging = false
                         overshoot = 0f
                         preview(null)
                     }
@@ -151,17 +157,20 @@ internal fun PlayerSlider(value: Float, enabled: Boolean, label: String, reduced
             val top = (size.height - railHeight) / 2
             val bounds = androidx.compose.ui.geometry.Rect(0f, top, size.width, top + railHeight)
             val path = Path().apply { addRoundRect(androidx.compose.ui.geometry.RoundRect(bounds, CornerRadius(railHeight / 2))) }
+            val railProgress = if (returnFrom != null && playbackBlend != null) {
+                displayedValue + (returnFrom - displayedValue) * (1f - playbackBlend.value)
+            } else displayedValue
             clipPath(path) {
                 drawRect(if (ink != null && enabled) Color(ink.rail) else color.copy(alpha = if (enabled) .27f else .08f))
                 drawRect(if (ink != null && enabled) color else color.copy(alpha = if (enabled) .82f else .1f),
-                    size = Size(size.width * displayedValue.coerceIn(0f, 1f), size.height))
+                    size = Size(size.width * railProgress.coerceIn(0f, 1f), size.height))
             }
         }
-        if (!cancelled) {
-            AnimatedVisibility(dragging, modifier = Modifier.align(Alignment.TopStart).requiredHeight(34.dp).offset {
-                IntOffset((width * displayedValue - bubbleWidth / 2f).toInt().coerceIn(0, (width - bubbleWidth).coerceAtLeast(0)),
-                    with(density) { (-40).dp.roundToPx() })
-            }, enter = fadeIn(tween(if (reducedMotion) 0 else 100)), exit = fadeOut(tween(if (reducedMotion) 0 else 180))) {
+        AnimatedVisibility(dragging, modifier = Modifier.align(Alignment.TopStart).requiredHeight(34.dp).offset {
+            IntOffset((width * displayedValue - bubbleWidth / 2f).toInt().coerceIn(0, (width - bubbleWidth).coerceAtLeast(0)),
+                with(density) { (-40).dp.roundToPx() })
+        }, enter = fadeIn(tween(if (reducedMotion) 0 else 100)), exit = fadeOut(tween(if (reducedMotion) 0 else 180))) {
+            if (returnFrom == null) {
                 BasicText(formatValue(displayedValue), Modifier.onSizeChanged { bubbleWidth = it.width }
                     .background(ink?.let { Color(it.bubble) } ?: Color(0xff252525), RoundedCornerShape(10.dp))
                     .padding(horizontal = 12.dp, vertical = 7.dp),

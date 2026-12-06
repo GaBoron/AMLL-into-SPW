@@ -59,6 +59,7 @@ import org.jetbrains.skia.Bitmap
 import java.awt.event.MouseEvent
 import java.awt.image.BufferedImage
 import kotlin.math.abs
+import kotlin.math.roundToInt
 
 internal fun verifyPlayerFeedback() {
     verifyWordContrast(0xffc8d4ca.toInt(), 0xff22090f.toInt())
@@ -527,9 +528,10 @@ private fun verifySeekAndVolumeHandoff() {
 private fun verifySeekSecondaryCancellation() {
     val seeks = mutableListOf<Long>()
     val volumes = mutableListOf<Float>()
+    val reducedMotion = mutableStateOf(false)
     val scene = ImageComposeScene(width = 340, height = 240) {
         PlayerControls(LyricsPresentation(trackKey = "seek", durationMs = 60_000L),
-            AmllPlayerStyle(840f, 600f), RenderOptions(reducedMotion = false), Modifier.fillMaxSize(),
+            AmllPlayerStyle(840f, 600f), RenderOptions(reducedMotion = reducedMotion.value), Modifier.fillMaxSize(),
             onPlayback = { PlaybackClock.Sample(20_000L, false, 0L, 1f) },
             onSeek = { seeks += it }, onTransport = {},
             readVolume = { .2f }, onVolume = { volumes += it }, readMode = { null }, onMode = {}) {}
@@ -546,6 +548,11 @@ private fun verifySeekSecondaryCancellation() {
         val volumeY = control("音量").boundsInRoot.center.y
         val restingLabels = labels()
         val playback = progress()
+        fun railEnd() = scene.render(time.also { time += 16_666_667L }).use { image ->
+            Bitmap.makeFromImage(image).use { bitmap ->
+                (0 until bitmap.width).last { x -> bitmap.getColor(x, seekY.roundToInt()) ushr 24 > 128 }
+            }
+        }
         fun event(type: PointerEventType, x: Float, primary: Boolean, secondary: Boolean,
             button: PointerButton? = null, y: Float = seekY) {
             scene.sendPointerEvent(type, Offset(x, y), timeMillis = time / 1_000_000L,
@@ -553,6 +560,7 @@ private fun verifySeekSecondaryCancellation() {
             render()
         }
 
+        val restingEnd = railEnd()
         event(PointerEventType.Press, 250f, false, true, PointerButton.Secondary)
         check(progress() == playback && labels() == restingLabels) { "A secondary press started a seek preview" }
         event(PointerEventType.Release, 250f, false, false, PointerButton.Secondary)
@@ -565,9 +573,15 @@ private fun verifySeekSecondaryCancellation() {
         check(seeks.isEmpty() && progress() > .8f && labels().size > restingLabels.size) {
             "Holding primary should preview the seek and show its timestamp"
         }
+        val previewEnd = railEnd()
         event(PointerEventType.Press, 275f, true, true, PointerButton.Secondary)
         check(seeks.isEmpty() && progress() == playback && labels() == restingLabels) {
-            "Secondary press should immediately restore playback progress and remove the preview"
+            "Secondary press should immediately clear the seek draft and its timestamp"
+        }
+        check(abs(railEnd() - previewEnd) <= 12) { "The rail jumped on the first frame after cancelling" }
+        val returning = List(20) { railEnd() }
+        check(returning.any { it in (restingEnd + 16)..(previewEnd - 16) } && returning.last() == restingEnd) {
+            "The rail did not animate back to the playback position: $returning"
         }
         event(PointerEventType.Release, 275f, true, false, PointerButton.Secondary)
         event(PointerEventType.Move, 300f, true, false)
@@ -595,6 +609,22 @@ private fun verifySeekSecondaryCancellation() {
         event(PointerEventType.Release, 240f, true, false, PointerButton.Secondary, volumeY)
         event(PointerEventType.Release, 240f, false, false, PointerButton.Primary, volumeY)
         check(volumes.size == 2 && seeks.size == 1)
+
+        reducedMotion.value = true
+        render()
+        repeat(12) { render() }
+        val committedEnd = railEnd()
+        val committedLabels = labels()
+        event(PointerEventType.Press, 300f, true, false, PointerButton.Primary)
+        check(railEnd() > committedEnd + 30)
+        event(PointerEventType.Press, 300f, true, true, PointerButton.Secondary)
+        val reducedEnd = railEnd()
+        check(reducedEnd == committedEnd && labels() == committedLabels) {
+            "Reduced motion should restore the rail ($reducedEnd/$committedEnd) and clear the tooltip (${labels()}/$committedLabels)"
+        }
+        event(PointerEventType.Release, 300f, false, true, PointerButton.Primary)
+        event(PointerEventType.Release, 300f, false, false, PointerButton.Secondary)
+        check(seeks.size == 1)
     } finally {
         scene.close()
     }
