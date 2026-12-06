@@ -29,8 +29,6 @@
 | --- | --- |
 | [![播放页中的歌词随时间逐字亮起并滚动](site/assets/readme/hero.gif)](site/assets/demos/hero.mp4) | [![混音时背景先变化，下一首的封面与歌词配色随后接入](site/assets/readme/immersive.gif)](site/assets/demos/immersive.mp4) |
 
-演示使用了 [Earthrise（NASA / Bill Anders）](https://science.nasa.gov/resource/apollo-8s-iconic-earthrise/)和 [Cosmic Reef（NASA, ESA, and STScI）](https://esahubble.org/images/heic2007a/)。两张影像均已裁切，Cosmic Reef 另随动画调色，采用 [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/)。[素材使用条款](THIRD_PARTY_NOTICES.md#官网与-readme-演示素材)
-
 ## ✨ 功能亮点
 
 | 功能 | 说明 |
