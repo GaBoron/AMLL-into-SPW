@@ -116,9 +116,15 @@ internal fun PlayerPage(presentation: LyricsPresentation, options: RenderOptions
                 val lyricTop = if (style.vertical) style.lyricTop else maxOf(30f, style.coverTop - style.height * .04f)
                 val settledCover = if (hiddenLyrics) hidden else shown
                 val palette = if (immersiveLayers.isNotEmpty()) {
+                    val centeredInstrumental = if (activeMix == null && immersive.reveal == null && presentation.isInstrumental && options.hidePoetry) {
+                        remember(presentation.document, presentation.footer) {
+                            LyricFooterContent.from(presentation.document, presentation.footer).sections.isEmpty()
+                        }
+                    } else false
                     rememberImmersivePlayerPalette(immersiveLayers, style,
                         lyricTop, options.coloredLyrics, hasCornerControls = cornerControls != null,
-                        reveal = immersive.reveal, lyricsHidden = hiddenLyrics)
+                        reveal = immersive.reveal, lyricsHidden = hiddenLyrics,
+                        centeredInstrumental = centeredInstrumental)
                 } else null
                 val ink = palette?.ink
                 if (onBackgroundDarkChanged != null) {
@@ -132,8 +138,8 @@ internal fun PlayerPage(presentation: LyricsPresentation, options: RenderOptions
                         PlayerBackground(presentation, options.reducedMotion)
                     if (palette != null) {
                         if (immersive.reveal != null) ImmersivePlayerReveal(immersive.reveal, cover, settledCover, style,
-                            lyricVisibility <= .001f || lyricVisibility >= .999f, palette.tones, palette.revealInkTone)
-                        else ImmersivePlayerBackground(immersiveLayers, cover, palette.tones)
+                            lyricVisibility <= .001f || lyricVisibility >= .999f, palette)
+                        else ImmersivePlayerBackground(immersiveLayers, cover, palette.tones, palette.textRegions)
                     }
                 }
                 val menu: @Composable () -> Unit = {

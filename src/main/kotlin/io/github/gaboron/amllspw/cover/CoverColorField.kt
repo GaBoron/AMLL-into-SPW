@@ -76,7 +76,8 @@ internal class CoverColorField(source: IntArray, edgeBackground: BooleanArray? =
             for (y in FIRST until LAST) for (x in FIRST until LAST) {
                 if (x != FIRST && x != LAST - 1 && y != FIRST && y != LAST - 1) continue
                 val at = y * GRID + x
-                add(EdgeColor(coverCoordinate(x, GRID), coverCoordinate(y, GRID), red[at], green[at], blue[at]))
+                val support = colorSupport(x, y, at)
+                add(EdgeColor(coverCoordinate(x, GRID), coverCoordinate(y, GRID), red[at], green[at], blue[at], support))
             }
         }
         val size = COVER_SURROUND_SIZE
@@ -88,7 +89,7 @@ internal class CoverColorField(source: IntArray, edgeBackground: BooleanArray? =
             for (x in 0 until size) {
                 val px = coverCoordinate(x, size)
                 val distance = hypot(maxOf(abs(px) - .5f, 0f), maxOf(abs(py) - .5f, 0f))
-                val blend = edgeRamp(.05f, .32f, distance)
+                val blend = edgeRamp(.06f, .34f, distance)
                 val near = if (blend < 1f) color(((x + .5f) * cellWidth).toInt(), ((y + .5f) * cellWidth).toInt()) else 0
                 result[y * size + x] = if (blend == 0f) near else diffuse(perimeter, px, py, distance, near, blend)
             }
@@ -96,8 +97,25 @@ internal class CoverColorField(source: IntArray, edgeBackground: BooleanArray? =
         return result
     }
 
+    private fun colorSupport(x: Int, y: Int, at: Int): Float {
+        var support = 0f
+        var count = 0
+        for (row in maxOf(FIRST, y - 2)..minOf(LAST - 1, y + 2)) {
+            for (column in maxOf(FIRST, x - 2)..minOf(LAST - 1, x + 2)) {
+                val neighbor = row * GRID + column
+                val difference = maxOf(abs(red[at] - red[neighbor]), abs(green[at] - green[neighbor]),
+                    abs(blue[at] - blue[neighbor]))
+                support += 1f - edgeRamp(12f, 50f, difference)
+                count++
+            }
+        }
+        return support / count
+    }
+
     private fun diffuse(perimeter: List<EdgeColor>, x: Float, y: Float, distance: Float, near: Int, blend: Float): Int {
-        val radius = .095f + .22f * edgeRamp(.05f, .83f, distance)
+        val spread = edgeRamp(.12f, 1.02f, distance)
+        val radius = .108f + .21f * spread
+        val preference = edgeRamp(.10f, .65f, distance)
         val scale = -.5f / (radius * radius)
         var sum = 0f
         var r = 0f
@@ -107,7 +125,11 @@ internal class CoverColorField(source: IntArray, edgeBackground: BooleanArray? =
             val dx = x - sample.x
             val dy = y - sample.y
             // Subtract the common distance to the cover before exponentiating.
-            val weight = exp((dx * dx + dy * dy - distance * distance) * scale)
+            // An edge tone backed by a wider area carries farther than a
+            // thin high-contrast detail that just happens to reach the crop.
+            val evidence = .42f + 1.26f * sample.support
+            val weight = exp((dx * dx + dy * dy - distance * distance) * scale) *
+                (1f + (evidence - 1f) * preference)
             r += sample.red * weight
             g += sample.green * weight
             b += sample.blue * weight
@@ -120,7 +142,8 @@ internal class CoverColorField(source: IntArray, edgeBackground: BooleanArray? =
         return pack(channel(r, 16), channel(g, 8), channel(b, 0))
     }
 
-    private data class EdgeColor(val x: Float, val y: Float, val red: Float, val green: Float, val blue: Float)
+    private data class EdgeColor(val x: Float, val y: Float, val red: Float, val green: Float, val blue: Float,
+        val support: Float)
 
     private fun coverCoordinate(pixel: Int, size: Int): Float = 3f * ((pixel + .5f) / size - .5f)
 

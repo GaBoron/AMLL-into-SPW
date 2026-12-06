@@ -1,5 +1,6 @@
 package io.github.gaboron.amllspw.cover
 
+import androidx.compose.ui.geometry.Rect as PageRect
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.asSkiaBitmap
 import org.jetbrains.skia.Canvas
@@ -14,8 +15,8 @@ import org.jetbrains.skia.Shader
 
 /** Draws the cover and its extension in one coordinate system as the layout moves or resizes. */
 internal class ImmersiveCoverRenderer(effect: RuntimeEffect, cover: ImmersiveCover) : AutoCloseable {
-    private data class Frame(val anchor: Rect,
-        val tone: ImmersiveBackdropTone?)
+    private data class Frame(val anchor: Rect, val tone: ImmersiveBackdropTone?, val textRegions: List<PageRect>?,
+        val height: Float)
 
     private val builder = RuntimeShaderBuilder(effect)
     private val paint = Paint()
@@ -47,8 +48,8 @@ internal class ImmersiveCoverRenderer(effect: RuntimeEffect, cover: ImmersiveCov
     }
 
     fun draw(canvas: Canvas, width: Float, height: Float, anchor: Rect, tone: ImmersiveBackdropTone? = null,
-        opacity: Float = 1f) {
-        val next = Frame(anchor, tone)
+        opacity: Float = 1f, textRegions: List<PageRect>? = null) {
+        val next = Frame(anchor, tone, textRegions, height)
         if (frame != next) {
             val replacement = makeShader(next)
             paint.shader = replacement
@@ -61,12 +62,11 @@ internal class ImmersiveCoverRenderer(effect: RuntimeEffect, cover: ImmersiveCov
     }
 
     private fun makeShader(frame: Frame): Shader {
-        val (anchor, tone) = frame
+        val (anchor, tone, textRegions, height) = frame
         // A narrow viewport can collapse the layout slot. Keep the background defined in that case.
         builder.uniform("anchor", (anchor.left + anchor.right) / 2f, (anchor.top + anchor.bottom) / 2f,
             anchor.width.coerceAtLeast(1f))
-        builder.uniform("backdropTone", if (tone?.darken == true) 1f else 0f,
-            tone?.knee?.toFloat() ?: 0f, tone?.compression?.toFloat() ?: 0f)
+        builder.setImmersiveTone(tone, textRegions, height)
         return builder.makeShader()
     }
 
@@ -89,7 +89,6 @@ internal class ImmersiveCoverRenderer(effect: RuntimeEffect, cover: ImmersiveCov
             uniform float3 anchor;
             uniform float3 profile;
             uniform float3 ground;
-            uniform float3 backdropTone;
             uniform float hasAdaptiveEdges;
 
             float3 cellRandom(float2 cell) {
@@ -217,11 +216,10 @@ internal class ImmersiveCoverRenderer(effect: RuntimeEffect, cover: ImmersiveCov
                 half weight = 0.0;
                 half3 coverColor = half3(0.0);
                 if (radius < 0.5) {
-                    // Two cut edges meeting at a corner need more room to merge
-                    // into the background than the long straight parts of the cover.
-                    float corner = smoothstep(0.38, 0.49, min(abs(p.x), abs(p.y)));
-                    float margin = smoothstep(0.0, 0.065, 0.5 - radius);
-                    weight = matte.r * mix(1.0, margin, corner);
+                    // Let each edge merge into the same color field that surrounds
+                    // it. The product also rounds the join where two edges meet.
+                    float2 feather = smoothstep(float2(0.0), float2(0.13), 0.5 - abs(p));
+                    weight = matte.r * feather.x * feather.y;
                     half4 cover = original.eval(crop.xy + uv * crop.zw);
                     coverColor = cover.rgb + half3(9.0 / 255.0) * (1.0 - cover.a);
                     if (weight >= 1.0) return half4(coverColor, 1.0);
@@ -237,7 +235,7 @@ internal class ImmersiveCoverRenderer(effect: RuntimeEffect, cover: ImmersiveCov
                 if (radius > 0.34 && distance < 0.74) {
                     float seam = smoothstep(0.34, 0.47, radius);
                     half3 continuation = extendedContinuation(p, distance, localGrain);
-                    float falloff = smoothstep(0.02, mix(0.53, 0.37, profile.x), distance);
+                    float falloff = smoothstep(0.04, mix(0.59, 0.41, profile.x), distance);
                     // Keep the original adjacent colors at the join. Fade strong local
                     // deviations faster once the broad perimeter colors take over.
                     float3 delta = abs(float3(continuation) - float3(background));
@@ -254,8 +252,7 @@ internal class ImmersiveCoverRenderer(effect: RuntimeEffect, cover: ImmersiveCov
                     detail = mix(detail, nearby, localGrain.y * 0.75);
                 }
                 background = clamp(background + detail, 0.0, 1.0);
-                // Blend explicitly in linear light on both tagged and untagged Skia surfaces.
-                if (backdropTone.z > 0.0) background = half3(encodeSrgb(adjustBackdrop(decodeSrgb(background), backdropTone)));
+                background = supportInk(pixel, background);
                 if (weight <= 0.0) return half4(background, 1.0);
                 // Blending in linear light avoids a dark fringe on light artwork.
                 half3 mixed = half3(encodeSrgb(mix(decodeSrgb(background), decodeSrgb(coverColor), weight)));

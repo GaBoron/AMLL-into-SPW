@@ -1,5 +1,7 @@
 package io.github.gaboron.amllspw.cover
 
+import androidx.compose.ui.geometry.Rect
+import org.jetbrains.skia.RuntimeShaderBuilder
 import kotlin.math.abs
 import kotlin.math.cbrt
 import kotlin.math.cos
@@ -56,8 +58,30 @@ internal data class ImmersiveBackdropTone(val darken: Boolean, val knee: Double,
     }
 }
 
+internal fun RuntimeShaderBuilder.setImmersiveTone(tone: ImmersiveBackdropTone?, regions: List<Rect>?, height: Float) {
+    uniform("inkTone", if (tone?.darken == true) 1f else 0f, tone?.knee?.toFloat() ?: 0f,
+        tone?.compression?.toFloat() ?: 0f)
+    uniform("inkFeather", if (regions == null) 0f else maxOf(16f, height * .32f))
+    for (index in 0..2) {
+        val region = regions?.getOrNull(index)
+        uniform("inkRegion$index", region?.left ?: 0f, region?.top ?: 0f, region?.right ?: -1f, region?.bottom ?: -1f)
+    }
+}
+
 /** The cover and its mix reveal run the same tone transform in linear sRGB. */
 internal val immersiveToneShader = """
+    uniform float3 inkTone;
+    uniform float inkFeather;
+    uniform float4 inkRegion0;
+    uniform float4 inkRegion1;
+    uniform float4 inkRegion2;
+
+    float regionCoverage(float2 pixel, float4 region) {
+        if (region.z < region.x || region.w < region.y) return 0.0;
+        float2 outside = max(max(region.xy - pixel, pixel - region.zw), 0.0);
+        return 1.0 - smoothstep(0.0, inkFeather, length(outside));
+    }
+
     float3 decodeSrgb(float3 color) {
         return mix(color / 12.92, pow((color + 0.055) / 1.055, float3(2.4)), step(0.04045, color));
     }
@@ -81,6 +105,15 @@ internal val immersiveToneShader = """
             min((mapped + $SHADOW_COLOR_FLOOR) / (luminance + $SHADOW_COLOR_FLOOR),
                 (1.0 - mapped) / max(peak - luminance, 0.00001));
         return clamp(mapped + (color - luminance) * scale, 0.0, 1.0);
+    }
+
+    half3 supportInk(float2 pixel, half3 color) {
+        if (inkTone.z <= 0.0) return color;
+        float coverage = inkFeather <= 0.0 ? 1.0 : max(regionCoverage(pixel, inkRegion0),
+            max(regionCoverage(pixel, inkRegion1), regionCoverage(pixel, inkRegion2)));
+        if (coverage <= 0.0) return color;
+        float3 linear = decodeSrgb(color);
+        return half3(encodeSrgb(mix(linear, adjustBackdrop(linear, inkTone), coverage)));
     }
 """.trimIndent()
 
@@ -135,7 +168,7 @@ private data class InkBackdropRange(val darkest: Double, val lightest: Double) {
 
 /** Keep one ink across all visible regions, even when the artwork spans both polarities. */
 internal fun immersivePagePalette(regions: List<IntArray>, families: List<OklabColor> = emptyList(),
-    adjustBackdrop: Boolean = true, railBackdrop: IntArray? = null): ImmersivePagePalette {
+    adjustBackdrop: Boolean = true, railBackdrop: IntArray? = null, toneGuide: IntArray? = null): ImmersivePagePalette {
     val regionalLevels = regions.map { colors -> DoubleArray(colors.size) { inkLuminance(colors[it]) }.apply { sort() } }
     // Trim isolated texture peaks per region so a small player component still counts.
     val darkest = regionalLevels.minOf { it[(it.lastIndex * .025).toInt()] }
@@ -161,8 +194,12 @@ internal fun immersivePagePalette(regions: List<IntArray>, families: List<OklabC
             val compression = if (peak > limit) 1 / (limit - knee) - 1 / (peak - knee) else 0.0
             return ImmersiveBackdropTone(darken, knee, compression)
         }
-        fun cost(candidate: ImmersiveBackdropTone) = regionalLevels.sumOf { levels ->
-            levels.sumOf { abs(cbrt(candidate.luminance(it)) - cbrt(it)) } / levels.size
+        fun cost(candidate: ImmersiveBackdropTone): Double {
+            fun change(level: Double) = abs(cbrt(candidate.luminance(level)) - cbrt(level))
+            val readingCost = regionalLevels.sumOf { levels -> levels.sumOf(::change) / levels.size } / regionalLevels.size
+            // Favor the polarity that would also disturb the cover's surrounding colors least.
+            val surroundCost = toneGuide?.takeIf { it.isNotEmpty() }?.map { change(inkLuminance(it)) }?.average() ?: 0.0
+            return readingCost + surroundCost * .85
         }
         val shade = correction(true)
         val lift = correction(false)

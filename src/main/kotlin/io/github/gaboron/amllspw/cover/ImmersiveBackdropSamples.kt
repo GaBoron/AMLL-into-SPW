@@ -45,7 +45,7 @@ internal class ImmersiveBackdropSamples private constructor(
 
     companion object {
         fun render(effect: RuntimeEffect, cover: ImmersiveCover, width: Float, height: Float, anchor: Rect,
-            tone: ImmersiveBackdropTone? = null): ImmersiveBackdropSamples {
+            tone: ImmersiveBackdropTone? = null, textRegions: List<Rect>? = null): ImmersiveBackdropSamples {
             val extent = maxOf(width, height)
             val columns = (72 * width / extent).roundToInt().coerceAtLeast(24)
             val rows = (72 * height / extent).roundToInt().coerceAtLeast(24)
@@ -53,7 +53,7 @@ internal class ImmersiveBackdropSamples private constructor(
                 surface.canvas.scale(columns / width, rows / height)
                 ImmersiveCoverRenderer(effect, cover).use {
                     it.draw(surface.canvas, width, height, SkiaRect.makeLTRB(anchor.left, anchor.top, anchor.right, anchor.bottom),
-                        tone)
+                        tone, textRegions = textRegions)
                 }
                 Bitmap().use { bitmap ->
                     check(bitmap.allocPixels(surface.imageInfo) && surface.readPixels(bitmap, 0, 0))

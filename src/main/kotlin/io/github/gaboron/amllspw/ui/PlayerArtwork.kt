@@ -47,7 +47,8 @@ internal fun PlayerArtwork(presentation: LyricsPresentation, modifier: Modifier,
         scaleX = if (mix == null) 1f - .18f * pause else 1f
         scaleY = scaleX
         transformOrigin = TransformOrigin(0f, .5f)
-    }.clickable(role = Role.Button, onClickLabel = toggleLabel, onClick = onToggleLyrics)
+    }.clickable(interactionSource = null, indication = null, role = Role.Button, onClickLabel = toggleLabel,
+        onClick = onToggleLyrics)
         .semantics { contentDescription = toggleLabel }) {
         if (mix == null && pause > .001f && coverSize > 100f) Canvas(Modifier.fillMaxSize().graphicsLayer {
             translationX = coverSize.dp.toPx() * .3f * pause

@@ -5,6 +5,16 @@ import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.ui.ExperimentalComposeUiApi
 import androidx.compose.ui.ImageComposeScene
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.size
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.input.pointer.PointerEventType
+import androidx.compose.ui.input.pointer.PointerType
+import androidx.compose.ui.unit.dp
 import androidx.compose.ui.geometry.Rect as ComposeRect
 import io.github.gaboron.amllspw.cover.blendImmersiveColors
 import io.github.gaboron.amllspw.cover.COVER_SAMPLE_SIZE
@@ -34,6 +44,7 @@ import io.github.gaboron.amllspw.cover.rasterizeImmersiveReveal
 import io.github.gaboron.amllspw.cover.trimCoverMatte
 import io.github.gaboron.amllspw.ui.AmllPlayerStyle
 import io.github.gaboron.amllspw.ui.ImmersiveArtwork
+import io.github.gaboron.amllspw.ui.ImmersiveCoverButton
 import io.github.gaboron.amllspw.ui.ImmersivePlayerBackground
 import io.github.gaboron.amllspw.ui.ImmersivePlayerPalette
 import io.github.gaboron.amllspw.ui.ImmersiveRevealReadiness
@@ -82,10 +93,35 @@ internal fun verifyImmersiveCover() {
     verifyAdaptiveCoverExtension()
     verifyImmersiveInk()
     verifyImmersiveTransition()
+    verifyCoverHoverDoesNotPaint()
     verifyImmersiveHandoffWhileLoading()
     verifyImmersiveMixReveal()
     verifyImmersiveMixTiming()
     println("Immersive cover: edge matting, contrast, spatial mix reveal and loading handoff passed")
+}
+
+@OptIn(ExperimentalComposeUiApi::class)
+private fun verifyCoverHoverDoesNotPaint() {
+    var toggles = 0
+    val scene = ImageComposeScene(width = 96, height = 96) {
+        Box(Modifier.fillMaxSize().background(Color(0xff304460))) {
+            ImmersiveCoverButton(Modifier.size(76.dp), "隐藏歌词") { toggles++ }
+        }
+    }
+    try {
+        fun pixel(ms: Long) = scene.render(ms * 1_000_000L).use { image ->
+            Bitmap.makeFromImage(image).use { it.getColor(35, 35) }
+        }
+        val before = pixel(0)
+        val point = Offset(35f, 35f)
+        scene.sendPointerEvent(PointerEventType.Move, point, type = PointerType.Mouse)
+        pixel(16)
+        check(pixel(180) == before) { "Hovering the cover painted over its blended background" }
+        scene.sendPointerEvent(PointerEventType.Press, point, type = PointerType.Touch)
+        scene.sendPointerEvent(PointerEventType.Release, point, type = PointerType.Touch)
+        pixel(200)
+        check(toggles == 1) { "The cover stopped toggling lyrics after removing its indication" }
+    } finally { scene.close() }
 }
 
 @OptIn(ExperimentalComposeUiApi::class)
@@ -465,6 +501,16 @@ private fun verifyImmersiveInk() {
             colorDifferenceForTone(it, liftedWood) <= 1 }) {
             "The rasterized shadow lift disagreed with the sampled contrast"
         }
+        val text = ComposeRect(390f, 242f, 560f, 335f)
+        val localized = ImmersiveBackdropSamples.render(effect, backdrop, 640f, 400f,
+            ComposeRect(80f, 60f, 240f, 220f), lift, textRegions = listOf(text))
+        check(localized.colors(text).all { contrast(black, it) >= 4.48 }) {
+            "Restricting the correction left the text region without contrast"
+        }
+        val empty = ComposeRect(400f, 12f, 560f, 64f)
+        check(localized.colors(empty).all { colorDifferenceForTone(it, wood) <= 1 }) {
+            "The text correction replaced the cover's shadow in an empty part of the page"
+        }
     }
 }
 
@@ -498,7 +544,7 @@ private fun verifyImmersiveTransition() {
                 paletteNow = palette
                 maxLayers = maxOf(maxLayers, layers.size)
             }
-            ImmersivePlayerBackground(layers, style.cover(hiddenLyrics.value), palette.tones)
+            ImmersivePlayerBackground(layers, style.cover(hiddenLyrics.value), palette.tones, palette.textRegions)
         }
         try {
             fun channel(ms: Long): Int = scene.render(1_000_000L * ms).use { image ->

@@ -34,15 +34,7 @@ internal class ImmersiveRevealRenderer(effect: RuntimeEffect) : AutoCloseable {
         outgoing: Shader, incoming: Shader, ink: ImmersiveRevealInkTone? = null) {
         builder.uniform("viewport", width.coerceAtLeast(1f), height.coerceAtLeast(1f))
         builder.uniform("progress", progress)
-        val tone = ink?.tone
-        builder.uniform("inkTone", if (tone?.darken == true) 1f else 0f, tone?.knee?.toFloat() ?: 0f,
-            tone?.compression?.toFloat() ?: 0f)
-        builder.uniform("inkFeather", maxOf(16f, height * .22f))
-        for (index in 0..2) {
-            val region = ink?.textRegions?.getOrNull(index)
-            builder.uniform("inkRegion$index", region?.left ?: 0f, region?.top ?: 0f,
-                region?.right ?: -1f, region?.bottom ?: -1f)
-        }
+        builder.setImmersiveTone(ink?.tone, ink?.textRegions, height)
         builder.child("outgoing", outgoing)
         builder.child("incoming", incoming)
         builder.makeShader().use { shader ->
@@ -68,27 +60,11 @@ internal class ImmersiveRevealRenderer(effect: RuntimeEffect) : AutoCloseable {
             uniform shader incoming;
             uniform float2 viewport;
             uniform float progress;
-            uniform float3 inkTone;
-            uniform float inkFeather;
-            uniform float4 inkRegion0;
-            uniform float4 inkRegion1;
-            uniform float4 inkRegion2;
-
-            float regionCoverage(float2 pixel, float4 region) {
-                if (region.z < region.x || region.w < region.y) return 0.0;
-                float2 outside = max(max(region.xy - pixel, pixel - region.zw), 0.0);
-                return 1.0 - smoothstep(0.0, inkFeather, length(outside));
-            }
-
             $immersiveToneShader
 
-            half4 supportInk(float2 pixel, half4 color) {
-                if (inkTone.z <= 0.0 || color.a < 0.999) return color;
-                float coverage = max(regionCoverage(pixel, inkRegion0),
-                    max(regionCoverage(pixel, inkRegion1), regionCoverage(pixel, inkRegion2)));
-                if (coverage <= 0.0) return color;
-                float3 linear = decodeSrgb(color.rgb);
-                return half4(encodeSrgb(mix(linear, adjustBackdrop(linear, inkTone), coverage)), color.a);
+            half4 supportMixedInk(float2 pixel, half4 color) {
+                if (color.a < 0.999) return color;
+                return half4(supportInk(pixel, color.rgb), color.a);
             }
 
             half4 main(float2 pixel) {
@@ -99,9 +75,9 @@ internal class ImmersiveRevealRenderer(effect: RuntimeEffect) : AutoCloseable {
                 float front = 1.24 - 1.50 * progress;
                 float weight = progress <= 0.0 || progress >= 1.0 ? clamp(progress, 0.0, 1.0)
                     : smoothstep(front - feather, front + feather, wave);
-                if (weight <= 0.0) return supportInk(pixel, outgoing.eval(pixel));
-                if (weight >= 1.0) return supportInk(pixel, incoming.eval(pixel));
-                return supportInk(pixel, mix(outgoing.eval(pixel), incoming.eval(pixel), weight));
+                if (weight <= 0.0) return supportMixedInk(pixel, outgoing.eval(pixel));
+                if (weight >= 1.0) return supportMixedInk(pixel, incoming.eval(pixel));
+                return supportMixedInk(pixel, mix(outgoing.eval(pixel), incoming.eval(pixel), weight));
             }
         """
     }

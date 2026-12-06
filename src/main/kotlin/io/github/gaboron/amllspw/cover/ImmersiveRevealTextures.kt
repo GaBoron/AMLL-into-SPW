@@ -1,5 +1,6 @@
 package io.github.gaboron.amllspw.cover
 
+import androidx.compose.ui.geometry.Rect as PageRect
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.asSkiaBitmap
 import androidx.compose.ui.graphics.toComposeImageBitmap
@@ -23,6 +24,7 @@ internal fun rasterizeImmersiveReveal(
     anchor: Rect,
     outgoingTone: ImmersiveBackdropTone?,
     incomingTone: ImmersiveBackdropTone?,
+    textRegions: List<PageRect>? = null,
     checkCancellation: () -> Unit,
 ): Pair<ImageBitmap?, ImageBitmap?> {
     require(width > 0f && height > 0f)
@@ -35,7 +37,7 @@ internal fun rasterizeImmersiveReveal(
         return ImmersiveCoverRenderer(effect, cover).use { renderer ->
             Surface.makeRasterN32Premul(columns, rows).use { surface ->
                 surface.canvas.scale(columns / width, rows / height)
-                renderer.draw(surface.canvas, width, height, anchor, tone)
+                renderer.draw(surface.canvas, width, height, anchor, tone, textRegions = textRegions)
                 surface.makeImageSnapshot().use { it.toComposeImageBitmap() }
             }
         }
