@@ -26,6 +26,9 @@ import androidx.compose.ui.input.pointer.PointerIcon
 import androidx.compose.ui.input.pointer.PointerType
 import androidx.compose.ui.input.pointer.pointerHoverIcon
 import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.semantics.SemanticsProperties
+import androidx.compose.ui.semantics.getAllSemanticsNodes
+import androidx.compose.ui.semantics.getOrNull
 import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
@@ -66,6 +69,7 @@ internal fun verifyPlayerFeedback() {
     verifySkipRoll(1)
     verifyProgressHandoff()
     verifySeekAndVolumeHandoff()
+    verifySeekSecondaryCancellation()
     verifyLiveVolumeDrag()
     verifyRapidPlayerSkips()
     verifyPlayerCaptionPolarity()
@@ -517,6 +521,83 @@ private fun verifySeekAndVolumeHandoff() {
     check(handoff.committedValue(.2f) == .9f)
     handoff.sample(.895f, 200L)
     check(handoff.committedValue(.895f) == .895f)
+}
+
+@OptIn(ExperimentalComposeUiApi::class)
+private fun verifySeekSecondaryCancellation() {
+    val seeks = mutableListOf<Long>()
+    val volumes = mutableListOf<Float>()
+    val scene = ImageComposeScene(width = 340, height = 240) {
+        PlayerControls(LyricsPresentation(trackKey = "seek", durationMs = 60_000L),
+            AmllPlayerStyle(840f, 600f), RenderOptions(reducedMotion = false), Modifier.fillMaxSize(),
+            onPlayback = { PlaybackClock.Sample(20_000L, false, 0L, 1f) },
+            onSeek = { seeks += it }, onTransport = {},
+            readVolume = { .2f }, onVolume = { volumes += it }, readMode = { null }, onMode = {}) {}
+    }
+    try {
+        var time = 0L
+        fun render() { scene.render(time.also { time += 16_666_667L }).close() }
+        fun nodes() = scene.semanticsOwners.single().getAllSemanticsNodes(mergingEnabled = false)
+        fun control(label: String) = nodes().single { it.config.getOrNull(SemanticsProperties.ContentDescription) == listOf(label) }
+        fun progress() = control("播放进度").config[SemanticsProperties.ProgressBarRangeInfo].current
+        fun labels() = nodes().flatMap { it.config.getOrNull(SemanticsProperties.Text).orEmpty() }
+        render()
+        val seekY = control("播放进度").boundsInRoot.center.y
+        val volumeY = control("音量").boundsInRoot.center.y
+        val restingLabels = labels()
+        val playback = progress()
+        fun event(type: PointerEventType, x: Float, primary: Boolean, secondary: Boolean,
+            button: PointerButton? = null, y: Float = seekY) {
+            scene.sendPointerEvent(type, Offset(x, y), timeMillis = time / 1_000_000L,
+                buttons = PointerButtons(isPrimaryPressed = primary, isSecondaryPressed = secondary), button = button)
+            render()
+        }
+
+        event(PointerEventType.Press, 250f, false, true, PointerButton.Secondary)
+        check(progress() == playback && labels() == restingLabels) { "A secondary press started a seek preview" }
+        event(PointerEventType.Release, 250f, false, false, PointerButton.Secondary)
+        check(seeks.isEmpty() && progress() == playback && labels() == restingLabels) {
+            "A standalone secondary click changed the seek state"
+        }
+
+        event(PointerEventType.Press, 190f, true, false, PointerButton.Primary)
+        event(PointerEventType.Move, 275f, true, false)
+        check(seeks.isEmpty() && progress() > .8f && labels().size > restingLabels.size) {
+            "Holding primary should preview the seek and show its timestamp"
+        }
+        event(PointerEventType.Press, 275f, true, true, PointerButton.Secondary)
+        check(seeks.isEmpty() && progress() == playback && labels() == restingLabels) {
+            "Secondary press should immediately restore playback progress and remove the preview"
+        }
+        event(PointerEventType.Release, 275f, true, false, PointerButton.Secondary)
+        event(PointerEventType.Move, 300f, true, false)
+        event(PointerEventType.Release, 300f, false, false, PointerButton.Primary)
+        check(seeks.isEmpty() && progress() == playback && labels() == restingLabels) {
+            "Moving or releasing primary revived a cancelled seek"
+        }
+
+        event(PointerEventType.Press, 210f, true, false, PointerButton.Primary)
+        event(PointerEventType.Press, 210f, true, true, PointerButton.Secondary)
+        event(PointerEventType.Release, 210f, false, true, PointerButton.Primary)
+        event(PointerEventType.Release, 210f, false, false, PointerButton.Secondary)
+        check(seeks.isEmpty() && progress() == playback) { "Releasing primary first committed a cancelled seek" }
+
+        event(PointerEventType.Press, 180f, true, false, PointerButton.Primary)
+        event(PointerEventType.Move, 235f, true, false)
+        check(seeks.isEmpty() && progress() in 0.68f..0.70f)
+        event(PointerEventType.Release, 235f, false, false, PointerButton.Primary)
+        check(seeks.single() in 41_400..41_500) { "The next primary drag did not seek on release" }
+
+        event(PointerEventType.Press, 100f, true, false, PointerButton.Primary, volumeY)
+        event(PointerEventType.Press, 100f, true, true, PointerButton.Secondary, volumeY)
+        event(PointerEventType.Move, 240f, true, true, y = volumeY)
+        check(volumes.size == 2 && volumes.last() in 0.73f..0.75f) { "The volume drag stopped reporting live values" }
+        event(PointerEventType.Release, 240f, true, false, PointerButton.Secondary, volumeY)
+        event(PointerEventType.Release, 240f, false, false, PointerButton.Primary, volumeY)
+        check(volumes.size == 2 && seeks.size == 1)
+    } finally {
+        scene.close()
+    }
 }
 
 @OptIn(ExperimentalComposeUiApi::class)

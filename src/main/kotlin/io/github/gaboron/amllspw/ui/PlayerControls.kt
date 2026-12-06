@@ -85,6 +85,7 @@ internal fun PlayerControls(presentation: LyricsPresentation, style: AmllPlayerS
                 key(presentation.trackKey) {
                     PlayerSlider(progress, enabled && duration > 0, "播放进度", options.reducedMotion,
                         gestureKey = presentation.trackKey,
+                        cancelOnSecondaryPress = true,
                         formatValue = { playerTime((it.toDouble() * duration).toLong()) },
                         displayedValue = displayedProgress,
                         onPreview = {
