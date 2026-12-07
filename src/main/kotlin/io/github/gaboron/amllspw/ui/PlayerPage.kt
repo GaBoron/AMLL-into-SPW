@@ -3,7 +3,6 @@
 package io.github.gaboron.amllspw.ui
 
 import androidx.compose.animation.AnimatedContent
-import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.slideInHorizontally
@@ -80,9 +79,6 @@ internal fun PlayerPage(presentation: LyricsPresentation, options: RenderOptions
     val immersive = if (options.immersiveCover)
         rememberPlayerImmersiveArtwork(presentation, activeMix, options.reducedMotion) else PlayerImmersiveArtwork()
     val immersiveLayers = immersive.layers
-    val animatedColor by animateColorAsState(if (options.coloredLyrics) Color(presentation.lyricColor) else Color.White,
-        tween(if (options.reducedMotion || !options.coloredLyrics) 0 else 650))
-    val color = if (options.coloredLyrics) animatedColor else Color.White
     val measurer = rememberTextMeasurer()
     val density = LocalDensity.current
     val pointer = rememberPlayerPointerIdle(autoHidePointer && pageExpanded && !glassPopups.active)
@@ -90,7 +86,7 @@ internal fun PlayerPage(presentation: LyricsPresentation, options: RenderOptions
     val pointerModifier = if (pointer == null) Modifier
         else Modifier.trackPlayerPointer(pointer).pointerHoverIcon(pointerIcon ?: PointerIcon.Default,
             overrideDescendants = pointerIcon != null)
-    CompositionLocalProvider(LocalPlayerColor provides color, LocalPlayerGlassPopups provides glassPopups,
+    CompositionLocalProvider(LocalPlayerGlassPopups provides glassPopups,
         LocalPlayerIdlePointerIcon provides pointerIcon) {
         Box(modifier.fillMaxSize().then(pointerModifier)) {
             BoxWithConstraints(Modifier.fillMaxSize().clipToBounds()) {
@@ -126,16 +122,16 @@ internal fun PlayerPage(presentation: LyricsPresentation, options: RenderOptions
                         reveal = immersive.reveal, lyricsHidden = hiddenLyrics,
                         centeredInstrumental = centeredInstrumental)
                 } else null
-                val ink = palette?.ink
+                val ink = palette?.ink ?: rememberFlowInk(presentation, options.coloredLyrics)
                 if (onBackgroundDarkChanged != null) {
-                    val darkBackground = ink == null || inkLuminance(ink.primary) >= .5
+                    val darkBackground = inkLuminance(ink.primary) >= .5
                     SideEffect { onBackgroundDarkChanged(darkBackground) }
                 }
                 Box(Modifier.fillMaxSize().then(
                     if (glassPopups.active && pageExpanded) Modifier.playerGlassBackdrop(backdrop) else Modifier)
                     .background(Color.Black)) {
                     if (immersiveLayers.isEmpty() || immersive.reveal?.needsBackground == true)
-                        PlayerBackground(presentation, options.reducedMotion, options.enhancedFlow)
+                        PlayerBackground(presentation, options.reducedMotion, options.enhancedFlow, readPlayback)
                     if (palette != null) {
                         if (immersive.reveal != null) ImmersivePlayerReveal(immersive.reveal, cover, settledCover, style,
                             lyricVisibility <= .001f || lyricVisibility >= .999f, palette, lyricVisibility)
@@ -154,10 +150,12 @@ internal fun PlayerPage(presentation: LyricsPresentation, options: RenderOptions
                 val toggleLabel = if (hiddenLyrics) "显示歌词" else "隐藏歌词"
                 val toggleLyrics = { hiddenLyrics = !hiddenLyrics }
                 if (immersiveLayers.isNotEmpty()) ImmersiveCoverButton(coverSlot, toggleLabel, toggleLyrics)
-                else PlayerArtwork(presentation, coverSlot, viewportHeight = style.height, coverSize = cover.width,
-                    onPlayback = readPlayback, reducedMotion = options.reducedMotion, direction = coverDirection,
-                    toggleLabel = toggleLabel, onToggleLyrics = toggleLyrics, mix = activeMix.takeUnless { options.immersiveCover },
-                    mixOverflow = (mixRight - cover.right).coerceAtLeast(0f))
+                else ImmersiveControlInk(ink) {
+                    PlayerArtwork(presentation, coverSlot, viewportHeight = style.height, coverSize = cover.width,
+                        onPlayback = readPlayback, reducedMotion = options.reducedMotion, direction = coverDirection,
+                        toggleLabel = toggleLabel, onToggleLyrics = toggleLyrics, mix = activeMix.takeUnless { options.immersiveCover },
+                        mixOverflow = (mixRight - cover.right).coerceAtLeast(0f))
+                }
                 if (!style.vertical || movement > .001f) {
                     val controlsWidth = if (style.vertical) style.width - style.edge * 2f else style.coverSize
                     val controlsHeight = if (style.vertical) (style.height - controlsTop - 24f).coerceAtLeast(style.verticalControlsHeight)
@@ -195,8 +193,8 @@ internal fun PlayerPage(presentation: LyricsPresentation, options: RenderOptions
                     val position = if (style.vertical) .1f else ((style.coverCenter - top) / height).coerceIn(0f, 1f)
                     val fontSize = maxOf(style.height * .05f, style.width * .025f, 14f).toInt()
                     CompositionLocalProvider(LocalPlayerLyricFraming provides PlayerLyricFraming(position,
-                        if (style.vertical) 0f else .5f, fontSize, ink?.let { Color(it.primary) } ?: color,
-                        style.lyricDrawingPadding, adaptiveInk = ink != null)) {
+                        if (style.vertical) 0f else .5f, fontSize, Color(ink.primary),
+                        style.lyricDrawingPadding, adaptiveInk = true)) {
                         Box(Modifier.offset(style.lyricCanvasLeft.dp, top.dp).size(style.lyricCanvasWidth.dp, height.dp)
                             .graphicsLayer {
                                 alpha = lyricVisibility

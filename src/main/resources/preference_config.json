@@ -46,7 +46,7 @@
         },
         {
           "type": "switch", "key": "enhanced_flow", "title": "流动增强", "default_value": false,
-          "summary": "让重构播放页的常规背景保留更多封面色彩，颜色更鲜明、流动更快。"
+          "summary": "常规背景保留更多封面色彩，暂停播放时会放慢流动。"
         }
       ]
     },

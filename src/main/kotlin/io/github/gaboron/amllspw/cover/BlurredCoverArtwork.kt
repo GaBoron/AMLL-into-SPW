@@ -26,7 +26,7 @@ internal fun blurredCoverArtwork(artwork: ImageBitmap, enhanced: Boolean = false
     val content = 512f * scale
     val bounds = Rect.makeXYWH(inset, inset, content, content)
     val cornerRadius = content * if (enhanced) .12f else .5f
-    val sigma = (if (enhanced) 18f else 40f) * scale
+    val sigma = (if (enhanced) 30f else 40f) * scale
     return Surface.makeRasterN32Premul(256, 256).use { source ->
         source.canvas.clear(0)
         source.canvas.clipRRect(RRect.makeLTRB(bounds.left, bounds.top, bounds.right, bounds.bottom, cornerRadius), true)

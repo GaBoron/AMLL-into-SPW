@@ -173,15 +173,15 @@ internal class ArtworkFlowRenderer(effect: RuntimeEffect) : AutoCloseable {
                 if (enhancement > 0.0) {
                     drift = float2(cos(phase * 0.5), sin(phase * 0.75)) * enhancement;
                     // Offset across each axis in turn to bend the boundaries between color regions.
-                    p.x += sin(5.0 * p.y + phase) * 0.12 * enhancement;
-                    p.y += sin(4.0 * p.x - phase * 0.75) * 0.10 * enhancement;
+                    p.x += sin(5.0 * p.y + phase) * 0.085 * enhancement;
+                    p.y += sin(4.0 * p.x - phase * 0.75) * 0.070 * enhancement;
                 }
                 half4 base = artwork(rotate(p / 3.0, -phase * 0.25) + 0.5);
                 half3 color = base.rgb + half3(0.025, 0.025, 0.03) * (1.0 - base.a);
                 color = layer(color, p, drift * 0.12, wide ? 1.0 : 0.75, phase * 0.5, 0.75);
-                color = layer(color, p, -corner + drift * 0.29, 0.75, phase, 0.5 + 0.17 * enhancement);
+                color = layer(color, p, -corner + drift * 0.29, 0.75, phase, 0.5 + 0.09 * enhancement);
                 color = layer(color, p, corner - drift * 0.29, wide ? 0.65 : 0.5,
-                    -phase * 0.75, 0.5 + 0.17 * enhancement);
+                    -phase * 0.75, 0.5 + 0.09 * enhancement);
                 // Preserve colorful midtones and compress bright areas to keep white lyrics readable.
                 float luminance = dot(color, half3(0.2126, 0.7152, 0.0722));
                 half3 standard = max(half3(luminance) + (color - luminance) * 1.18, half3(0.0));
@@ -189,10 +189,8 @@ internal class ArtworkFlowRenderer(effect: RuntimeEffect) : AutoCloseable {
                 standard *= 0.90 / (1.0 + max(0.0, standardLuma - 0.22) * 1.4);
                 if (enhancement > 0.0) {
                     half3 vivid = max(half3(luminance) + (color - luminance) * 1.55, half3(0.0));
-                    // Approximate linear luminance in sRGB and scale all channels together to retain hue.
-                    float light = dot(vivid * vivid, half3(0.2126, 0.7152, 0.0722));
                     float peak = max(vivid.r, max(vivid.g, vivid.b));
-                    vivid *= min(sqrt(0.17 / max(light, 0.17)), 1.0 / max(peak, 1.0));
+                    vivid /= max(peak, 1.0);
                     standard = mix(standard, vivid, enhancement);
                 }
                 color = standard;
@@ -200,6 +198,9 @@ internal class ArtworkFlowRenderer(effect: RuntimeEffect) : AutoCloseable {
                 color *= 0.85 + vignette * 0.15;
                 float noise = fract(52.9829189 * fract(dot(pixel, float2(0.06711056, 0.00583715))));
                 color += (noise - 0.5) / 255.0;
+                // Bound both flow styles for the shared foreground palette. Scale channels together to retain hue.
+                float light = dot(color * color, half3(0.2126, 0.7152, 0.0722));
+                color *= sqrt($FLOW_LUMINANCE_LIMIT / max(light, $FLOW_LUMINANCE_LIMIT));
                 return half4(color, 1.0);
             }
         """

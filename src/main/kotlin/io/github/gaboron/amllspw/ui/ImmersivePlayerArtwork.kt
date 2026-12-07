@@ -98,9 +98,8 @@ private data class ImmersivePaletteLayout(val anchor: Rect, val regions: List<Re
 internal val LocalImmersiveControlInk = staticCompositionLocalOf<ImmersiveInk?> { null }
 
 @Composable
-internal fun ImmersiveControlInk(ink: ImmersiveInk?, content: @Composable () -> Unit) {
-    val primary = ink?.let { Color(it.primary) } ?: LocalPlayerColor.current
-    CompositionLocalProvider(LocalPlayerColor provides primary, LocalImmersiveControlInk provides ink, content = content)
+internal fun ImmersiveControlInk(ink: ImmersiveInk, content: @Composable () -> Unit) {
+    CompositionLocalProvider(LocalPlayerColor provides Color(ink.primary), LocalImmersiveControlInk provides ink, content = content)
 }
 
 @Composable

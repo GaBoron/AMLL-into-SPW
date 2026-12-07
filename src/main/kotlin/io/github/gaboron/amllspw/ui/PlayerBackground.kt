@@ -12,12 +12,38 @@ import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.drawscope.drawIntoCanvas
 import androidx.compose.ui.graphics.skiaCanvas
 import androidx.compose.ui.graphics.toArgb
+import io.github.gaboron.amllspw.cover.ImmersiveInk
+import io.github.gaboron.amllspw.cover.immersiveInkFamilies
+import io.github.gaboron.amllspw.cover.immersivePagePalette
+import io.github.gaboron.amllspw.timeline.PlaybackClock
+
+private const val ENHANCED_PLAYING_SPEED = 1.45
+private const val ENHANCED_PAUSED_SPEED = 0.36
+private const val PLAYBACK_SAMPLE_INTERVAL_NANOS = 100_000_000L
+internal const val FLOW_LUMINANCE_LIMIT = 0.13
+// Include room for sRGB quantization and the shader's inexpensive luminance approximation.
+private val flowBackdropBounds = listOf(intArrayOf(0xff000000.toInt(), 0xff686868.toInt()))
 
 private data class FlowCover(val standard: ImageBitmap?, val enhanced: ImageBitmap?, val palette: List<Int>)
 
+@Composable
+internal fun rememberFlowInk(presentation: LyricsPresentation, colored: Boolean): ImmersiveInk {
+    val accent = presentation.lyricGlowColor
+    val colors = presentation.palette
+    return remember(colored, accent, colors) {
+        val families = if (colored) immersiveInkFamilies(accent, colors.toIntArray()) else emptyList()
+        // Both fluid backgrounds enforce this range even between covers or while the texture rotates.
+        immersivePagePalette(flowBackdropBounds, families, adjustBackdrop = false).ink
+    }
+}
+
 /** Keep the outgoing cover while artwork loads and preserve the flow phase through speed changes. */
 @Composable
-internal fun PlayerBackground(presentation: LyricsPresentation, reducedMotion: Boolean, enhancedFlow: Boolean) {
+internal fun PlayerBackground(
+    presentation: LyricsPresentation, reducedMotion: Boolean, enhancedFlow: Boolean,
+    onPlayback: () -> PlaybackClock.Sample,
+) {
+    val readPlayback by rememberUpdatedState(onPlayback)
     val requestedCover = FlowCover(presentation.backgroundArtwork, presentation.enhancedBackgroundArtwork, presentation.palette)
     var cover by remember { mutableStateOf(requestedCover) }
     LaunchedEffect(requestedCover, presentation.artworkLoading) {
@@ -34,26 +60,40 @@ internal fun PlayerBackground(presentation: LyricsPresentation, reducedMotion: B
     val enhancement = if (reducedMotion) rememberUpdatedState(enhancementTarget)
         else animateFloatAsState(enhancementTarget, tween(1200))
     var seconds by remember { mutableFloatStateOf(0f) }
-    var flowSeconds by remember { mutableFloatStateOf(0f) }
+    var flowSeconds by remember { mutableDoubleStateOf(0.0) }
     LaunchedEffect(reducedMotion, enhancedFlow) {
-        if (!reducedMotion) {
-            var start = 0L
-            val initial = seconds
-            val initialFlow = flowSeconds
-            val speed = if (enhancedFlow) 2.2f else 1f
-            while (true) withFrameNanos { now ->
-                if (start == 0L) start = now
-                val elapsed = (now - start) / 1_000_000_000f
-                seconds = initial + elapsed
-                flowSeconds = initialFlow + elapsed * speed
+        if (reducedMotion) return@LaunchedEffect
+        var start = Long.MIN_VALUE
+        var previousFrame = Long.MIN_VALUE
+        var nextPlaybackSample = Long.MIN_VALUE
+        val initial = seconds
+        var speed = 1.0
+        var targetSpeed = speed
+        while (true) withFrameNanos { now ->
+            if (enhancedFlow && now >= nextPlaybackSample) {
+                targetSpeed = if (readPlayback().playing == false) ENHANCED_PAUSED_SPEED else ENHANCED_PLAYING_SPEED
+                nextPlaybackSample = now + PLAYBACK_SAMPLE_INTERVAL_NANOS
             }
+            if (start == Long.MIN_VALUE) {
+                start = now
+                previousFrame = now
+                speed = targetSpeed
+            }
+            val elapsed = (now - previousFrame) / 1_000_000_000.0
+            previousFrame = now
+            // Ease transport changes while integrating the phase, so colors keep their positions.
+            speed += (targetSpeed - speed) * (elapsed / .25).coerceAtMost(1.0)
+            flowSeconds += elapsed * speed
+            seconds = initial + (now - start) / 1_000_000_000f
         }
     }
     DisposableEffect(flow) { onDispose { flow?.close() } }
     Canvas(Modifier.fillMaxSize()) {
-        if (flow == null) drawFluidBackground(fallbackColors.map { it.toArgb() }, flowSeconds)
-        else drawIntoCanvas {
-            flow.draw(it.skiaCanvas, size.width, size.height, seconds, flowSeconds,
+        if (flow == null) {
+            drawFluidBackground(fallbackColors.map { it.toArgb() }, flowSeconds.toFloat())
+            drawRect(Color.Black.copy(alpha = .60f))
+        } else drawIntoCanvas {
+            flow.draw(it.skiaCanvas, size.width, size.height, seconds, flowSeconds.toFloat(),
                 artwork, cover.palette, enhancement.value, reducedMotion)
         }
     }
