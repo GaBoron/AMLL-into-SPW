@@ -6,12 +6,15 @@ package io.github.gaboron.amllspw.ui
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.asSkiaBitmap
 import io.github.gaboron.amllspw.cover.component
-import io.github.gaboron.amllspw.cover.inkLuminance
+import io.github.gaboron.amllspw.cover.OklabColor
 import org.jetbrains.skia.Bitmap
 import org.jetbrains.skia.BlendMode
 import org.jetbrains.skia.Canvas
+import org.jetbrains.skia.ColorAlphaType
+import org.jetbrains.skia.ColorType
 import org.jetbrains.skia.FilterTileMode
 import org.jetbrains.skia.Image
+import org.jetbrains.skia.ImageInfo
 import org.jetbrains.skia.Paint
 import org.jetbrains.skia.Rect
 import org.jetbrains.skia.RuntimeEffect
@@ -22,20 +25,26 @@ import org.jetbrains.skia.Surface
 
 /** Mix preblurred artwork at several scales; only texture sampling runs on each animation frame. */
 internal class ArtworkFlowRenderer(effect: RuntimeEffect) : AutoCloseable {
+    private data class CurrentColors(val low: Int, val high: Int)
+
     private class Texture(val image: Image) : AutoCloseable {
         val shader: Shader = image.makeShader(FilterTileMode.CLAMP, FilterTileMode.CLAMP, SamplingMode.LINEAR)
-        val waterTint by lazy(LazyThreadSafetyMode.NONE) {
+        val currentColors by lazy(LazyThreadSafetyMode.NONE) {
             Bitmap.makeFromImage(image).use { bitmap ->
-                val colors = ArrayList<Int>(144)
+                val colors = ArrayList<OklabColor>(144)
                 for (row in 0 until 12) for (column in 0 until 12) {
                     val x = ((column + .5f) * bitmap.width / 12).toInt()
                     val y = ((row + .5f) * bitmap.height / 12).toInt()
                     val color = bitmap.getColor(x, y)
-                    if (component(color, 24) >= 216) colors.add(color)
+                    if (component(color, 24) >= 216) colors.add(OklabColor.fromRgb(color))
                 }
-                colors.sortBy(::inkLuminance)
-                // Ignore isolated white details and transparent edges; keep a real light artwork hue.
-                colors.getOrNull((colors.lastIndex * .9).toInt()) ?: 0xffa7b6cb.toInt()
+                val primary = colors.maxByOrNull { it.chroma } ?: OklabColor(.53, 0.0, 0.0)
+                val accent = colors.maxByOrNull {
+                    val da = it.a - primary.a
+                    val db = it.b - primary.b
+                    (da * da + db * db) * it.chroma
+                } ?: primary
+                CurrentColors(primary.toRgb(.55, primary.chroma * .85), accent.toRgb(.64, accent.chroma * .85))
             }
         }
         override fun close() {
@@ -46,10 +55,10 @@ internal class ArtworkFlowRenderer(effect: RuntimeEffect) : AutoCloseable {
 
     private val builder = RuntimeShaderBuilder(effect)
     private val paint = Paint()
-    private val trailPaths = FloatArray(FLOW_TRAIL_SEGMENTS * 4)
-    private val trailShape = FloatArray(FLOW_TRAIL_SEGMENTS * 4)
-    private val trailBounds = FloatArray(5)
-    private var trailVisible = false
+    private val flatFluid = Shader.makeColor(0xff808000.toInt())
+    private var fluidTexture: Texture? = null
+    private var fluidSource: ArtworkFlowFluid? = null
+    private var fluidRevision = -1L
     private var incoming: Texture? = null
     private var outgoing: Texture? = null
     private var artwork: ImageBitmap? = null
@@ -57,13 +66,14 @@ internal class ArtworkFlowRenderer(effect: RuntimeEffect) : AutoCloseable {
     private var transitionStart = 0f
 
     init {
-        builder.uniform("trailBounds", 1f, 1f, -1f, -1f)
+        builder.uniform("fluidBounds", 1f, 1f, -1f, -1f)
+        builder.child("fluidField", flatFluid)
     }
 
     fun draw(
         canvas: Canvas, width: Float, height: Float, time: Float, flowSeconds: Float,
         artwork: ImageBitmap?, palette: List<Int>, enhancement: Float, reducedMotion: Boolean,
-        pointer: ArtworkFlowPointer?, expansion: Float,
+        pointer: ArtworkFlowFluid?, expansion: Float,
     ) {
         val progress = if (reducedMotion) 1f else transition(time)
         if (incoming == null || this.artwork !== artwork || (artwork == null && this.palette != palette)) {
@@ -86,7 +96,7 @@ internal class ArtworkFlowRenderer(effect: RuntimeEffect) : AutoCloseable {
         builder.uniform("blend", blend)
         builder.uniform("enhancement", enhancement)
         builder.uniform("expansion", expansion)
-        updateTrail(pointer, width, height, previous, next, blend)
+        updateFluid(pointer, previous, next, blend)
         builder.makeShader().use { shader ->
             paint.shader = shader
             try {
@@ -97,34 +107,37 @@ internal class ArtworkFlowRenderer(effect: RuntimeEffect) : AutoCloseable {
         }
     }
 
-    private fun updateTrail(pointer: ArtworkFlowPointer?, width: Float, height: Float,
-        previous: Texture, next: Texture, blend: Float) {
-        if (pointer != null) {
-            // Prepare each texture's tint on its first enabled frame before mouse input needs it.
-            val previousTint = previous.waterTint
-            val nextTint = next.waterTint
-            if (pointer.writeTrail(trailPaths, trailShape, trailBounds)) {
-                val radius = (minOf(width, height) / maxOf(width, height, 1f) * .15f).coerceIn(.045f, .10f)
-                val padding = radius * trailBounds[4]
-                fun tint(shift: Int): Float {
-                    val from = component(previousTint, shift)
-                    val to = component(nextTint, shift)
-                    return .16f + (from + (to - from) * blend) * (.51f / 255f)
-                }
-                builder.uniform("trailTint", tint(16), tint(8), tint(0))
-                builder.uniform("trailPaths", trailPaths)
-                builder.uniform("trailShape", trailShape)
-                builder.uniform("trailBounds", trailBounds[0] - padding, trailBounds[1] - padding,
-                    trailBounds[2] + padding, trailBounds[3] + padding)
-                builder.uniform("inverseTrailWidth", 1f / radius)
-                trailVisible = true
-                return
+    private fun updateFluid(pointer: ArtworkFlowFluid?, previous: Texture, next: Texture, blend: Float) {
+        val previousColors = if (pointer != null) previous.currentColors else null
+        val nextColors = if (pointer != null) next.currentColors else null
+        if (pointer?.visible != true) {
+            if (fluidTexture != null) {
+                builder.uniform("fluidBounds", 1f, 1f, -1f, -1f)
+                builder.child("fluidField", flatFluid)
+                fluidTexture?.close()
+                fluidTexture = null
+                fluidSource = null
             }
+            return
         }
-        if (trailVisible) {
-            builder.uniform("trailBounds", 1f, 1f, -1f, -1f)
-            trailVisible = false
+        if (pointer !== fluidSource || pointer.revision != fluidRevision) {
+            val texture = Texture(Image.makeRaster(FIELD_INFO, pointer.pixels, FLOW_FIELD_SIZE * 4))
+            builder.child("fluidField", texture.shader)
+            builder.uniform("fluidBounds", pointer.bounds)
+            fluidTexture?.close()
+            fluidTexture = texture
+            fluidSource = pointer
+            fluidRevision = pointer.revision
         }
+        fun setColor(name: String, previous: Int, next: Int) {
+            fun channel(shift: Int): Float {
+                val from = component(previous, shift)
+                return (from + (component(next, shift) - from) * blend) / 255f
+            }
+            builder.uniform(name, channel(16), channel(8), channel(0))
+        }
+        setColor("slowCurrent", checkNotNull(previousColors).low, checkNotNull(nextColors).low)
+        setColor("fastCurrent", previousColors.high, nextColors.high)
     }
 
     private fun transition(time: Float): Float {
@@ -183,11 +196,14 @@ internal class ArtworkFlowRenderer(effect: RuntimeEffect) : AutoCloseable {
     override fun close() {
         paint.close()
         builder.close()
+        flatFluid.close()
+        fluidTexture?.close()
         incoming?.close()
         outgoing?.close()
     }
 
     companion object {
+        private val FIELD_INFO = ImageInfo(FLOW_FIELD_SIZE, FLOW_FIELD_SIZE, ColorType.RGBA_8888, ColorAlphaType.OPAQUE)
         val shader = PlayerRenderResource {
             runCatching { RuntimeEffect.makeForShader(SOURCE) }.onFailure {
                 System.err.println("AMLL: 流动背景着色器不可用：${it.message}")
@@ -204,11 +220,10 @@ internal class ArtworkFlowRenderer(effect: RuntimeEffect) : AutoCloseable {
             uniform float blend;
             uniform float enhancement;
             uniform float expansion;
-            uniform float4 trailPaths[$FLOW_TRAIL_SEGMENTS];
-            uniform float4 trailShape[$FLOW_TRAIL_SEGMENTS];
-            uniform float4 trailBounds;
-            uniform float inverseTrailWidth;
-            uniform half3 trailTint;
+            uniform shader fluidField;
+            uniform float4 fluidBounds;
+            uniform half3 slowCurrent;
+            uniform half3 fastCurrent;
 
             float2 rotate(float2 p, float angle) {
                 float s = sin(angle);
@@ -236,28 +251,14 @@ internal class ArtworkFlowRenderer(effect: RuntimeEffect) : AutoCloseable {
                 float2 p = (pixel - resolution * 0.5) / extent;
                 float2 corner = resolution / (2.0 * extent);
                 bool wide = resolution.x > resolution.y;
-                float wake = 0.0;
-                // Only the ribbon's bounding box runs the segment math. Sampling stays in this pass.
-                if (p.x >= trailBounds.x && p.x <= trailBounds.z && p.y >= trailBounds.y && p.y <= trailBounds.w) {
-                    float2 shift = float2(0.0);
-                    float weightSum = 0.0;
-                    for (int i = 0; i < $FLOW_TRAIL_SEGMENTS; i++) {
-                        float4 shape = trailShape[i];
-                        if (shape.y > 0.0) {
-                            float4 path = trailPaths[i];
-                            float2 offset = p - path.xy;
-                            float along = clamp(dot(offset, path.zw), 0.0, shape.x);
-                            float width = shape.z + along * shape.w;
-                            float2 across = (offset - along * path.zw) * (inverseTrailWidth / width);
-                            float feather = 1.0 - smoothstep(0.0, 1.0, dot(across, across));
-                            float2 normal = float2(-path.w, path.z);
-                            float weight = feather * shape.y;
-                            shift += weight * (0.047 * path.zw + 0.032 * dot(across, normal) * normal);
-                            weightSum += weight;
-                            wake = max(wake, weight);
-                        }
-                    }
-                    p -= shift / max(1.0, weightSum);
+                float dye = 0.0;
+                float speed = 0.0;
+                if (p.x >= fluidBounds.x && p.x <= fluidBounds.z && p.y >= fluidBounds.y && p.y <= fluidBounds.w) {
+                    half3 field = fluidField.eval((p + 0.5) * float($FLOW_FIELD_SIZE)).rgb;
+                    float2 displacement = (float2(field.rg) - 128.0 / 255.0) * 0.34;
+                    p -= displacement;
+                    speed = smoothstep(0.0, 0.017, dot(displacement, displacement));
+                    dye = field.b;
                 }
                 // Bitmap coordinates run downward: the corner pair is upper-left and lower-right.
                 float2 drift = float2(0.0);
@@ -288,9 +289,9 @@ internal class ArtworkFlowRenderer(effect: RuntimeEffect) : AutoCloseable {
                 color = standard;
                 float vignette = 1.0 - smoothstep(0.3, 0.8, distance(uv, float2(0.5)));
                 color *= 0.85 + vignette * 0.15;
-                if (wake > 0.0) {
-                    color *= 1.0 - 0.11 * wake * (1.0 - wake);
-                    color = mix(color, trailTint, 0.57 * wake);
+                if (dye > 0.0 || speed > 0.0) {
+                    half3 current = mix(slowCurrent, fastCurrent, speed);
+                    color = mix(color, current, min(0.73, dye * 0.78 + speed * 0.37));
                 }
                 float noise = fract(52.9829189 * fract(dot(pixel, float2(0.06711056, 0.00583715))));
                 color += (noise - 0.5) / 255.0;

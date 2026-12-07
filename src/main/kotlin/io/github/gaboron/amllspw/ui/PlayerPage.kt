@@ -80,7 +80,7 @@ internal fun PlayerPage(presentation: LyricsPresentation, options: RenderOptions
     val immersiveLayers = immersive.layers
     val showsFlow = immersiveLayers.isEmpty() || immersive.reveal?.needsBackground == true
     val canDisturbFlow = showsFlow && pageExpanded && options.enhancedFlow && !options.reducedMotion
-    val flowPointer = if (canDisturbFlow && options.flowMouseDisturbance) remember { ArtworkFlowPointer() } else null
+    val flowPointer = if (canDisturbFlow && options.flowMouseDisturbance) remember { ArtworkFlowFluid() } else null
     val flowBass = canDisturbFlow && options.flowBassDisturbance
     val spectrum = rememberPlayerSpectrum(readSpectrum, onSpectrumActive, onSpectrumIdle, detectBass = flowBass)
     val flowInput = if (flowPointer == null) Modifier else Modifier.trackArtworkFlowPointer(flowPointer)

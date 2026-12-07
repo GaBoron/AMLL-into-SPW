@@ -41,7 +41,7 @@ internal fun rememberFlowInk(presentation: LyricsPresentation, colored: Boolean)
 @Composable
 internal fun PlayerBackground(
     presentation: LyricsPresentation, reducedMotion: Boolean, enhancedFlow: Boolean,
-    pointer: ArtworkFlowPointer? = null,
+    pointer: ArtworkFlowFluid? = null,
     bassSpectrum: PlayerSpectrumMotion? = null,
     onPlayback: () -> PlaybackClock.Sample,
 ) {

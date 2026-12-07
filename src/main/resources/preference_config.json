@@ -50,7 +50,7 @@
         },
         {
           "type": "switch", "key": "flow_mouse_disturbance", "title": "鼠标扰动", "default_value": false,
-          "summary": "开启流动增强后，鼠标划过会留下前窄后宽的浅色水痕，并逐渐融回背景。"
+          "summary": "开启流动增强后，鼠标会推动背景卷流。封面色随流速变化，停下后仍会流动片刻。"
         },
         {
           "type": "switch", "key": "flow_bass_disturbance", "title": "低频鼓点扰动", "default_value": false,

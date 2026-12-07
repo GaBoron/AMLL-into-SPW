@@ -12,7 +12,9 @@ import io.github.gaboron.amllspw.cover.component
 import io.github.gaboron.amllspw.cover.inkContrast
 import io.github.gaboron.amllspw.cover.inkLuminance
 import io.github.gaboron.amllspw.timeline.PlaybackClock
+import io.github.gaboron.amllspw.ui.ArtworkFlowFluid
 import io.github.gaboron.amllspw.ui.ArtworkFlowRenderer
+import io.github.gaboron.amllspw.ui.FLOW_FIELD_SIZE
 import io.github.gaboron.amllspw.ui.LyricsPresentation
 import io.github.gaboron.amllspw.ui.PlayerBackground
 import io.github.gaboron.amllspw.ui.PlayerPage
@@ -89,13 +91,13 @@ internal fun verifyArtworkFlow() {
         scene.close()
     }
     verifyMouseDisturbance(cover)
+    verifyFluidCarriesColor()
     verifyBassDisturbance(cover)
 }
 
 @OptIn(ExperimentalComposeUiApi::class)
 private fun verifyMouseDisturbance(cover: LyricsPresentation) {
-    data class FlowFrame(val head: List<Int>, val trail: List<Int>, val offPath: List<Int>,
-        val tipProfile: List<Int>, val wakeProfile: List<Int>)
+    data class FlowFrame(val current: List<Int>, val far: List<Int>)
 
     fun render(options: RenderOptions, move: Boolean): List<FlowFrame> {
         val scene = ImageComposeScene(width = 480, height = 320) {
@@ -108,9 +110,7 @@ private fun verifyMouseDisturbance(cover: LyricsPresentation) {
                     fun strip(columns: IntProgression, rows: IntProgression) = columns.flatMap { x ->
                         rows.map { y -> bitmap.getColor(x, y) }
                     }
-                    FlowFrame(strip(350..410 step 4, 42..90 step 4), strip(272..310 step 4, 42..90 step 4),
-                        strip(300..410 step 4, 125..150 step 4), strip(373..373 step 1, 28..102 step 2),
-                        strip(307..307 step 1, 28..102 step 2))
+                    FlowFrame(strip(270..443 step 4, 26..114 step 4), strip(12..86 step 4, 106..148 step 4))
                 }
             }
             scene.render(0L).close()
@@ -119,36 +119,19 @@ private fun verifyMouseDisturbance(cover: LyricsPresentation) {
                 scene.sendPointerEvent(PointerEventType.Enter, Offset(286f, 65f))
                 for (x in 286..374 step 22) scene.sendPointerEvent(PointerEventType.Move, Offset(x.toFloat(), 65f))
             }
-            return listOf(sample(32), sample(380), sample(1150), sample(2400))
+            return listOf(sample(32), sample(96), sample(2800))
         } finally {
             scene.close()
         }
     }
 
     val enabled = RenderOptions(enhancedFlow = true, flowMouseDisturbance = true)
-    val (undisturbed, slowBackground, lateBackground, normalFlow) = render(enabled, move = false)
-    val (disturbed, diffusion, fading, settled) = render(enabled, move = true)
-    check(disturbed.head != undisturbed.head && disturbed.trail != undisturbed.trail &&
-        disturbed.offPath == undisturbed.offPath) {
-        "Mouse movement should leave a ribbon along its previous positions and spare the background off the path"
+    val (undisturbed, flowingBackground, normalFlow) = render(enabled, move = false)
+    val (disturbed, afterStop, settled) = render(enabled, move = true)
+    check(disturbed.current != undisturbed.current && disturbed.far == undisturbed.far) {
+        "Mouse motion should stir the neighboring backdrop and leave distant colors unchanged"
     }
-    fun changed(before: List<Int>, after: List<Int>) = before.indices.count { i ->
-        (0..16 step 8).any { shift -> abs(component(before[i], shift) - component(after[i], shift)) >= 2 }
-    }
-    check(changed(undisturbed.wakeProfile, disturbed.wakeProfile) >
-        changed(undisturbed.tipProfile, disturbed.tipProfile) + 2) { "The wake was no wider than the mouse tip" }
-    fun chroma(color: Int): Int {
-        val channels = (0..16 step 8).map { component(color, it) }
-        return channels.max() - channels.min()
-    }
-    check((undisturbed.head + undisturbed.trail).zip(disturbed.head + disturbed.trail).any { (before, after) ->
-        chroma(after) < chroma(before) - 6 || inkLuminance(after) > inkLuminance(before) + .008
-    }) {
-        "The wake did not reveal a paler cover color"
-    }
-    val afterStop = changed(slowBackground.trail, diffusion.trail)
-    val later = changed(lateBackground.trail, fading.trail)
-    check(afterStop > 0 && later < afterStop) { "The mouse wake should remain after stopping and fade progressively" }
+    check(afterStop.current != flowingBackground.current) { "The fluid stopped as soon as mouse input ended" }
     check(settled == normalFlow) { "The background should return to its normal flow after the mouse stops" }
 
     for (disabled in listOf(enabled.copy(flowMouseDisturbance = false), enabled.copy(enhancedFlow = false),
@@ -157,6 +140,39 @@ private fun verifyMouseDisturbance(cover: LyricsPresentation) {
             "Mouse movement changed the background while disturbance was disabled"
         }
     }
+}
+
+private fun verifyFluidCarriesColor() {
+    val fluid = ArtworkFlowFluid()
+    val side = FLOW_FIELD_SIZE
+    val dt = 1f / 60f
+    for (step in 0 until 8) {
+        val x = -.24f + step * .032f
+        fluid.move(Offset(x, 0f), Offset(x + .032f, 0f))
+        fluid.advance(dt)
+    }
+    fun tintAt(cell: Int) = fluid.pixels[cell * 4 + 2].toInt() and 255
+    fun dyeCenter(): Double {
+        val weight = (0 until side * side).sumOf(::tintAt)
+        check(weight > 0) { "The fluid lost all color while still moving" }
+        return (0 until side * side).sumOf { (it % side) * tintAt(it) }.toDouble() / weight
+    }
+    fun crossFlow(rows: IntRange) = rows.flatMap { row ->
+        (0 until side).map { column -> (fluid.pixels[(row * side + column) * 4 + 1].toInt() and 255) - 128 }
+    }
+    val upper = crossFlow(side / 2 - 6 until side / 2 - 1)
+    val lower = crossFlow(side / 2 + 1..side / 2 + 6)
+    check((upper.max() > 3 && lower.min() < -3) || (upper.min() < -3 && lower.max() > 3)) {
+        "The flow did not curve onto both sides of a horizontal stroke"
+    }
+    val release = dyeCenter()
+    repeat(18) { fluid.advance(dt) }
+    check(fluid.visible && dyeCenter() > release + .6) { "Released dye did not travel with the remaining velocity" }
+    repeat(150) { fluid.advance(dt) }
+    check(!fluid.visible)
+    val revision = fluid.revision
+    repeat(30) { fluid.advance(dt) }
+    check(fluid.revision == revision) { "An idle fluid field kept publishing textures" }
 }
 
 @OptIn(ExperimentalComposeUiApi::class)
