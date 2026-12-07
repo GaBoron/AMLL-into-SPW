@@ -18,7 +18,8 @@ internal class CoverPaletteReader(
     private val cover: (String) -> CompletionStage<ByteArray?> = { WorkshopApi.library.getCoverById(it) },
 ) : AutoCloseable {
     data class Colors(val palette: List<Int>, val lyric: Int, val glow: Int = lyric,
-        val artwork: ImageBitmap? = null, val backgroundArtwork: ImageBitmap? = null)
+        val artwork: ImageBitmap? = null, val backgroundArtwork: ImageBitmap? = null,
+        val enhancedBackgroundArtwork: ImageBitmap? = null)
 
     private val decoder = Executors.newSingleThreadExecutor { r -> Thread(r, "amll-cover-colors").apply { isDaemon = true } }
     private val cache = object : LinkedHashMap<String, Colors?>(32, .75f, true) {
@@ -74,7 +75,8 @@ internal class CoverPaletteReader(
         } finally { graphics.dispose() }
         val artwork = thumbnail.toComposeImageBitmap()
         val background = runCatching { blurredCoverArtwork(artwork) }.getOrNull()
-        return Colors(palette, accent.foreground, accent.glow, artwork, background)
+        val enhancedBackground = runCatching { blurredCoverArtwork(artwork, enhanced = true) }.getOrNull()
+        return Colors(palette, accent.foreground, accent.glow, artwork, background, enhancedBackground)
     }
 
     override fun close() {

@@ -361,6 +361,7 @@ internal class AmllRuntime : AutoCloseable {
             title = media.title, artist = media.artist, album = media.album, albumArtist = media.albumArtist,
             durationMs = media.duration.coerceAtLeast(0),
             artwork = colors?.artwork, backgroundArtwork = colors?.backgroundArtwork,
+            enhancedBackgroundArtwork = colors?.enhancedBackgroundArtwork,
             artworkLoading = !ready, externalPlayback = externalTrack != null,
             transportAvailable = externalTrack?.let(external::supportsTransport) ?: true,
             palette = colors?.palette ?: previous.palette,
@@ -383,6 +384,7 @@ internal class AmllRuntime : AutoCloseable {
             currentIdentity()?.matches(identityFor(media)) == true)
             mutablePresentation.value = current.copy(palette = colors?.palette ?: current.palette,
                 artwork = colors?.artwork, backgroundArtwork = colors?.backgroundArtwork, artworkLoading = false,
+                enhancedBackgroundArtwork = colors?.enhancedBackgroundArtwork,
                 lyricColor = colors?.lyric ?: 0xffffffff.toInt(),
                 lyricGlowColor = colors?.glow ?: 0xffffffff.toInt())
     }

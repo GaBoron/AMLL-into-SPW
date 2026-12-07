@@ -35,8 +35,10 @@ internal class ArtworkFlowRenderer(effect: RuntimeEffect) : AutoCloseable {
     private var palette: List<Int> = emptyList()
     private var transitionStart = 0f
 
-    fun draw(canvas: Canvas, width: Float, height: Float, time: Float,
-        artwork: ImageBitmap?, palette: List<Int>, reducedMotion: Boolean) {
+    fun draw(
+        canvas: Canvas, width: Float, height: Float, time: Float, flowSeconds: Float,
+        artwork: ImageBitmap?, palette: List<Int>, enhancement: Float, reducedMotion: Boolean,
+    ) {
         val progress = if (reducedMotion) 1f else transition(time)
         if (incoming == null || this.artwork !== artwork || (artwork == null && this.palette != palette)) {
             retarget(artwork, palette, time, progress)
@@ -53,9 +55,10 @@ internal class ArtworkFlowRenderer(effect: RuntimeEffect) : AutoCloseable {
         builder.uniform("previousSize", previous.image.width.toFloat(), previous.image.height.toFloat())
         builder.uniform("nextSize", next.image.width.toFloat(), next.image.height.toFloat())
         builder.uniform("resolution", width.coerceAtLeast(1f), height.coerceAtLeast(1f))
-        // Four commensurate rotation rates repeat after 28π seconds; keep shader angles bounded.
-        builder.uniform("phase", ((time.toDouble() / 3.5) % (Math.PI * 8)).toFloat())
+        // All rates repeat after 28π flow seconds. Track fades use the unscaled clock.
+        builder.uniform("phase", ((flowSeconds.toDouble() / 3.5) % (Math.PI * 8)).toFloat())
         builder.uniform("blend", blend)
+        builder.uniform("enhancement", enhancement)
         builder.makeShader().use { shader ->
             paint.shader = shader
             try {
@@ -137,6 +140,7 @@ internal class ArtworkFlowRenderer(effect: RuntimeEffect) : AutoCloseable {
             uniform float2 resolution;
             uniform float phase;
             uniform float blend;
+            uniform float enhancement;
 
             float2 rotate(float2 p, float angle) {
                 float s = sin(angle);
@@ -165,16 +169,33 @@ internal class ArtworkFlowRenderer(effect: RuntimeEffect) : AutoCloseable {
                 float2 corner = resolution / (2.0 * extent);
                 bool wide = resolution.x > resolution.y;
                 // Bitmap coordinates run downward: the corner pair is upper-left and lower-right.
+                float2 drift = float2(0.0);
+                if (enhancement > 0.0) {
+                    drift = float2(cos(phase * 0.5), sin(phase * 0.75)) * enhancement;
+                    // Offset across each axis in turn to bend the boundaries between color regions.
+                    p.x += sin(5.0 * p.y + phase) * 0.12 * enhancement;
+                    p.y += sin(4.0 * p.x - phase * 0.75) * 0.10 * enhancement;
+                }
                 half4 base = artwork(rotate(p / 3.0, -phase * 0.25) + 0.5);
                 half3 color = base.rgb + half3(0.025, 0.025, 0.03) * (1.0 - base.a);
-                color = layer(color, p, float2(0.0), wide ? 1.0 : 0.75, phase * 0.5, 0.75);
-                color = layer(color, p, -corner, 0.75, phase, 0.5);
-                color = layer(color, p, corner, wide ? 0.65 : 0.5, -phase * 0.75, 0.5);
+                color = layer(color, p, drift * 0.12, wide ? 1.0 : 0.75, phase * 0.5, 0.75);
+                color = layer(color, p, -corner + drift * 0.29, 0.75, phase, 0.5 + 0.17 * enhancement);
+                color = layer(color, p, corner - drift * 0.29, wide ? 0.65 : 0.5,
+                    -phase * 0.75, 0.5 + 0.17 * enhancement);
                 // Preserve colorful midtones and compress bright areas to keep white lyrics readable.
                 float luminance = dot(color, half3(0.2126, 0.7152, 0.0722));
-                color = max(half3(luminance) + (color - luminance) * 1.18, half3(0.0));
-                luminance = dot(color, half3(0.2126, 0.7152, 0.0722));
-                color *= 0.90 / (1.0 + max(0.0, luminance - 0.22) * 1.4);
+                half3 standard = max(half3(luminance) + (color - luminance) * 1.18, half3(0.0));
+                float standardLuma = dot(standard, half3(0.2126, 0.7152, 0.0722));
+                standard *= 0.90 / (1.0 + max(0.0, standardLuma - 0.22) * 1.4);
+                if (enhancement > 0.0) {
+                    half3 vivid = max(half3(luminance) + (color - luminance) * 1.55, half3(0.0));
+                    // Approximate linear luminance in sRGB and scale all channels together to retain hue.
+                    float light = dot(vivid * vivid, half3(0.2126, 0.7152, 0.0722));
+                    float peak = max(vivid.r, max(vivid.g, vivid.b));
+                    vivid *= min(sqrt(0.17 / max(light, 0.17)), 1.0 / max(peak, 1.0));
+                    standard = mix(standard, vivid, enhancement);
+                }
+                color = standard;
                 float vignette = 1.0 - smoothstep(0.3, 0.8, distance(uv, float2(0.5)));
                 color *= 0.85 + vignette * 0.15;
                 float noise = fract(52.9829189 * fract(dot(pixel, float2(0.06711056, 0.00583715))));

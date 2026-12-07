@@ -20,6 +20,7 @@ internal data class RenderOptions(
     val automaticVocalRoles: Boolean = false,
     val rebuildPlayerPage: Boolean = false,
     val immersiveCover: Boolean = false,
+    val enhancedFlow: Boolean = false,
     val reducedMotion: Boolean = false,
     val coloredLyrics: Boolean = false,
     val typography: LyricTypography = LyricTypography(),

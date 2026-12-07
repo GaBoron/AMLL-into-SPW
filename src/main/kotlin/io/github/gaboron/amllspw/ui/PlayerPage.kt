@@ -135,7 +135,7 @@ internal fun PlayerPage(presentation: LyricsPresentation, options: RenderOptions
                     if (glassPopups.active && pageExpanded) Modifier.playerGlassBackdrop(backdrop) else Modifier)
                     .background(Color.Black)) {
                     if (immersiveLayers.isEmpty() || immersive.reveal?.needsBackground == true)
-                        PlayerBackground(presentation, options.reducedMotion)
+                        PlayerBackground(presentation, options.reducedMotion, options.enhancedFlow)
                     if (palette != null) {
                         if (immersive.reveal != null) ImmersivePlayerReveal(immersive.reveal, cover, settledCover, style,
                             lyricVisibility <= .001f || lyricVisibility >= .999f, palette, lyricVisibility)
