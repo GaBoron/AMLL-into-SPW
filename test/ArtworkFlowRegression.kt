@@ -92,6 +92,7 @@ internal fun verifyArtworkFlow() {
     }
     verifyMouseDisturbance(cover)
     verifyFluidCarriesColor()
+    verifyFluidUsesLocalColors(cover)
     verifyBassDisturbance(cover)
 }
 
@@ -151,11 +152,19 @@ private fun verifyFluidCarriesColor() {
         fluid.move(Offset(x, 0f), Offset(x + .032f, 0f))
         fluid.advance(dt)
     }
-    fun tintAt(cell: Int) = fluid.pixels[cell * 4 + 2].toInt() and 255
+    fun coverageAt(cell: Int) = fluid.pixels[cell * 4 + 2].toInt() and 255
     fun dyeCenter(): Double {
-        val weight = (0 until side * side).sumOf(::tintAt)
+        val weight = (0 until side * side).sumOf(::coverageAt)
         check(weight > 0) { "The fluid lost all color while still moving" }
-        return (0 until side * side).sumOf { (it % side) * tintAt(it) }.toDouble() / weight
+        return (0 until side * side).sumOf { (it % side) * coverageAt(it) }.toDouble() / weight
+    }
+    fun spreadAcrossStroke(): Double {
+        val weight = (0 until side * side).sumOf(::coverageAt)
+        check(weight > 0)
+        return (0 until side * side).sumOf {
+            val distance = it / side + .5 - side / 2.0
+            distance * distance * coverageAt(it)
+        } / weight
     }
     fun crossFlow(rows: IntRange) = rows.flatMap { row ->
         (0 until side).map { column -> (fluid.pixels[(row * side + column) * 4 + 1].toInt() and 255) - 128 }
@@ -166,13 +175,82 @@ private fun verifyFluidCarriesColor() {
         "The flow did not curve onto both sides of a horizontal stroke"
     }
     val release = dyeCenter()
+    val initialSpread = spreadAcrossStroke()
+    val initialPeak = (0 until side * side).maxOf(::coverageAt)
     repeat(18) { fluid.advance(dt) }
     check(fluid.visible && dyeCenter() > release + .6) { "Released dye did not travel with the remaining velocity" }
+    check(spreadAcrossStroke() > initialSpread * 1.25 &&
+        (0 until side * side).maxOf(::coverageAt) < initialPeak) {
+        "The released wake should grow wider while losing strength"
+    }
     repeat(150) { fluid.advance(dt) }
     check(!fluid.visible)
     val revision = fluid.revision
     repeat(30) { fluid.advance(dt) }
     check(fluid.revision == revision) { "An idle fluid field kept publishing textures" }
+}
+
+@OptIn(ExperimentalComposeUiApi::class)
+private fun verifyFluidUsesLocalColors(cover: LyricsPresentation) {
+    val width = 224
+    val height = 144
+    val fluid = ArtworkFlowFluid()
+    repeat(6) { step ->
+        val x = .17f + .031f * step
+        fluid.move(Offset(x, -.10f), Offset(x + .031f, -.10f))
+        fluid.advance(1f / 60f)
+    }
+    fun render(pointer: ArtworkFlowFluid?): IntArray {
+        val scene = ImageComposeScene(width = width, height = height) {
+            PlayerBackground(cover, reducedMotion = false, enhancedFlow = true, pointer = pointer) {
+                PlaybackClock.Sample(0, true, 0, null)
+            }
+        }
+        try {
+            return scene.render(0).use { image ->
+                Bitmap.makeFromImage(image).use { bitmap ->
+                    IntArray(width * height) { bitmap.getColor(it % width, it / width) }
+                }
+            }
+        } finally {
+            scene.close()
+        }
+    }
+
+    val base = render(null)
+    val disturbed = render(fluid)
+    val side = FLOW_FIELD_SIZE
+    val rows = 4 until height - 4
+    val columns = width / 2 until width - 4
+    var changed = 0
+    for (y in rows step 2) for (x in columns step 2) {
+        val gx = (x + .5f) / width * side - .5f
+        val gy = ((y + .5f - height / 2f) / width + .5f) * side - .5f
+        val left = gx.toInt()
+        val top = gy.toInt()
+        val fx = gx - left
+        val fy = gy - top
+        fun velocity(channel: Int): Float {
+            fun value(col: Int, row: Int) = (fluid.pixels[(row * side + col) * 4 + channel].toInt() and 255) - 128
+            val above = value(left, top) * (1f - fx) + value(left + 1, top) * fx
+            val below = value(left, top + 1) * (1f - fx) + value(left + 1, top + 1) * fx
+            return above * (1f - fy) + below * fy
+        }
+        val dx = velocity(0)
+        val dy = velocity(1)
+        val at = y * width + x
+        if (abs(dx) + abs(dy) < 4f || base[at] == disturbed[at]) continue
+        changed++
+        val sourceX = (x - dx * .37f * width / 255f).toInt().coerceIn(0, width - 2)
+        val sourceY = (y - dy * .37f * width / 255f).toInt().coerceIn(0, height - 2)
+        val neighbors = intArrayOf(base[sourceY * width + sourceX], base[sourceY * width + sourceX + 1],
+            base[(sourceY + 1) * width + sourceX], base[(sourceY + 1) * width + sourceX + 1])
+        check((0..16 step 8).all { shift ->
+            val channel = component(disturbed[at], shift)
+            channel in (neighbors.minOf { component(it, shift) } - 6)..(neighbors.maxOf { component(it, shift) } + 6)
+        }) { "The wake introduced a pigment outside its neighboring backdrop colors" }
+    }
+    check(changed >= 60) { "The local refraction fixture did not produce enough visible change" }
 }
 
 @OptIn(ExperimentalComposeUiApi::class)

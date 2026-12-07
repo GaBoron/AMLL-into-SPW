@@ -16,17 +16,17 @@ private const val SETTLE_TIME = 2.45f
 private const val BRUSH_RADIUS = 3.1f
 private const val MAX_SPEED = 45f
 
-/** The mouse injects momentum. The velocity field then carries both its own motion and the tint. */
+/** The mouse injects momentum. The wake travels with the velocity field and diffuses across it. */
 internal class ArtworkFlowFluid {
     private class Field {
         val x = FloatArray(CELLS)
         val y = FloatArray(CELLS)
-        val tint = FloatArray(CELLS)
+        var coverage = FloatArray(CELLS)
 
         fun clear() {
             x.fill(0f)
             y.fill(0f)
-            tint.fill(0f)
+            coverage.fill(0f)
         }
     }
 
@@ -87,6 +87,7 @@ internal class ArtworkFlowFluid {
         }
         inputCount = 0
         project(area)
+        diffuseWake(step, area)
         publish(area)
     }
 
@@ -106,7 +107,7 @@ internal class ArtworkFlowFluid {
             right = maxOf(right, ax + 1, bx + 1)
             bottom = maxOf(bottom, ay + 1, by + 1)
         }
-        // Leave room for the input brush, backtrace and pressure gradient.
+        // Leave room for the input brush, backtrace, diffusion and pressure gradient.
         return IntRect((left - 5).coerceIn(1, SIZE - 1), (top - 5).coerceIn(1, SIZE - 1),
             (right + 5).coerceIn(1, SIZE - 1), (bottom + 5).coerceIn(1, SIZE - 1))
     }
@@ -120,7 +121,7 @@ internal class ArtworkFlowFluid {
         val stamps = ceil(distance / 1.25f).toInt().coerceIn(1, 24)
         val kickX = (dx * 17f / stamps).coerceIn(-24f, 24f)
         val kickY = (dy * 17f / stamps).coerceIn(-24f, 24f)
-        val ink = (distance * .19f / stamps).coerceAtMost(.29f)
+        val wake = (distance * .19f / stamps).coerceAtMost(.29f)
         for (piece in 0 until stamps) {
             val t = (piece + .5f) / stamps
             val cx = startX + dx * t
@@ -138,7 +139,7 @@ internal class ArtworkFlowFluid {
                 val at = y * SIZE + x
                 field.x[at] = (field.x[at] + kickX * weight).coerceIn(-MAX_SPEED, MAX_SPEED)
                 field.y[at] = (field.y[at] + kickY * weight).coerceIn(-MAX_SPEED, MAX_SPEED)
-                field.tint[at] += (1f - field.tint[at]) * ink * weight
+                field.coverage[at] += (1f - field.coverage[at]) * wake * weight
             }
         }
     }
@@ -146,7 +147,7 @@ internal class ArtworkFlowFluid {
     /** Backtrace each cell along its velocity and bilinearly transport all three channels. */
     private fun advect(seconds: Float, area: IntRect) {
         val keepVelocity = exp(-seconds / .64f)
-        val keepTint = exp(-seconds / .58f)
+        val keepWake = exp(-seconds / .80f)
         val source = field
         val target = staging
         target.clear()
@@ -161,10 +162,27 @@ internal class ArtworkFlowFluid {
             val start = top * SIZE + left
             target.x[at] = sample(source.x, start, fx, fy) * keepVelocity
             target.y[at] = sample(source.y, start, fx, fy) * keepVelocity
-            target.tint[at] = sample(source.tint, start, fx, fy) * keepTint
+            target.coverage[at] = sample(source.coverage, start, fx, fy) * keepWake
         }
         field = target
         staging = source
+    }
+
+    /** Diffuse the wake across its edges even after the mouse stops injecting momentum. */
+    private fun diffuseWake(seconds: Float, area: IntRect) {
+        val source = field.coverage
+        val target = staging.coverage
+        target.fill(0f)
+        // An explicit four-neighbor diffusion step stays stable below one quarter.
+        val diffusion = (seconds * 9f).coerceAtMost(.24f)
+        for (y in area.top until area.bottom) for (x in area.left until area.right) {
+            val at = y * SIZE + x
+            val center = source[at]
+            val neighbors = source[at - 1] + source[at + 1] + source[at - SIZE] + source[at + SIZE]
+            target[at] = center * (1f - 4f * diffusion) + neighbors * diffusion
+        }
+        field.coverage = target
+        staging.coverage = source
     }
 
     private fun sample(values: FloatArray, at: Int, x: Float, y: Float): Float {
@@ -211,10 +229,14 @@ internal class ArtworkFlowFluid {
         val lastColumn = if (visible) maxOf(area.right, activeRegion.right) else area.right
         for (y in firstRow..lastRow) for (x in firstColumn..lastColumn) {
             val at = y * SIZE + x
-            val dx = field.x[at] * fade
-            val dy = field.y[at] * fade
-            val tint = field.tint[at] * fade
-            if (abs(dx) > .30f || abs(dy) > .30f || tint > .004f) {
+            val coverage = field.coverage[at]
+            // The decreasing wake density deflects nearby color outward as it spreads.
+            val outwardX = if (coverage > 0f) (field.coverage[at - 1] - field.coverage[at + 1]) * 27f else 0f
+            val outwardY = if (coverage > 0f) (field.coverage[at - SIZE] - field.coverage[at + SIZE]) * 27f else 0f
+            val dx = (field.x[at] + outwardX) * fade
+            val dy = (field.y[at] + outwardY) * fade
+            val wake = coverage * fade
+            if (abs(dx) > .30f || abs(dy) > .30f || wake > .004f) {
                 minX = minOf(minX, x)
                 minY = minOf(minY, y)
                 maxX = maxOf(maxX, x)
@@ -223,7 +245,7 @@ internal class ArtworkFlowFluid {
             val offset = at * 4
             pixels[offset] = (128 + (dx * 2.5f).toInt().coerceIn(-126, 126)).toByte()
             pixels[offset + 1] = (128 + (dy * 2.5f).toInt().coerceIn(-126, 126)).toByte()
-            pixels[offset + 2] = (tint * 255f).toInt().toByte()
+            pixels[offset + 2] = (wake * 255f).toInt().toByte()
             pixels[offset + 3] = -1
         }
         if (maxX < 0) {

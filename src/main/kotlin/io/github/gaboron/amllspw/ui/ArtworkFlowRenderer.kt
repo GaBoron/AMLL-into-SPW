@@ -5,9 +5,6 @@ package io.github.gaboron.amllspw.ui
 
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.asSkiaBitmap
-import io.github.gaboron.amllspw.cover.component
-import io.github.gaboron.amllspw.cover.OklabColor
-import org.jetbrains.skia.Bitmap
 import org.jetbrains.skia.BlendMode
 import org.jetbrains.skia.Canvas
 import org.jetbrains.skia.ColorAlphaType
@@ -25,28 +22,8 @@ import org.jetbrains.skia.Surface
 
 /** Mix preblurred artwork at several scales; only texture sampling runs on each animation frame. */
 internal class ArtworkFlowRenderer(effect: RuntimeEffect) : AutoCloseable {
-    private data class CurrentColors(val low: Int, val high: Int)
-
     private class Texture(val image: Image) : AutoCloseable {
         val shader: Shader = image.makeShader(FilterTileMode.CLAMP, FilterTileMode.CLAMP, SamplingMode.LINEAR)
-        val currentColors by lazy(LazyThreadSafetyMode.NONE) {
-            Bitmap.makeFromImage(image).use { bitmap ->
-                val colors = ArrayList<OklabColor>(144)
-                for (row in 0 until 12) for (column in 0 until 12) {
-                    val x = ((column + .5f) * bitmap.width / 12).toInt()
-                    val y = ((row + .5f) * bitmap.height / 12).toInt()
-                    val color = bitmap.getColor(x, y)
-                    if (component(color, 24) >= 216) colors.add(OklabColor.fromRgb(color))
-                }
-                val primary = colors.maxByOrNull { it.chroma } ?: OklabColor(.53, 0.0, 0.0)
-                val accent = colors.maxByOrNull {
-                    val da = it.a - primary.a
-                    val db = it.b - primary.b
-                    (da * da + db * db) * it.chroma
-                } ?: primary
-                CurrentColors(primary.toRgb(.55, primary.chroma * .85), accent.toRgb(.64, accent.chroma * .85))
-            }
-        }
         override fun close() {
             shader.close()
             image.close()
@@ -96,7 +73,7 @@ internal class ArtworkFlowRenderer(effect: RuntimeEffect) : AutoCloseable {
         builder.uniform("blend", blend)
         builder.uniform("enhancement", enhancement)
         builder.uniform("expansion", expansion)
-        updateFluid(pointer, previous, next, blend)
+        updateFluid(pointer)
         builder.makeShader().use { shader ->
             paint.shader = shader
             try {
@@ -107,9 +84,7 @@ internal class ArtworkFlowRenderer(effect: RuntimeEffect) : AutoCloseable {
         }
     }
 
-    private fun updateFluid(pointer: ArtworkFlowFluid?, previous: Texture, next: Texture, blend: Float) {
-        val previousColors = if (pointer != null) previous.currentColors else null
-        val nextColors = if (pointer != null) next.currentColors else null
+    private fun updateFluid(pointer: ArtworkFlowFluid?) {
         if (pointer?.visible != true) {
             if (fluidTexture != null) {
                 builder.uniform("fluidBounds", 1f, 1f, -1f, -1f)
@@ -129,15 +104,6 @@ internal class ArtworkFlowRenderer(effect: RuntimeEffect) : AutoCloseable {
             fluidSource = pointer
             fluidRevision = pointer.revision
         }
-        fun setColor(name: String, previous: Int, next: Int) {
-            fun channel(shift: Int): Float {
-                val from = component(previous, shift)
-                return (from + (component(next, shift) - from) * blend) / 255f
-            }
-            builder.uniform(name, channel(16), channel(8), channel(0))
-        }
-        setColor("slowCurrent", checkNotNull(previousColors).low, checkNotNull(nextColors).low)
-        setColor("fastCurrent", previousColors.high, nextColors.high)
     }
 
     private fun transition(time: Float): Float {
@@ -222,8 +188,6 @@ internal class ArtworkFlowRenderer(effect: RuntimeEffect) : AutoCloseable {
             uniform float expansion;
             uniform shader fluidField;
             uniform float4 fluidBounds;
-            uniform half3 slowCurrent;
-            uniform half3 fastCurrent;
 
             float2 rotate(float2 p, float angle) {
                 float s = sin(angle);
@@ -251,14 +215,10 @@ internal class ArtworkFlowRenderer(effect: RuntimeEffect) : AutoCloseable {
                 float2 p = (pixel - resolution * 0.5) / extent;
                 float2 corner = resolution / (2.0 * extent);
                 bool wide = resolution.x > resolution.y;
-                float dye = 0.0;
-                float speed = 0.0;
                 if (p.x >= fluidBounds.x && p.x <= fluidBounds.z && p.y >= fluidBounds.y && p.y <= fluidBounds.w) {
-                    half3 field = fluidField.eval((p + 0.5) * float($FLOW_FIELD_SIZE)).rgb;
-                    float2 displacement = (float2(field.rg) - 128.0 / 255.0) * 0.34;
-                    p -= displacement;
-                    speed = smoothstep(0.0, 0.017, dot(displacement, displacement));
-                    dye = field.b;
+                    // Refract the existing local artwork layers through the moving field.
+                    float2 field = fluidField.eval((p + 0.5) * float($FLOW_FIELD_SIZE)).rg;
+                    p -= (field - 128.0 / 255.0) * 0.37;
                 }
                 // Bitmap coordinates run downward: the corner pair is upper-left and lower-right.
                 float2 drift = float2(0.0);
@@ -289,10 +249,6 @@ internal class ArtworkFlowRenderer(effect: RuntimeEffect) : AutoCloseable {
                 color = standard;
                 float vignette = 1.0 - smoothstep(0.3, 0.8, distance(uv, float2(0.5)));
                 color *= 0.85 + vignette * 0.15;
-                if (dye > 0.0 || speed > 0.0) {
-                    half3 current = mix(slowCurrent, fastCurrent, speed);
-                    color = mix(color, current, min(0.73, dye * 0.78 + speed * 0.37));
-                }
                 float noise = fract(52.9829189 * fract(dot(pixel, float2(0.06711056, 0.00583715))));
                 color += (noise - 0.5) / 255.0;
                 // Bound both flow styles for the shared foreground palette. Scale channels together to retain hue.
