@@ -5,6 +5,9 @@ package io.github.gaboron.amllspw.ui
 
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.asSkiaBitmap
+import io.github.gaboron.amllspw.cover.component
+import io.github.gaboron.amllspw.cover.inkLuminance
+import org.jetbrains.skia.Bitmap
 import org.jetbrains.skia.BlendMode
 import org.jetbrains.skia.Canvas
 import org.jetbrains.skia.FilterTileMode
@@ -21,6 +24,20 @@ import org.jetbrains.skia.Surface
 internal class ArtworkFlowRenderer(effect: RuntimeEffect) : AutoCloseable {
     private class Texture(val image: Image) : AutoCloseable {
         val shader: Shader = image.makeShader(FilterTileMode.CLAMP, FilterTileMode.CLAMP, SamplingMode.LINEAR)
+        val waterTint by lazy(LazyThreadSafetyMode.NONE) {
+            Bitmap.makeFromImage(image).use { bitmap ->
+                val colors = ArrayList<Int>(144)
+                for (row in 0 until 12) for (column in 0 until 12) {
+                    val x = ((column + .5f) * bitmap.width / 12).toInt()
+                    val y = ((row + .5f) * bitmap.height / 12).toInt()
+                    val color = bitmap.getColor(x, y)
+                    if (component(color, 24) >= 216) colors.add(color)
+                }
+                colors.sortBy(::inkLuminance)
+                // Ignore isolated white details and transparent edges; keep a real light artwork hue.
+                colors.getOrNull((colors.lastIndex * .9).toInt()) ?: 0xffa7b6cb.toInt()
+            }
+        }
         override fun close() {
             shader.close()
             image.close()
@@ -30,9 +47,8 @@ internal class ArtworkFlowRenderer(effect: RuntimeEffect) : AutoCloseable {
     private val builder = RuntimeShaderBuilder(effect)
     private val paint = Paint()
     private val trailPaths = FloatArray(FLOW_TRAIL_SEGMENTS * 4)
-    private val trailLengths = FloatArray(FLOW_TRAIL_SEGMENTS)
-    private val trailStrengths = FloatArray(FLOW_TRAIL_SEGMENTS)
-    private val trailBounds = FloatArray(4)
+    private val trailShape = FloatArray(FLOW_TRAIL_SEGMENTS * 4)
+    private val trailBounds = FloatArray(5)
     private var trailVisible = false
     private var incoming: Texture? = null
     private var outgoing: Texture? = null
@@ -70,17 +86,7 @@ internal class ArtworkFlowRenderer(effect: RuntimeEffect) : AutoCloseable {
         builder.uniform("blend", blend)
         builder.uniform("enhancement", enhancement)
         builder.uniform("expansion", expansion)
-        val hasTrail = pointer?.writeTrail(trailPaths, trailLengths, trailStrengths, trailBounds) == true
-        if (hasTrail) {
-            val radius = (minOf(width, height) / maxOf(width, height, 1f) * .15f).coerceIn(.045f, .10f)
-            builder.uniform("trailPaths", trailPaths)
-            builder.uniform("trailLengths", trailLengths)
-            builder.uniform("trailStrengths", trailStrengths)
-            builder.uniform("trailBounds", trailBounds[0] - radius, trailBounds[1] - radius,
-                trailBounds[2] + radius, trailBounds[3] + radius)
-            builder.uniform("inverseTrailWidth", 1f / radius)
-        } else if (trailVisible) builder.uniform("trailBounds", 1f, 1f, -1f, -1f)
-        trailVisible = hasTrail
+        updateTrail(pointer, width, height, previous, next, blend)
         builder.makeShader().use { shader ->
             paint.shader = shader
             try {
@@ -88,6 +94,36 @@ internal class ArtworkFlowRenderer(effect: RuntimeEffect) : AutoCloseable {
             } finally {
                 paint.shader = null
             }
+        }
+    }
+
+    private fun updateTrail(pointer: ArtworkFlowPointer?, width: Float, height: Float,
+        previous: Texture, next: Texture, blend: Float) {
+        if (pointer != null) {
+            // Prepare each texture's tint on its first enabled frame before mouse input needs it.
+            val previousTint = previous.waterTint
+            val nextTint = next.waterTint
+            if (pointer.writeTrail(trailPaths, trailShape, trailBounds)) {
+                val radius = (minOf(width, height) / maxOf(width, height, 1f) * .15f).coerceIn(.045f, .10f)
+                val padding = radius * trailBounds[4]
+                fun tint(shift: Int): Float {
+                    val from = component(previousTint, shift)
+                    val to = component(nextTint, shift)
+                    return .16f + (from + (to - from) * blend) * (.51f / 255f)
+                }
+                builder.uniform("trailTint", tint(16), tint(8), tint(0))
+                builder.uniform("trailPaths", trailPaths)
+                builder.uniform("trailShape", trailShape)
+                builder.uniform("trailBounds", trailBounds[0] - padding, trailBounds[1] - padding,
+                    trailBounds[2] + padding, trailBounds[3] + padding)
+                builder.uniform("inverseTrailWidth", 1f / radius)
+                trailVisible = true
+                return
+            }
+        }
+        if (trailVisible) {
+            builder.uniform("trailBounds", 1f, 1f, -1f, -1f)
+            trailVisible = false
         }
     }
 
@@ -169,10 +205,10 @@ internal class ArtworkFlowRenderer(effect: RuntimeEffect) : AutoCloseable {
             uniform float enhancement;
             uniform float expansion;
             uniform float4 trailPaths[$FLOW_TRAIL_SEGMENTS];
-            uniform float4 trailLengths;
-            uniform float4 trailStrengths;
+            uniform float4 trailShape[$FLOW_TRAIL_SEGMENTS];
             uniform float4 trailBounds;
             uniform float inverseTrailWidth;
+            uniform half3 trailTint;
 
             float2 rotate(float2 p, float angle) {
                 float s = sin(angle);
@@ -200,21 +236,25 @@ internal class ArtworkFlowRenderer(effect: RuntimeEffect) : AutoCloseable {
                 float2 p = (pixel - resolution * 0.5) / extent;
                 float2 corner = resolution / (2.0 * extent);
                 bool wide = resolution.x > resolution.y;
+                float wake = 0.0;
                 // Only the ribbon's bounding box runs the segment math. Sampling stays in this pass.
                 if (p.x >= trailBounds.x && p.x <= trailBounds.z && p.y >= trailBounds.y && p.y <= trailBounds.w) {
                     float2 shift = float2(0.0);
                     float weightSum = 0.0;
                     for (int i = 0; i < $FLOW_TRAIL_SEGMENTS; i++) {
-                        if (trailStrengths[i] > 0.0) {
+                        float4 shape = trailShape[i];
+                        if (shape.y > 0.0) {
                             float4 path = trailPaths[i];
                             float2 offset = p - path.xy;
-                            float along = clamp(dot(offset, path.zw), 0.0, trailLengths[i]);
-                            float2 across = (offset - along * path.zw) * inverseTrailWidth;
+                            float along = clamp(dot(offset, path.zw), 0.0, shape.x);
+                            float width = shape.z + along * shape.w;
+                            float2 across = (offset - along * path.zw) * (inverseTrailWidth / width);
                             float feather = 1.0 - smoothstep(0.0, 1.0, dot(across, across));
                             float2 normal = float2(-path.w, path.z);
-                            float weight = feather * trailStrengths[i];
-                            shift += weight * (0.072 * path.zw + 0.040 * dot(across, normal) * normal);
+                            float weight = feather * shape.y;
+                            shift += weight * (0.047 * path.zw + 0.032 * dot(across, normal) * normal);
                             weightSum += weight;
+                            wake = max(wake, weight);
                         }
                     }
                     p -= shift / max(1.0, weightSum);
@@ -248,6 +288,10 @@ internal class ArtworkFlowRenderer(effect: RuntimeEffect) : AutoCloseable {
                 color = standard;
                 float vignette = 1.0 - smoothstep(0.3, 0.8, distance(uv, float2(0.5)));
                 color *= 0.85 + vignette * 0.15;
+                if (wake > 0.0) {
+                    color *= 1.0 - 0.11 * wake * (1.0 - wake);
+                    color = mix(color, trailTint, 0.57 * wake);
+                }
                 float noise = fract(52.9829189 * fract(dot(pixel, float2(0.06711056, 0.00583715))));
                 color += (noise - 0.5) / 255.0;
                 // Bound both flow styles for the shared foreground palette. Scale channels together to retain hue.

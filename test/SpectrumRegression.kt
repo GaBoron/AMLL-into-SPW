@@ -90,17 +90,37 @@ private fun verifyBassOnsets() {
     check(motion.bassExpansion() == 0f)
     step(kick, 3)
     val first = motion.bassExpansion()
-    check(first > .55f) { "The low-frequency attack did not expand the background: $first" }
+    check(first in .28f.. .65f) { "The low-frequency attack did not produce a restrained pulse: $first" }
     step(silence, 15)
     check(motion.bassExpansion() < first * .25f) { "Adjacent kicks cannot contract between beats" }
     step(kick, 3)
-    check(motion.bassExpansion() > first * .7f) { "A second kick did not expand the background again" }
+    check(motion.bassExpansion() > first * .55f) { "A second kick did not expand the background again" }
     step(kick, 80)
     check(motion.bassExpansion() == 0f) { "A sustained bass tone kept the background inflated" }
     step(silence, 40)
     step(kick, 3)
     step(null, 80)
     check(motion.bassExpansion() == 0f) { "An old pulse survived the loss of spectrum data" }
+
+    fun pulse(gapFrames: Int, hit: SpectrumFrame): Float {
+        val envelope = PlayerSpectrumMotion()
+        repeat(4) {
+            repeat(gapFrames) {
+                envelope.accept(silence, dt, detectBass = true)
+                envelope.advance(dt)
+            }
+            repeat(3) {
+                envelope.accept(hit, dt, detectBass = true)
+                envelope.advance(dt)
+            }
+        }
+        return envelope.bassExpansion()
+    }
+    val spaced = pulse(32, kick)
+    val quieter = pulse(32, spectrumTone(62.0, .023f))
+    val rapid = pulse(5, kick)
+    check(quieter in 0f..(spaced * .65f) && quieter > 0f) { "Weak and loud bass hit with similar force" }
+    check(rapid < spaced * .85f) { "Dense kick hits did not lose impact: $rapid versus $spaced" }
 }
 
 private fun verifyTargetBuffer() {

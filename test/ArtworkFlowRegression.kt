@@ -94,9 +94,10 @@ internal fun verifyArtworkFlow() {
 
 @OptIn(ExperimentalComposeUiApi::class)
 private fun verifyMouseDisturbance(cover: LyricsPresentation) {
-    data class FlowFrame(val head: List<Int>, val trail: List<Int>, val offPath: List<Int>)
+    data class FlowFrame(val head: List<Int>, val trail: List<Int>, val offPath: List<Int>,
+        val tipProfile: List<Int>, val wakeProfile: List<Int>)
 
-    fun render(options: RenderOptions, move: Boolean): Pair<FlowFrame, FlowFrame> {
+    fun render(options: RenderOptions, move: Boolean): List<FlowFrame> {
         val scene = ImageComposeScene(width = 480, height = 320) {
             PlayerPage(cover, options, Modifier, onPlayback = { PlaybackClock.Sample(0, true, 0, null) },
                 onSeek = {}, onTransport = {}, lyrics = {})
@@ -108,7 +109,8 @@ private fun verifyMouseDisturbance(cover: LyricsPresentation) {
                         rows.map { y -> bitmap.getColor(x, y) }
                     }
                     FlowFrame(strip(350..410 step 4, 42..90 step 4), strip(272..310 step 4, 42..90 step 4),
-                        strip(300..410 step 4, 125..150 step 4))
+                        strip(300..410 step 4, 125..150 step 4), strip(373..373 step 1, 28..102 step 2),
+                        strip(307..307 step 1, 28..102 step 2))
                 }
             }
             scene.render(0L).close()
@@ -117,19 +119,36 @@ private fun verifyMouseDisturbance(cover: LyricsPresentation) {
                 scene.sendPointerEvent(PointerEventType.Enter, Offset(286f, 65f))
                 for (x in 286..374 step 22) scene.sendPointerEvent(PointerEventType.Move, Offset(x.toFloat(), 65f))
             }
-            return sample(32) to sample(2400)
+            return listOf(sample(32), sample(380), sample(1150), sample(2400))
         } finally {
             scene.close()
         }
     }
 
     val enabled = RenderOptions(enhancedFlow = true, flowMouseDisturbance = true)
-    val (undisturbed, normalFlow) = render(enabled, move = false)
-    val (disturbed, settled) = render(enabled, move = true)
+    val (undisturbed, slowBackground, lateBackground, normalFlow) = render(enabled, move = false)
+    val (disturbed, diffusion, fading, settled) = render(enabled, move = true)
     check(disturbed.head != undisturbed.head && disturbed.trail != undisturbed.trail &&
         disturbed.offPath == undisturbed.offPath) {
         "Mouse movement should leave a ribbon along its previous positions and spare the background off the path"
     }
+    fun changed(before: List<Int>, after: List<Int>) = before.indices.count { i ->
+        (0..16 step 8).any { shift -> abs(component(before[i], shift) - component(after[i], shift)) >= 2 }
+    }
+    check(changed(undisturbed.wakeProfile, disturbed.wakeProfile) >
+        changed(undisturbed.tipProfile, disturbed.tipProfile) + 2) { "The wake was no wider than the mouse tip" }
+    fun chroma(color: Int): Int {
+        val channels = (0..16 step 8).map { component(color, it) }
+        return channels.max() - channels.min()
+    }
+    check((undisturbed.head + undisturbed.trail).zip(disturbed.head + disturbed.trail).any { (before, after) ->
+        chroma(after) < chroma(before) - 6 || inkLuminance(after) > inkLuminance(before) + .008
+    }) {
+        "The wake did not reveal a paler cover color"
+    }
+    val afterStop = changed(slowBackground.trail, diffusion.trail)
+    val later = changed(lateBackground.trail, fading.trail)
+    check(afterStop > 0 && later < afterStop) { "The mouse wake should remain after stopping and fade progressively" }
     check(settled == normalFlow) { "The background should return to its normal flow after the mouse stops" }
 
     for (disabled in listOf(enabled.copy(flowMouseDisturbance = false), enabled.copy(enhancedFlow = false),

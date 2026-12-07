@@ -93,7 +93,7 @@ internal fun PlayerBackground(
     }
     DisposableEffect(flow) { onDispose { flow?.close() } }
     Canvas(Modifier.fillMaxSize()) {
-        val expansion = (bassSpectrum?.bassExpansion() ?: 0f) * .18f
+        val expansion = (bassSpectrum?.bassExpansion() ?: 0f) * .085f
         if (flow == null) {
             drawFluidBackground(fallbackColors.map { it.toArgb() }, flowSeconds.toFloat(), expansion)
             drawRect(Color.Black.copy(alpha = .60f))

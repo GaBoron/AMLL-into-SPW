@@ -1,6 +1,7 @@
 package io.github.gaboron.amllspw.spectrum
 
 import kotlin.math.abs
+import kotlin.math.exp
 import kotlin.math.expm1
 
 /** Follow low-band onsets, with a slower baseline that rejects sustained bass. */
@@ -8,6 +9,9 @@ internal class BassPulse {
     private var baseline = 0.0
     private var target = 0f
     private var pendingPeak = 0f
+    private var recentHits = 0.0
+    private var hitGain = 1.0
+    private var inStrongHit = false
     var value = 0f
         private set
 
@@ -16,12 +20,29 @@ internal class BassPulse {
             baseline = 0.0
             target = 0f
             pendingPeak = 0f
+            recentHits = 0.0
+            hitGain = 1.0
+            inStrongHit = false
             return
         }
+        val dt = seconds.coerceIn(.001f, .1f).toDouble()
         val rise = energy - baseline * 1.25 - .0015
-        target = (rise / (.032 + baseline * .65)).toFloat().coerceIn(0f, 1f)
+        val onset = (rise / (.032 + baseline * .65)).coerceIn(0.0, 1.0)
+        val loudness = energy / (energy + .034)
+        val impact = onset * loudness
+        recentHits *= exp(-dt / .24)
+        // Count a strong onset only once. The next nearby hit keeps less displacement.
+        if (!inStrongHit && impact >= .34) {
+            hitGain = 1.0 / (1.0 + 1.7 * recentHits)
+            recentHits += impact
+            inStrongHit = true
+        } else if (impact < .16) {
+            inStrongHit = false
+            hitGain = 1.0
+        }
+        target = (impact * hitGain).toFloat()
         pendingPeak = maxOf(pendingPeak, target)
-        baseline += (energy - baseline) * -expm1(-seconds.coerceIn(.001f, .1f) / .20)
+        baseline += (energy - baseline) * -expm1(-dt / .20)
     }
 
     fun advance(seconds: Float) {
