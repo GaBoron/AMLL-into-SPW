@@ -50,7 +50,11 @@
         },
         {
           "type": "switch", "key": "flow_mouse_disturbance", "title": "鼠标扰动", "default_value": false,
-          "summary": "开启流动增强后，移动鼠标会带动附近的背景色带。"
+          "summary": "开启流动增强后，鼠标划过会留下逐渐消散的流体色带。"
+        },
+        {
+          "type": "switch", "key": "flow_bass_disturbance", "title": "低频鼓点扰动", "default_value": false,
+          "summary": "开启流动增强后，背景色带随低频鼓点扩张和回落。需要曲目提供频谱。"
         }
       ]
     },

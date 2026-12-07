@@ -158,6 +158,7 @@ internal class AmllPreferences : AutoCloseable {
         immersiveCover = c.get("immersive_cover", false),
         enhancedFlow = c.get("enhanced_flow", false),
         flowMouseDisturbance = c.get("flow_mouse_disturbance", false),
+        flowBassDisturbance = c.get("flow_bass_disturbance", false),
         coloredLyrics = c.get("colored_lyrics", false),
         typography = LyricTypography.fromPreferences(c.get("font_weight", LyricFontWeight.DEFAULT.value), c.get("font_size", "auto")),
     )

@@ -42,6 +42,7 @@ internal fun rememberFlowInk(presentation: LyricsPresentation, colored: Boolean)
 internal fun PlayerBackground(
     presentation: LyricsPresentation, reducedMotion: Boolean, enhancedFlow: Boolean,
     pointer: ArtworkFlowPointer? = null,
+    bassSpectrum: PlayerSpectrumMotion? = null,
     onPlayback: () -> PlaybackClock.Sample,
 ) {
     val readPlayback by rememberUpdatedState(onPlayback)
@@ -92,12 +93,13 @@ internal fun PlayerBackground(
     }
     DisposableEffect(flow) { onDispose { flow?.close() } }
     Canvas(Modifier.fillMaxSize()) {
+        val expansion = (bassSpectrum?.bassExpansion() ?: 0f) * .18f
         if (flow == null) {
-            drawFluidBackground(fallbackColors.map { it.toArgb() }, flowSeconds.toFloat())
+            drawFluidBackground(fallbackColors.map { it.toArgb() }, flowSeconds.toFloat(), expansion)
             drawRect(Color.Black.copy(alpha = .60f))
         } else drawIntoCanvas {
             flow.draw(it.skiaCanvas, size.width, size.height, seconds, flowSeconds.toFloat(),
-                artwork, cover.palette, enhancement.value, reducedMotion, pointer)
+                artwork, cover.palette, enhancement.value, reducedMotion, pointer, expansion)
         }
     }
 }

@@ -22,6 +22,7 @@ internal data class RenderOptions(
     val immersiveCover: Boolean = false,
     val enhancedFlow: Boolean = false,
     val flowMouseDisturbance: Boolean = false,
+    val flowBassDisturbance: Boolean = false,
     val reducedMotion: Boolean = false,
     val coloredLyrics: Boolean = false,
     val typography: LyricTypography = LyricTypography(),

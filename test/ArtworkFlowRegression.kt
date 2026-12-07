@@ -16,6 +16,7 @@ import io.github.gaboron.amllspw.ui.ArtworkFlowRenderer
 import io.github.gaboron.amllspw.ui.LyricsPresentation
 import io.github.gaboron.amllspw.ui.PlayerBackground
 import io.github.gaboron.amllspw.ui.PlayerPage
+import io.github.gaboron.amllspw.ui.PlayerSpectrumMotion
 import io.github.gaboron.amllspw.ui.RenderOptions
 import io.github.gaboron.amllspw.ui.rememberFlowInk
 import org.jetbrains.skia.Bitmap
@@ -88,11 +89,12 @@ internal fun verifyArtworkFlow() {
         scene.close()
     }
     verifyMouseDisturbance(cover)
+    verifyBassDisturbance(cover)
 }
 
 @OptIn(ExperimentalComposeUiApi::class)
 private fun verifyMouseDisturbance(cover: LyricsPresentation) {
-    data class FlowFrame(val near: List<Int>, val far: List<Int>)
+    data class FlowFrame(val head: List<Int>, val trail: List<Int>, val offPath: List<Int>)
 
     fun render(options: RenderOptions, move: Boolean): Pair<FlowFrame, FlowFrame> {
         val scene = ImageComposeScene(width = 480, height = 320) {
@@ -102,10 +104,11 @@ private fun verifyMouseDisturbance(cover: LyricsPresentation) {
         try {
             fun sample(ms: Long) = scene.render(ms * 1_000_000L).use { image ->
                 Bitmap.makeFromImage(image).use { bitmap ->
-                    fun strip(columns: IntProgression) = columns.flatMap { x ->
-                        (42..90 step 4).map { y -> bitmap.getColor(x, y) }
+                    fun strip(columns: IntProgression, rows: IntProgression) = columns.flatMap { x ->
+                        rows.map { y -> bitmap.getColor(x, y) }
                     }
-                    FlowFrame(strip(306..418 step 4), strip(10..56 step 4))
+                    FlowFrame(strip(350..410 step 4, 42..90 step 4), strip(272..310 step 4, 42..90 step 4),
+                        strip(300..410 step 4, 125..150 step 4))
                 }
             }
             scene.render(0L).close()
@@ -123,8 +126,9 @@ private fun verifyMouseDisturbance(cover: LyricsPresentation) {
     val enabled = RenderOptions(enhancedFlow = true, flowMouseDisturbance = true)
     val (undisturbed, normalFlow) = render(enabled, move = false)
     val (disturbed, settled) = render(enabled, move = true)
-    check(disturbed.near != undisturbed.near && disturbed.far == undisturbed.far) {
-        "Mouse movement should bend only the nearby background"
+    check(disturbed.head != undisturbed.head && disturbed.trail != undisturbed.trail &&
+        disturbed.offPath == undisturbed.offPath) {
+        "Mouse movement should leave a ribbon along its previous positions and spare the background off the path"
     }
     check(settled == normalFlow) { "The background should return to its normal flow after the mouse stops" }
 
@@ -134,4 +138,39 @@ private fun verifyMouseDisturbance(cover: LyricsPresentation) {
             "Mouse movement changed the background while disturbance was disabled"
         }
     }
+}
+
+@OptIn(ExperimentalComposeUiApi::class)
+private fun verifyBassDisturbance(cover: LyricsPresentation) {
+    val spectrum = PlayerSpectrumMotion()
+    val kick = spectrumTone(62.0, .07f)
+    repeat(4) {
+        spectrum.accept(kick, detectBass = true)
+        spectrum.advance(1f / 60f)
+    }
+    fun render(bass: PlayerSpectrumMotion?): List<Int> {
+        val scene = ImageComposeScene(width = 224, height = 144) {
+            PlayerBackground(cover, reducedMotion = false, enhancedFlow = true, bassSpectrum = bass) {
+                PlaybackClock.Sample(0, true, 0, null)
+            }
+        }
+        try {
+            return scene.render(0).use { image ->
+                Bitmap.makeFromImage(image).use { bitmap ->
+                    (4 until bitmap.height step 4).flatMap { y ->
+                        (4 until bitmap.width step 4).map { x -> bitmap.getColor(x, y) }
+                    }
+                }
+            }
+        } finally {
+            scene.close()
+        }
+    }
+    val quiet = render(null)
+    check(render(spectrum) != quiet) { "A low-frequency attack didn't reach the rendered color layers" }
+    repeat(100) {
+        spectrum.accept(null, detectBass = true)
+        spectrum.advance(1f / 60f)
+    }
+    check(render(spectrum) == quiet) { "The rendered color layers did not return to their original size" }
 }

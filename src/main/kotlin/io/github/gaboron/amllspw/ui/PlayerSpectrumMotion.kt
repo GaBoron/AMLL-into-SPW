@@ -2,6 +2,7 @@ package io.github.gaboron.amllspw.ui
 
 import androidx.compose.runtime.*
 import io.github.gaboron.amllspw.timeline.SpringMotion
+import io.github.gaboron.amllspw.spectrum.BassPulse
 import io.github.gaboron.amllspw.spectrum.SpectrumAnalyzer
 import io.github.gaboron.amllspw.spectrum.SpectrumFrame
 import io.github.gaboron.amllspw.spectrum.SpectrumTargetBuffer
@@ -19,6 +20,7 @@ internal class PlayerSpectrumMotion(val bands: Int = 48) {
     private val envelopes = Array(bands) { SpringMotion() }
     private val analyzer = SpectrumAnalyzer(bands)
     private val buffer = SpectrumTargetBuffer(bands)
+    private val bassPulse = BassPulse()
     private val targets get() = buffer.levels
     private val heldPeaks = FloatArray(bands)
     private val holdRemaining = FloatArray(bands)
@@ -26,9 +28,10 @@ internal class PlayerSpectrumMotion(val bands: Int = 48) {
     private var revision by mutableIntStateOf(0)
     private var hasData = false
 
-    fun accept(frame: SpectrumFrame?, seconds: Float = 1f / 60f) {
+    fun accept(frame: SpectrumFrame?, seconds: Float = 1f / 60f, detectBass: Boolean = false) {
         hasData = frame != null && (frame.sampleRate == 0 || frame.sampleRate >= 8000) && frame.magnitudes.size >= 16
         analyzer.accept(frame, seconds)
+        if (detectBass) bassPulse.accept(if (hasData) analyzer.lowFrequencyEnergy() else null, seconds) else bassPulse.clear()
         if (hasData) buffer.accept(analyzer.levels) else {
             buffer.clear()
             heldPeaks.fill(0f)
@@ -49,6 +52,7 @@ internal class PlayerSpectrumMotion(val bands: Int = 48) {
     fun advance(seconds: Float) {
         val dt = seconds.coerceIn(0f, .064f)
         if (dt <= 0f) return
+        bassPulse.advance(dt)
         for (band in envelopes.indices) {
             val held = min(dt, holdRemaining[band])
             if (held > 0f) follow(band, max(heldPeaks[band], targets[band]), held)
@@ -78,7 +82,12 @@ internal class PlayerSpectrumMotion(val bands: Int = 48) {
         return envelopes[band].value.coerceIn(0f, 1f)
     }
 
-    val moving: Boolean get() = envelopes.indices.any {
+    fun bassExpansion(): Float {
+        revision
+        return bassPulse.value
+    }
+
+    val moving: Boolean get() = bassPulse.moving || envelopes.indices.any {
         val held = if (holdRemaining[it] > 0f) max(heldPeaks[it], targets[it]) else targets[it]
         abs(envelopes[it].value - held) > .0001f || abs(envelopes[it].value - targets[it]) > .0001f
     }
@@ -101,10 +110,13 @@ internal class PlayerSpectrumMotion(val bands: Int = 48) {
 }
 
 @Composable
-internal fun rememberPlayerSpectrum(read: () -> SpectrumFrame?, onActive: () -> Unit, onIdle: () -> Unit): PlayerSpectrumMotion {
+internal fun rememberPlayerSpectrum(
+    read: () -> SpectrumFrame?, onActive: () -> Unit, onIdle: () -> Unit, detectBass: Boolean,
+): PlayerSpectrumMotion {
     val reader by rememberUpdatedState(read)
     val active by rememberUpdatedState(onActive)
     val idle by rememberUpdatedState(onIdle)
+    val bassEnabled by rememberUpdatedState(detectBass)
     val motion = remember { PlayerSpectrumMotion() }
     LaunchedEffect(motion) {
         active()
@@ -113,7 +125,7 @@ internal fun rememberPlayerSpectrum(read: () -> SpectrumFrame?, onActive: () -> 
         while (true) {
             val frame = withContext(Dispatchers.Default) { runCatching { reader() }.getOrNull() }
             val now = System.nanoTime()
-            motion.accept(frame, (now - previous) / 1_000_000_000f)
+            motion.accept(frame, (now - previous) / 1_000_000_000f, detectBass = bassEnabled)
             previous = now
             delay(16)
         }

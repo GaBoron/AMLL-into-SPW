@@ -3,7 +3,6 @@
 // revision 832bad5f16ec2a7f96d06707ef927c9a4d3713d3 (SteveXMH and AMLL contributors).
 package io.github.gaboron.amllspw.ui
 
-import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.asSkiaBitmap
 import org.jetbrains.skia.BlendMode
@@ -30,16 +29,25 @@ internal class ArtworkFlowRenderer(effect: RuntimeEffect) : AutoCloseable {
 
     private val builder = RuntimeShaderBuilder(effect)
     private val paint = Paint()
+    private val trailPaths = FloatArray(FLOW_TRAIL_SEGMENTS * 4)
+    private val trailLengths = FloatArray(FLOW_TRAIL_SEGMENTS)
+    private val trailStrengths = FloatArray(FLOW_TRAIL_SEGMENTS)
+    private val trailBounds = FloatArray(4)
+    private var trailVisible = false
     private var incoming: Texture? = null
     private var outgoing: Texture? = null
     private var artwork: ImageBitmap? = null
     private var palette: List<Int> = emptyList()
     private var transitionStart = 0f
 
+    init {
+        builder.uniform("trailBounds", 1f, 1f, -1f, -1f)
+    }
+
     fun draw(
         canvas: Canvas, width: Float, height: Float, time: Float, flowSeconds: Float,
         artwork: ImageBitmap?, palette: List<Int>, enhancement: Float, reducedMotion: Boolean,
-        pointer: ArtworkFlowPointer?,
+        pointer: ArtworkFlowPointer?, expansion: Float,
     ) {
         val progress = if (reducedMotion) 1f else transition(time)
         if (incoming == null || this.artwork !== artwork || (artwork == null && this.palette != palette)) {
@@ -61,9 +69,18 @@ internal class ArtworkFlowRenderer(effect: RuntimeEffect) : AutoCloseable {
         builder.uniform("phase", ((flowSeconds.toDouble() / 3.5) % (Math.PI * 8)).toFloat())
         builder.uniform("blend", blend)
         builder.uniform("enhancement", enhancement)
-        val center = pointer?.center ?: Offset.Zero
-        val displacement = pointer?.displacement ?: Offset.Zero
-        builder.uniform("pointerMotion", center.x, center.y, displacement.x, displacement.y)
+        builder.uniform("expansion", expansion)
+        val hasTrail = pointer?.writeTrail(trailPaths, trailLengths, trailStrengths, trailBounds) == true
+        if (hasTrail) {
+            val radius = (minOf(width, height) / maxOf(width, height, 1f) * .15f).coerceIn(.045f, .10f)
+            builder.uniform("trailPaths", trailPaths)
+            builder.uniform("trailLengths", trailLengths)
+            builder.uniform("trailStrengths", trailStrengths)
+            builder.uniform("trailBounds", trailBounds[0] - radius, trailBounds[1] - radius,
+                trailBounds[2] + radius, trailBounds[3] + radius)
+            builder.uniform("inverseTrailWidth", 1f / radius)
+        } else if (trailVisible) builder.uniform("trailBounds", 1f, 1f, -1f, -1f)
+        trailVisible = hasTrail
         builder.makeShader().use { shader ->
             paint.shader = shader
             try {
@@ -135,7 +152,11 @@ internal class ArtworkFlowRenderer(effect: RuntimeEffect) : AutoCloseable {
     }
 
     companion object {
-        val shader = PlayerRenderResource { RuntimeEffect.makeForShader(SOURCE) }
+        val shader = PlayerRenderResource {
+            runCatching { RuntimeEffect.makeForShader(SOURCE) }.onFailure {
+                System.err.println("AMLL: 流动背景着色器不可用：${it.message}")
+            }.getOrThrow()
+        }
 
         private const val SOURCE = """
             uniform shader previousArt;
@@ -146,7 +167,12 @@ internal class ArtworkFlowRenderer(effect: RuntimeEffect) : AutoCloseable {
             uniform float phase;
             uniform float blend;
             uniform float enhancement;
-            uniform float4 pointerMotion;
+            uniform float expansion;
+            uniform float4 trailPaths[$FLOW_TRAIL_SEGMENTS];
+            uniform float4 trailLengths;
+            uniform float4 trailStrengths;
+            uniform float4 trailBounds;
+            uniform float inverseTrailWidth;
 
             float2 rotate(float2 p, float angle) {
                 float s = sin(angle);
@@ -174,14 +200,24 @@ internal class ArtworkFlowRenderer(effect: RuntimeEffect) : AutoCloseable {
                 float2 p = (pixel - resolution * 0.5) / extent;
                 float2 corner = resolution / (2.0 * extent);
                 bool wide = resolution.x > resolution.y;
-                float2 push = pointerMotion.zw;
-                if (dot(push, push) > 0.0) {
-                    float radius = clamp(min(resolution.x, resolution.y) / extent * 0.43, 0.12, 0.3);
-                    float2 local = (p - pointerMotion.xy) / radius;
-                    float weight = 1.0 - smoothstep(0.0, 1.0, length(local));
-                    // Pull along the pointer path and curl the color on both sides of the wake.
-                    float eddy = dot(local, float2(-push.y, push.x));
-                    p -= weight * (push + 1.8 * eddy * float2(-local.y, local.x));
+                // Only the ribbon's bounding box runs the segment math. Sampling stays in this pass.
+                if (p.x >= trailBounds.x && p.x <= trailBounds.z && p.y >= trailBounds.y && p.y <= trailBounds.w) {
+                    float2 shift = float2(0.0);
+                    float weightSum = 0.0;
+                    for (int i = 0; i < $FLOW_TRAIL_SEGMENTS; i++) {
+                        if (trailStrengths[i] > 0.0) {
+                            float4 path = trailPaths[i];
+                            float2 offset = p - path.xy;
+                            float along = clamp(dot(offset, path.zw), 0.0, trailLengths[i]);
+                            float2 across = (offset - along * path.zw) * inverseTrailWidth;
+                            float feather = 1.0 - smoothstep(0.0, 1.0, dot(across, across));
+                            float2 normal = float2(-path.w, path.z);
+                            float weight = feather * trailStrengths[i];
+                            shift += weight * (0.072 * path.zw + 0.040 * dot(across, normal) * normal);
+                            weightSum += weight;
+                        }
+                    }
+                    p -= shift / max(1.0, weightSum);
                 }
                 // Bitmap coordinates run downward: the corner pair is upper-left and lower-right.
                 float2 drift = float2(0.0);
@@ -193,9 +229,10 @@ internal class ArtworkFlowRenderer(effect: RuntimeEffect) : AutoCloseable {
                 }
                 half4 base = artwork(rotate(p / 3.0, -phase * 0.25) + 0.5);
                 half3 color = base.rgb + half3(0.025, 0.025, 0.03) * (1.0 - base.a);
-                color = layer(color, p, drift * 0.12, wide ? 1.0 : 0.75, phase * 0.5, 0.75);
-                color = layer(color, p, -corner + drift * 0.29, 0.75, phase, 0.5 + 0.09 * enhancement);
-                color = layer(color, p, corner - drift * 0.29, wide ? 0.65 : 0.5,
+                float spread = 1.0 + expansion;
+                color = layer(color, p, drift * 0.12, (wide ? 1.0 : 0.75) * spread, phase * 0.5, 0.75);
+                color = layer(color, p, -corner + drift * 0.29, 0.75 * spread, phase, 0.5 + 0.09 * enhancement);
+                color = layer(color, p, corner - drift * 0.29, (wide ? 0.65 : 0.5) * spread,
                     -phase * 0.75, 0.5 + 0.09 * enhancement);
                 // Preserve colorful midtones and compress bright areas to keep white lyrics readable.
                 float luminance = dot(color, half3(0.2126, 0.7152, 0.0722));

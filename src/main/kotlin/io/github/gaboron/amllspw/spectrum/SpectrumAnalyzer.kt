@@ -6,6 +6,7 @@ import kotlin.math.*
 internal class SpectrumAnalyzer(val bands: Int) {
     val levels = FloatArray(bands)
     private val frequencies = DoubleArray(bands) { 40.0 * 400.0.pow(it.toDouble() / (bands - 1)) }
+    private val lowFrequencyBands = frequencies.count { it <= 125.0 }
     private val gains = DoubleArray(bands) { (frequencies[it] / 220.0).pow(.32).coerceIn(.6, 4.0) }
     private val magnitudes = DoubleArray(bands)
     private val background = DoubleArray(bands)
@@ -13,6 +14,12 @@ internal class SpectrumAnalyzer(val bands: Int) {
     private var exposure = .06
     private var bass: FilterBank? = null
     private var detail: FilterBank? = null
+
+    fun lowFrequencyEnergy(): Double {
+        var peak = 0.0
+        for (band in 0 until lowFrequencyBands) peak = max(peak, magnitudes[band])
+        return peak
+    }
 
     fun accept(frame: SpectrumFrame?, seconds: Float) {
         val dt = seconds.coerceIn(.001f, .1f).toDouble()

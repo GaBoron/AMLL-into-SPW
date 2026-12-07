@@ -6,6 +6,7 @@ import kotlin.math.*
 
 internal fun verifySpectrumEnvelope() {
     verifyTargetBuffer()
+    verifyBassOnsets()
     val dt = 1f / 60f
     fun levels(m: PlayerSpectrumMotion) = FloatArray(m.bands) { m.level(it) }
     fun peak(m: PlayerSpectrumMotion) = levels(m).max()
@@ -71,6 +72,35 @@ internal fun verifySpectrumEnvelope() {
     motion.advance(dt)
     check(old.indices.maxOf { abs(old[it] - motion.level(it)) } < .05f)
     println("Spectrum: physical bass/mid/treble placement at 44.1/48/96/192 kHz, localized musical peaks, short hat attack/valley, pause decay, DC/noise rejection and format continuity passed")
+}
+
+private fun verifyBassOnsets() {
+    val motion = PlayerSpectrumMotion()
+    val kick = spectrumTone(62.0, .07f)
+    val cymbal = spectrumTone(7500.0, .09f)
+    val silence = spectrumTone(62.0, 0f)
+    val dt = 1f / 60f
+    fun step(frame: SpectrumFrame?, count: Int, enabled: Boolean = true) = repeat(count) {
+        motion.accept(frame, dt, detectBass = enabled)
+        motion.advance(dt)
+    }
+    step(kick, 6, enabled = false)
+    check(motion.bassExpansion() == 0f)
+    step(cymbal, 8)
+    check(motion.bassExpansion() == 0f)
+    step(kick, 3)
+    val first = motion.bassExpansion()
+    check(first > .55f) { "The low-frequency attack did not expand the background: $first" }
+    step(silence, 15)
+    check(motion.bassExpansion() < first * .25f) { "Adjacent kicks cannot contract between beats" }
+    step(kick, 3)
+    check(motion.bassExpansion() > first * .7f) { "A second kick did not expand the background again" }
+    step(kick, 80)
+    check(motion.bassExpansion() == 0f) { "A sustained bass tone kept the background inflated" }
+    step(silence, 40)
+    step(kick, 3)
+    step(null, 80)
+    check(motion.bassExpansion() == 0f) { "An old pulse survived the loss of spectrum data" }
 }
 
 private fun verifyTargetBuffer() {
