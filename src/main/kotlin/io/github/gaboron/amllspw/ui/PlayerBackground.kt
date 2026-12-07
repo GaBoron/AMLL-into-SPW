@@ -41,9 +41,11 @@ internal fun rememberFlowInk(presentation: LyricsPresentation, colored: Boolean)
 @Composable
 internal fun PlayerBackground(
     presentation: LyricsPresentation, reducedMotion: Boolean, enhancedFlow: Boolean,
+    pointer: ArtworkFlowPointer? = null,
     onPlayback: () -> PlaybackClock.Sample,
 ) {
     val readPlayback by rememberUpdatedState(onPlayback)
+    val activePointer by rememberUpdatedState(pointer)
     val requestedCover = FlowCover(presentation.backgroundArtwork, presentation.enhancedBackgroundArtwork, presentation.palette)
     var cover by remember { mutableStateOf(requestedCover) }
     LaunchedEffect(requestedCover, presentation.artworkLoading) {
@@ -83,6 +85,7 @@ internal fun PlayerBackground(
             previousFrame = now
             // Ease transport changes while integrating the phase, so colors keep their positions.
             speed += (targetSpeed - speed) * (elapsed / .25).coerceAtMost(1.0)
+            activePointer?.advance(elapsed.toFloat())
             flowSeconds += elapsed * speed
             seconds = initial + (now - start) / 1_000_000_000f
         }
@@ -94,7 +97,7 @@ internal fun PlayerBackground(
             drawRect(Color.Black.copy(alpha = .60f))
         } else drawIntoCanvas {
             flow.draw(it.skiaCanvas, size.width, size.height, seconds, flowSeconds.toFloat(),
-                artwork, cover.palette, enhancement.value, reducedMotion)
+                artwork, cover.palette, enhancement.value, reducedMotion, pointer)
         }
     }
 }

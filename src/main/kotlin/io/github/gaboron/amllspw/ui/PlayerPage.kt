@@ -79,6 +79,10 @@ internal fun PlayerPage(presentation: LyricsPresentation, options: RenderOptions
     val immersive = if (options.immersiveCover)
         rememberPlayerImmersiveArtwork(presentation, activeMix, options.reducedMotion) else PlayerImmersiveArtwork()
     val immersiveLayers = immersive.layers
+    val showsFlow = immersiveLayers.isEmpty() || immersive.reveal?.needsBackground == true
+    val flowPointer = if (showsFlow && pageExpanded && options.enhancedFlow &&
+        options.flowMouseDisturbance && !options.reducedMotion) remember { ArtworkFlowPointer() } else null
+    val flowInput = if (flowPointer == null) Modifier else Modifier.trackArtworkFlowPointer(flowPointer)
     val measurer = rememberTextMeasurer()
     val density = LocalDensity.current
     val pointer = rememberPlayerPointerIdle(autoHidePointer && pageExpanded && !glassPopups.active)
@@ -88,7 +92,7 @@ internal fun PlayerPage(presentation: LyricsPresentation, options: RenderOptions
             overrideDescendants = pointerIcon != null)
     CompositionLocalProvider(LocalPlayerGlassPopups provides glassPopups,
         LocalPlayerIdlePointerIcon provides pointerIcon) {
-        Box(modifier.fillMaxSize().then(pointerModifier)) {
+        Box(modifier.fillMaxSize().then(pointerModifier).then(flowInput)) {
             BoxWithConstraints(Modifier.fillMaxSize().clipToBounds()) {
                 val preferred = AmllPlayerStyle(maxWidth.value, maxHeight.value)
                 val title = playerTrackTitle(presentation)
@@ -130,8 +134,8 @@ internal fun PlayerPage(presentation: LyricsPresentation, options: RenderOptions
                 Box(Modifier.fillMaxSize().then(
                     if (glassPopups.active && pageExpanded) Modifier.playerGlassBackdrop(backdrop) else Modifier)
                     .background(Color.Black)) {
-                    if (immersiveLayers.isEmpty() || immersive.reveal?.needsBackground == true)
-                        PlayerBackground(presentation, options.reducedMotion, options.enhancedFlow, readPlayback)
+                    if (showsFlow)
+                        PlayerBackground(presentation, options.reducedMotion, options.enhancedFlow, flowPointer, readPlayback)
                     if (palette != null) {
                         if (immersive.reveal != null) ImmersivePlayerReveal(immersive.reveal, cover, settledCover, style,
                             lyricVisibility <= .001f || lyricVisibility >= .999f, palette, lyricVisibility)

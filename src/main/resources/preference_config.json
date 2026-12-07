@@ -47,6 +47,10 @@
         {
           "type": "switch", "key": "enhanced_flow", "title": "流动增强", "default_value": false,
           "summary": "常规背景保留更多封面色彩，暂停播放时会放慢流动。"
+        },
+        {
+          "type": "switch", "key": "flow_mouse_disturbance", "title": "鼠标扰动", "default_value": false,
+          "summary": "开启流动增强后，移动鼠标会带动附近的背景色带。"
         }
       ]
     },
