@@ -31,7 +31,7 @@ import java.util.concurrent.atomic.AtomicReference
 import kotlin.math.roundToInt
 
 /** Serial ownership of track selection and lyric IO; UI reads immutable presentations. */
-internal class AmllRuntime : AutoCloseable {
+internal class AmllRuntime(val pluginId: String) : AutoCloseable {
     val preferences = AmllPreferences()
     private val worker = Executors.newSingleThreadScheduledExecutor { r -> Thread(r, "amll-lyrics-io").apply { isDaemon = true } }
     private val seekWorker = Executors.newSingleThreadExecutor { task ->

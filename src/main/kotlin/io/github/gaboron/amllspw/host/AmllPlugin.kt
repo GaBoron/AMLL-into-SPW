@@ -23,7 +23,7 @@ class AmllPlugin(context: PluginContext) : SpwPlugin(context) {
         require(WorkshopApi.manager.isPermissionGranted(PluginPermission.CLASS_TRANSFORM) &&
             WorkshopApi.manager.isPermissionGranted(PluginPermission.LIBRARY_READ)) { "请授权修改宿主界面和读取曲库后启用 AMLL into SPW" }
         val target = NativeLyricsTarget.discover()
-        val created = AmllRuntime()
+        val created = AmllRuntime(pluginContext.pluginId)
         try {
             handle = WorkshopApi.hookRegistrar.replaceComposable(target.owner, target.method, target.caller, target.parameters) { call ->
                 val arguments = NativeLyricsArguments.read(call.arguments)

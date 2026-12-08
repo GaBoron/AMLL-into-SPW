@@ -22,7 +22,8 @@ internal class NativeMoreMenu(
     private val trackFlow = resolve(target.trackFlow)
     private val mediaId = resolve(target.mediaId)
     private val playerState = resolve(target.playerState)
-    private val navigation = NativeTrackNavigation(builder, target.artistNames?.let(resolve))
+    private val navigation = NativeNavigation(loader)
+    private val trackNavigation = NativeTrackNavigation(builder, target.artistNames?.let(resolve), navigation)
     private val monitor = Class.forName("com.xuncorp.voxzen.service.PlaybackMonitor", false, loader)
     private val currentMedia = monitor.getMethod("getMediaItem")
     private val controller = Class.forName("com.xuncorp.voxzen.service.PlaybackController", false, loader)
@@ -34,13 +35,10 @@ internal class NativeMoreMenu(
         val playbackService = service.invoke(controller.getField("INSTANCE").get(null))
         lyricsContent.invoke(playbackService) as StateFlow<*>
     }
-    @Suppress("UNCHECKED_CAST")
-    private val localNavigator = Class.forName("com.xuncorp.voxzen.ui.navigation.AppNavigationKt", false, loader)
-        .getMethod("getLocalNavigator").invoke(null) as CompositionLocal<Any>
 
     @Composable
     fun Content(allowTrackNavigation: Boolean, dismiss: () -> Unit) {
-        val navigator = localNavigator.current
+        val navigator = navigation.localNavigator.current
         val clipboard = LocalClipboard.current.awtClipboard
         val item by media.collectAsState()
         val id = item?.let { mediaId.invoke(it) as String }
@@ -51,7 +49,7 @@ internal class NativeMoreMenu(
         val state = playbackState.collectAsState()
         val currentLyrics = if (id == null) null else lyrics.collectAsState().value
         val items: PopupMenuScope.() -> Unit = {
-            if (allowTrackNavigation && currentTrack != null) navigation.append(this, currentTrack, navigator)
+            if (allowTrackNavigation && currentTrack != null) trackNavigation.append(this, currentTrack, navigator)
             builder.invoke(null, currentTrack, item, navigator, clipboard, currentLyrics, id, state, this)
         }
         NativeGlassMenu(items, dismiss)

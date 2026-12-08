@@ -43,6 +43,10 @@ internal fun LyricsContextMenu(runtime: AmllRuntime, presentation: LyricsPresent
         content()
         val point = anchor
         if (point != null && runtime.isActive) {
+            val navigation = remember {
+                runCatching { NativeNavigation(WorkshopApi::class.java.classLoader) }
+            }
+            val navigator = navigation.getOrNull()?.localNavigator?.current
             val canCopy = !presentation.loading && !presentation.isInstrumental &&
                 presentation.document.lines.any { it.text.isNotBlank() }
             fun copyLyrics(translation: Boolean) {
@@ -73,6 +77,16 @@ internal fun LyricsContextMenu(runtime: AmllRuntime, presentation: LyricsPresent
                 },
                 LyricMenuItem("显示底栏信息", checked = !options.hideFooter) {
                     save { runtime.preferences.setFooterVisible(options.hideFooter) }
+                },
+                LyricMenuItem("插件设置", separatorBefore = true) {
+                    runCatching {
+                        val host = navigation.getOrThrow()
+                        val route = host.route("ModConfigContent", String::class.java).newInstance(runtime.pluginId)
+                        host.open(checkNotNull(navigator), route)
+                    }.onFailure { failure ->
+                        val cause = failure.cause ?: failure
+                        reportMenuFailure("无法打开插件设置：${cause.message ?: cause.javaClass.simpleName}")
+                    }
                 },
             )
             if (glassHost != null) {
