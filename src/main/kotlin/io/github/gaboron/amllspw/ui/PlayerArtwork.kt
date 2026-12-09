@@ -32,16 +32,17 @@ private data class ArtworkFrame(val track: String, val image: ImageBitmap?)
 @Composable
 internal fun PlayerArtwork(presentation: LyricsPresentation, modifier: Modifier, viewportHeight: Float, coverSize: Float,
     onPlayback: () -> PlaybackClock.Sample, reducedMotion: Boolean, direction: Int,
-    toggleLabel: String, onToggleLyrics: () -> Unit, mix: PlayerMix? = null, mixOverflow: Float = 0f) {
+    toggleLabel: String, onToggleLyrics: () -> Unit, mix: PlayerMix? = null, mixOverflow: Float = 0f,
+    video: AnimatedPlayerCover? = null) {
     val read by rememberUpdatedState(onPlayback)
     var paused by remember { mutableStateOf(read().playing == false) }
     LaunchedEffect(Unit) { while (true) { paused = read().playing == false; delay(100) } }
-    val pause by animateFloatAsState(if (mix == null && paused) 1f else 0f,
+    val pause by animateFloatAsState(if (mix == null && paused && video == null) 1f else 0f,
         if (reducedMotion) snap() else tween(650, easing = CubicBezierEasing(.22f, .8f, .2f, 1f)))
     var frame by remember { mutableStateOf(ArtworkFrame(presentation.trackKey, presentation.artwork)) }
-    LaunchedEffect(presentation.trackKey, presentation.artwork, presentation.artworkLoading) {
+    LaunchedEffect(presentation.trackKey, presentation.artwork, presentation.artworkLoading, video != null) {
         // A cold cover load keeps the outgoing sleeve until the incoming image is ready.
-        if (!presentation.artworkLoading) frame = ArtworkFrame(presentation.trackKey, presentation.artwork)
+        if (!presentation.artworkLoading || video != null) frame = ArtworkFrame(presentation.trackKey, presentation.artwork)
     }
     val shape = RoundedCornerShape(maxOf(viewportHeight * .007f, coverSize * .02f).dp)
     val tint = LocalPlayerColor.current
@@ -97,7 +98,8 @@ internal fun PlayerArtwork(presentation: LyricsPresentation, modifier: Modifier,
                     scaleOut(tween(time, easing = FastOutSlowInEasing), targetScale = .74f) + fadeOut(tween(time * 3 / 4))) using
                 SizeTransform(clip = false)
         }, label = "album sleeves") { sleeve ->
-            ArtworkSleeve(sleeve.image, shape, paused, "歌曲封面")
+            ArtworkSleeve(video?.takeIf { sleeve.track == presentation.trackKey }?.frame ?: sleeve.image,
+                shape, paused && video == null, "歌曲封面")
         }
     }
 }

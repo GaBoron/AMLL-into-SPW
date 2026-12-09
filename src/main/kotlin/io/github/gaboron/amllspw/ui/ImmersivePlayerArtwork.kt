@@ -207,11 +207,12 @@ internal val immersiveRevealShader = PlayerRenderResource(ImmersiveRevealRendere
 
 @Composable
 internal fun rememberPlayerImmersiveArtwork(presentation: LyricsPresentation, mix: PlayerMix?,
-    reducedMotion: Boolean): PlayerImmersiveArtwork {
+    reducedMotion: Boolean, video: AnimatedPlayerCover? = null): PlayerImmersiveArtwork {
     val effect = immersivePlayerShader.rememberValue() ?: return PlayerImmersiveArtwork()
     val cache = remember { LinkedHashMap<ImageBitmap, ImmersiveCover?>(4, .75f, true) }
-    val source = if (presentation.artworkLoading) null else MixArtwork(presentation.artwork, presentation.lyricGlowColor)
-    val current = rememberPreparedArtwork(source, effect, cache)?.artwork
+    val source = if (presentation.artworkLoading && video == null) null
+        else MixArtwork(video?.poster ?: presentation.artwork, video?.accent ?: presentation.lyricGlowColor)
+    val current = rememberPreparedArtwork(source, effect, cache, moving = video != null)?.artwork
     var lastMix by remember { mutableStateOf<PlayerMix?>(null) }
     // The audio event can expire before Compose renders a frame for the finish.
     // Once playback is on the incoming track, complete the last observed sweep.
@@ -347,14 +348,14 @@ private data class PreparedArtwork(val input: MixArtwork, val artwork: Immersive
 
 @Composable
 private fun rememberPreparedArtwork(input: MixArtwork?, effect: RuntimeEffect,
-    cache: LinkedHashMap<ImageBitmap, ImmersiveCover?>): PreparedArtwork? {
+    cache: LinkedHashMap<ImageBitmap, ImmersiveCover?>, moving: Boolean = false): PreparedArtwork? {
     var current by remember { mutableStateOf<PreparedArtwork?>(null) }
-    LaunchedEffect(input) {
+    LaunchedEffect(input, moving) {
         if (input == null) return@LaunchedEffect
         val image = input.image
         val cover = if (image == null || cache.containsKey(image)) cache[image] else {
             val prepared = try {
-                withContext(Dispatchers.Default) { prepareImmersiveCover(image) { ensureActive() } }
+                withContext(Dispatchers.Default) { prepareImmersiveCover(image, moving) { ensureActive() } }
             } catch (cancelled: CancellationException) {
                 throw cancelled
             } catch (failure: Exception) {
@@ -404,7 +405,8 @@ internal fun rememberImmersiveArtworkLayers(artwork: ImmersiveArtwork, reducedMo
 
 @Composable
 internal fun ImmersivePlayerBackground(layers: List<ImmersiveArtworkLayer>, anchor: Rect,
-    tones: List<ImmersiveBackdropTone?>, toneMask: ImmersiveToneMask, coverage: Float = 1f) {
+    tones: List<ImmersiveBackdropTone?>, toneMask: ImmersiveToneMask, coverage: Float = 1f,
+    video: AnimatedPlayerCover? = null) {
     val renderers = layers.map { (artwork) ->
         key(artwork) {
             val renderer = remember(artwork.effect, artwork.cover) { ImmersiveCoverRenderer(artwork.effect, artwork.cover) }
@@ -426,8 +428,9 @@ internal fun ImmersivePlayerBackground(layers: List<ImmersiveArtworkLayer>, anch
                 val weight = layers[index].weight * weightScale
                 covered += weight
                 val opacity = (weight / covered).coerceIn(0f, 1f)
+                val frame = video?.takeIf { it.poster === layers[index].artwork.cover.original }?.frame
                 renderers[index].draw(canvas.skiaCanvas, size.width, size.height, bounds, tones[index], opacity = opacity,
-                    regionBlend = toneMask)
+                    regionBlend = toneMask, video = frame)
             }
         }
     }

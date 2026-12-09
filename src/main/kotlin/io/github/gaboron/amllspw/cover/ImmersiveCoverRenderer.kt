@@ -14,7 +14,7 @@ import org.jetbrains.skia.SamplingMode
 import org.jetbrains.skia.Shader
 
 /** Draws the cover and its extension in one coordinate system as the layout moves or resizes. */
-internal class ImmersiveCoverRenderer(effect: RuntimeEffect, cover: ImmersiveCover) : AutoCloseable {
+internal class ImmersiveCoverRenderer(effect: RuntimeEffect, private val cover: ImmersiveCover) : AutoCloseable {
     private data class Frame(val anchor: Rect, val tone: ImmersiveBackdropTone?, val textRegions: List<PageRect>?,
         val height: Float, val regionBlend: ImmersiveToneMask?)
 
@@ -22,9 +22,12 @@ internal class ImmersiveCoverRenderer(effect: RuntimeEffect, cover: ImmersiveCov
     private val paint = Paint()
     private var frame: Frame? = null
     private var shader: Shader? = null
+    private var videoFrame: ImageBitmap = cover.original
 
     init {
         installTexture("original", cover.original)
+        installTexture("movingArt", cover.original)
+        builder.uniform("motionCover", if (cover.moving) 1f else 0f)
         installTexture("surround", cover.surround)
         installTexture("detailMask", cover.detailMask)
         installTexture("ambient", cover.ambient)
@@ -47,9 +50,16 @@ internal class ImmersiveCoverRenderer(effect: RuntimeEffect, cover: ImmersiveCov
     }
 
     fun draw(canvas: Canvas, width: Float, height: Float, anchor: Rect, tone: ImmersiveBackdropTone? = null,
-        opacity: Float = 1f, textRegions: List<PageRect>? = null, regionBlend: ImmersiveToneMask? = null) {
+        opacity: Float = 1f, textRegions: List<PageRect>? = null, regionBlend: ImmersiveToneMask? = null,
+        video: ImageBitmap? = null) {
         val next = Frame(anchor, tone, textRegions, height, regionBlend)
-        if (frame != next) {
+        val image = video?.takeIf { cover.moving && it.width == cover.original.width && it.height == cover.original.height }
+            ?: cover.original
+        if (frame != next || videoFrame !== image) {
+            if (videoFrame !== image) {
+                installTexture("movingArt", image)
+                videoFrame = image
+            }
             val replacement = makeShader(next)
             paint.shader = replacement
             shader?.close()
@@ -79,6 +89,7 @@ internal class ImmersiveCoverRenderer(effect: RuntimeEffect, cover: ImmersiveCov
     companion object {
         fun makeEffect(): RuntimeEffect = RuntimeEffect.makeForShader("""
             uniform shader original;
+            uniform shader movingArt;
             uniform shader surround;
             uniform shader detailMask;
             uniform shader ambient;
@@ -89,6 +100,7 @@ internal class ImmersiveCoverRenderer(effect: RuntimeEffect, cover: ImmersiveCov
             uniform float3 profile;
             uniform float3 ground;
             uniform float hasAdaptiveEdges;
+            uniform float motionCover;
 
             float3 cellRandom(float2 cell) {
                 float3 h = fract(float3(cell.x, cell.y, cell.x) * float3(0.1031, 0.1030, 0.0973));
@@ -194,8 +206,13 @@ internal class ImmersiveCoverRenderer(effect: RuntimeEffect, cover: ImmersiveCov
                     // Let each edge merge into the same color field that surrounds
                     // it. The product also rounds the join where two edges meet.
                     float2 feather = smoothstep(float2(0.0), float2(0.13), 0.5 - abs(p));
-                    weight = matte.r * feather.x * feather.y;
-                    half4 cover = original.eval(crop.xy + uv * crop.zw);
+                    weight = mix(matte.r, 1.0, motionCover) * feather.x * feather.y;
+                    float2 source = crop.xy + uv * crop.zw;
+                    half4 cover = original.eval(source);
+                    if (motionCover > 0.0) {
+                        // Keep the first frame at the seam while motion plays in the center.
+                        cover = mix(cover, movingArt.eval(source), 1.0 - smoothstep(0.37, 0.49, radius));
+                    }
                     coverColor = cover.rgb + half3(9.0 / 255.0) * (1.0 - cover.a);
                     if (weight >= 1.0) return half4(coverColor, 1.0);
                 }

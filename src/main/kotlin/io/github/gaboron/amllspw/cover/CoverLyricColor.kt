@@ -10,14 +10,16 @@ import kotlin.math.PI
 internal object CoverLyricColor {
     data class Accent(val foreground: Int, val glow: Int)
 
-    fun dominant(image: BufferedImage): Int? {
+    fun dominant(image: BufferedImage): Int? = dominant(image.width, image.height, image::getRGB)
+
+    fun dominant(width: Int, height: Int, pixel: (Int, Int) -> Int): Int? {
         val families = Array(24) { Accumulator() }
         val neutral = Accumulator()
         val all = Accumulator()
         // Bound this once-per-cover scan; large original artwork need not be visited pixel by pixel.
-        val step = ((maxOf(image.width, image.height) + 95) / 96).coerceAtLeast(1)
-        for (y in 0 until image.height step step) for (x in 0 until image.width step step) {
-            val color = Color(image.getRGB(x, y), true)
+        val step = ((maxOf(width, height) + 95) / 96).coerceAtLeast(1)
+        for (y in 0 until height step step) for (x in 0 until width step step) {
+            val color = Color(pixel(x, y), true)
             if (color.alpha < 128) continue
             val lab = OklabColor.fromRgb(color.rgb)
             all.add(lab)

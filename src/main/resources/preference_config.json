@@ -41,6 +41,10 @@
           "summary": "参考 AMLL Player 重新排布封面、曲目信息、播放控制和歌词；关闭可恢复原版。入口不可用时保留原版播放页。"
         },
         {
+          "type": "switch", "key": "animated_cover", "title": "显示动态封面", "default_value": false,
+          "summary": "仅在重构播放页且有现成的封面视频时生效。请在歌曲旁放置同名视频（如 歌曲.cover.mp4），或由其他插件提供文件。插件不会自动生成动态封面。"
+        },
+        {
           "type": "switch", "key": "immersive_cover", "title": "沉浸式封面", "default_value": false,
           "summary": "将封面与取自原图的底色和细纹理衔接，延展至全屏。仅在重构播放页中生效。"
         },

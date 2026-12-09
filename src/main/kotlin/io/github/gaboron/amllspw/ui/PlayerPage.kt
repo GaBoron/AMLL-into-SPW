@@ -75,8 +75,11 @@ internal fun PlayerPage(presentation: LyricsPresentation, options: RenderOptions
     val lyricVisibility by animateFloatAsState(if (hiddenLyrics) 0f else 1f,
         if (options.reducedMotion) snap() else tween(560, easing = FastOutSlowInEasing))
     val activeMix = mix?.takeIf { !options.reducedMotion && it.contains(presentation.trackKey) }
+    val video = rememberAnimatedPlayerCover(presentation.trackKey,
+        presentation.animatedCover.takeIf { options.animatedCover && activeMix == null },
+        options.reducedMotion)
     val immersive = if (options.immersiveCover)
-        rememberPlayerImmersiveArtwork(presentation, activeMix, options.reducedMotion) else PlayerImmersiveArtwork()
+        rememberPlayerImmersiveArtwork(presentation, activeMix, options.reducedMotion, video) else PlayerImmersiveArtwork()
     val immersiveLayers = immersive.layers
     val showsFlow = immersiveLayers.isEmpty() || immersive.reveal?.needsBackground == true
     val canDisturbFlow = showsFlow && pageExpanded && options.enhancedFlow && !options.reducedMotion
@@ -127,7 +130,7 @@ internal fun PlayerPage(presentation: LyricsPresentation, options: RenderOptions
                         reveal = immersive.reveal, lyricsHidden = hiddenLyrics,
                         centeredInstrumental = centeredInstrumental)
                 } else null
-                val ink = palette?.ink ?: rememberFlowInk(presentation, options.coloredLyrics)
+                val ink = palette?.ink ?: rememberFlowInk(presentation, options.coloredLyrics, video?.accent)
                 if (onBackgroundDarkChanged != null) {
                     val darkBackground = inkLuminance(ink.primary) >= .5
                     SideEffect { onBackgroundDarkChanged(darkBackground) }
@@ -137,11 +140,12 @@ internal fun PlayerPage(presentation: LyricsPresentation, options: RenderOptions
                     .background(Color.Black)) {
                     if (showsFlow)
                         PlayerBackground(presentation, options.reducedMotion, options.enhancedFlow, flowPointer,
-                            spectrum.takeIf { flowBass }, readPlayback)
+                            spectrum.takeIf { flowBass }, video?.poster, readPlayback)
                     if (palette != null) {
                         if (immersive.reveal != null) ImmersivePlayerReveal(immersive.reveal, cover, settledCover, style,
                             lyricVisibility <= .001f || lyricVisibility >= .999f, palette, lyricVisibility)
-                        else ImmersivePlayerBackground(immersiveLayers, cover, palette.tones, palette.toneMask(lyricVisibility))
+                        else ImmersivePlayerBackground(immersiveLayers, cover, palette.tones, palette.toneMask(lyricVisibility),
+                            video = video)
                     }
                 }
                 val menu: @Composable () -> Unit = {
@@ -160,7 +164,7 @@ internal fun PlayerPage(presentation: LyricsPresentation, options: RenderOptions
                     PlayerArtwork(presentation, coverSlot, viewportHeight = style.height, coverSize = cover.width,
                         onPlayback = readPlayback, reducedMotion = options.reducedMotion, direction = coverDirection,
                         toggleLabel = toggleLabel, onToggleLyrics = toggleLyrics, mix = activeMix.takeUnless { options.immersiveCover },
-                        mixOverflow = (mixRight - cover.right).coerceAtLeast(0f))
+                        mixOverflow = (mixRight - cover.right).coerceAtLeast(0f), video = video)
                 }
                 if (!style.vertical || movement > .001f) {
                     val controlsWidth = if (style.vertical) style.width - style.edge * 2f else style.coverSize

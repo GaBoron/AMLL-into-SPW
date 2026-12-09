@@ -2,7 +2,7 @@ package io.github.gaboron.amllspw.interop
 
 import javax.management.ObjectName
 
-/** The active playback identity used to scope footer contributions. */
+/** The active playback identity used to scope plugin contributions. */
 internal sealed interface PlaybackIdentity {
     data class Host(val media: TrackIdentity) : PlaybackIdentity
 

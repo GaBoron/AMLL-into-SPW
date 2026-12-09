@@ -50,6 +50,10 @@
 
 SPW 提供 [Workshop API 0.1.0-dev24](https://github.com/Moriafly/spw-workshop-api/tree/0.1.0-dev24)、PF4J、Kotlin 标准库、Compose Desktop、Skia 和 [Salt UI 3.1.0-alpha02](https://github.com/Moriafly/SaltUI/tree/3.1.0-alpha02)。源码归档附带 [Gradle Wrapper](https://docs.gradle.org/current/userguide/gradle_wrapper.html)，适用 [Apache-2.0](licenses/Apache-2.0.txt)。
 
+### 封面视频解码
+
+[FFmpeg](https://ffmpeg.org/) 作为独立程序用于本地封面视频解码。插件在 `classes/native/ffmpeg/` 分发 Windows 和 Linux x64 二进制，适用 [LGPL-2.1-or-later](licenses/LGPL-2.1.txt)。构建所用的 [FFmpeg 源码](https://github.com/FFmpeg/FFmpeg/archive/46d899d7a02bc63237472cc4897258d5ddf274ac.tar.gz) 可配合[构建脚本](native/ffmpeg/build.sh)和 [Windows 链接补丁](native/ffmpeg/windows-zig.patch)重建。使用 Bash、GNU Make、GNU Binutils 和 Zig 0.15.2。Windows 构建先在 FFmpeg 源码目录运行 `patch -p1` 应用链接补丁，再运行 `bash native/ffmpeg/build.sh windows-x64 <FFmpeg 源码目录> <构建目录>`。Linux 构建使用 `linux-x64` 参数。用随包源码归档重新打包时，将两个目标的产物分别放入 `src/main/resources/native/ffmpeg/windows-x64/ffmpeg.exe` 和 `src/main/resources/native/ffmpeg/linux-x64/ffmpeg`。随包保留 [Zig](licenses/ffmpeg/zig.txt)、[MinGW-w64](licenses/ffmpeg/mingw-w64.txt) 和 [musl](licenses/ffmpeg/musl.txt) 的许可。
+
 ### 数据与字体
 
 | 随插件分发的资源 | 来源与版权 | 许可证 |

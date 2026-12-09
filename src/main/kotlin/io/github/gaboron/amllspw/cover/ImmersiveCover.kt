@@ -21,13 +21,15 @@ internal class ImmersiveCover(
     val material: ImageBitmap,
     val surroundings: List<Int>,
     val profile: CoverBackdropProfile,
+    val moving: Boolean = false,
 )
 
-internal fun prepareImmersiveCover(artwork: ImageBitmap, checkCancellation: () -> Unit): ImmersiveCover {
+internal fun prepareImmersiveCover(artwork: ImageBitmap, moving: Boolean = false,
+    checkCancellation: () -> Unit): ImmersiveCover {
     val bounds = Rect.makeWH(artwork.width.toFloat(), artwork.height.toFloat())
     val fullSource = sampleCover(artwork, bounds)
     // Keep the established matte treatment for square covers. Rectangular artwork uses the entire source.
-    val crop = if (artwork.width == artwork.height) trimCoverMatte(bounds, fullSource) else bounds
+    val crop = if (!moving && artwork.width == artwork.height) trimCoverMatte(bounds, fullSource) else bounds
     val source = if (crop == bounds) fullSource else sampleCover(artwork, crop)
     val initialField = CoverColorField(source)
     val profile = coverBackdropProfile(source)
@@ -57,7 +59,7 @@ internal fun prepareImmersiveCover(artwork: ImageBitmap, checkCancellation: () -
     val surroundings = listOf(surroundColor(middle, near), surroundColor(far, middle),
         surroundColor(middle, far), surroundColor(near, middle))
     return ImmersiveCover(artwork, crop, colors, coverBitmap(COVER_SAMPLE_SIZE, COVER_SAMPLE_SIZE, matte.mask),
-        ambient, adaptiveEdges, material, surroundings, profile)
+        ambient, adaptiveEdges, material, surroundings, profile, moving)
 }
 
 private fun coverBitmap(width: Int, height: Int, pixels: IntArray): ImageBitmap =

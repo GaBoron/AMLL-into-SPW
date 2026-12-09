@@ -20,6 +20,7 @@ internal data class RenderOptions(
     val automaticVocalRoles: Boolean = false,
     val rebuildPlayerPage: Boolean = false,
     val immersiveCover: Boolean = false,
+    val animatedCover: Boolean = false,
     val enhancedFlow: Boolean = false,
     val flowMouseDisturbance: Boolean = false,
     val flowBassDisturbance: Boolean = false,

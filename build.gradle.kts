@@ -64,9 +64,14 @@ val readmeFiles = copySpec {
 val sourceArchive = tasks.register<Zip>("sourceArchive") {
     archiveFileName.set("amll-into-spw-${project.version}-source.zip")
     destinationDirectory.set(layout.buildDirectory.dir("distributions"))
-    from("src/main") { into("src/main") }
+    from("src/main") {
+        into("src/main")
+        // The installable package already carries both decoder executables.
+        exclude("resources/native/ffmpeg/**")
+    }
     from("test") { into("test") }
     from("gradle") { into("gradle") }
+    from("native/ffmpeg") { into("native/ffmpeg") }
     from("docs") { into("docs") }
     from("licenses") { into("licenses") }
     from("build.gradle.kts", "settings.gradle.kts", "gradle.properties", "gradlew", "gradlew.bat", ".gitignore", "LICENSE", "THIRD_PARTY_NOTICES.md")

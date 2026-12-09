@@ -13,9 +13,12 @@ import androidx.compose.ui.graphics.drawscope.drawIntoCanvas
 import androidx.compose.ui.graphics.skiaCanvas
 import androidx.compose.ui.graphics.toArgb
 import io.github.gaboron.amllspw.cover.ImmersiveInk
+import io.github.gaboron.amllspw.cover.blurredCoverArtwork
 import io.github.gaboron.amllspw.cover.immersiveInkFamilies
 import io.github.gaboron.amllspw.cover.immersivePagePalette
 import io.github.gaboron.amllspw.timeline.PlaybackClock
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 
 private const val ENHANCED_PLAYING_SPEED = 1.45
 private const val ENHANCED_PAUSED_SPEED = 0.36
@@ -27,8 +30,8 @@ private val flowBackdropBounds = listOf(intArrayOf(0xff000000.toInt(), 0xff68686
 private data class FlowCover(val standard: ImageBitmap?, val enhanced: ImageBitmap?, val palette: List<Int>)
 
 @Composable
-internal fun rememberFlowInk(presentation: LyricsPresentation, colored: Boolean): ImmersiveInk {
-    val accent = presentation.lyricGlowColor
+internal fun rememberFlowInk(presentation: LyricsPresentation, colored: Boolean, videoAccent: Int? = null): ImmersiveInk {
+    val accent = videoAccent ?: presentation.lyricGlowColor
     val colors = presentation.palette
     return remember(colored, accent, colors) {
         val families = if (colored) immersiveInkFamilies(accent, colors.toIntArray()) else emptyList()
@@ -43,6 +46,7 @@ internal fun PlayerBackground(
     presentation: LyricsPresentation, reducedMotion: Boolean, enhancedFlow: Boolean,
     pointer: ArtworkFlowFluid? = null,
     bassSpectrum: PlayerSpectrumMotion? = null,
+    videoPoster: ImageBitmap? = null,
     onPlayback: () -> PlaybackClock.Sample,
 ) {
     val readPlayback by rememberUpdatedState(onPlayback)
@@ -52,7 +56,14 @@ internal fun PlayerBackground(
     LaunchedEffect(requestedCover, presentation.artworkLoading) {
         if (!presentation.artworkLoading) cover = requestedCover
     }
-    val artwork = if (enhancedFlow) cover.enhanced ?: cover.standard else cover.standard
+    // As in AMLL's mesh renderer, the background samples the video once and moves its own color field.
+    val videoTexture = remember(videoPoster, enhancedFlow) { mutableStateOf<ImageBitmap?>(null) }
+    LaunchedEffect(videoPoster, enhancedFlow) {
+        if (videoPoster != null) videoTexture.value = withContext(Dispatchers.Default) {
+            runCatching { blurredCoverArtwork(videoPoster, enhancedFlow) }.getOrNull()
+        }
+    }
+    val artwork = videoTexture.value ?: if (enhancedFlow) cover.enhanced ?: cover.standard else cover.standard
     val effect = ArtworkFlowRenderer.shader.rememberValue()
     val flow = remember(effect) { effect?.let { runCatching { ArtworkFlowRenderer(it) }.getOrNull() } }
     val fallbackColors = if (flow == null) List(4) { index ->

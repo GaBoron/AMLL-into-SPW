@@ -6,6 +6,7 @@ import io.github.gaboron.amllspw.lyrics.InstrumentalLyrics
 import io.github.gaboron.amllspw.poetry.Poem
 import io.github.gaboron.amllspw.footer.FooterContribution
 import androidx.compose.ui.graphics.ImageBitmap
+import io.github.gaboron.amllspw.cover.AnimatedCoverSource
 
 internal data class LyricsPresentation(
     val trackKey: String = "",
@@ -17,6 +18,7 @@ internal data class LyricsPresentation(
     val artwork: ImageBitmap? = null,
     val backgroundArtwork: ImageBitmap? = null,
     val enhancedBackgroundArtwork: ImageBitmap? = null,
+    val animatedCover: AnimatedCoverSource? = null,
     val artworkLoading: Boolean = false,
     val externalPlayback: Boolean = false,
     val transportAvailable: Boolean = true,

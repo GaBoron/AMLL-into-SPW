@@ -3,12 +3,15 @@ package io.github.gaboron.amllspw.host
 import com.xuncorp.spw.workshop.api.PlaybackExtensionPoint
 import com.xuncorp.spw.workshop.api.WorkshopApi
 import com.xuncorp.spw.workshop.api.PluginPermission
+import io.github.gaboron.amllspw.cover.AnimatedCoverSource
 import io.github.gaboron.amllspw.lyrics.*
 import io.github.gaboron.amllspw.timeline.PlaybackClock
 import io.github.gaboron.amllspw.interop.TrackIdentity
 import io.github.gaboron.amllspw.interop.localMediaPath
 import io.github.gaboron.amllspw.interop.TtmlInbox
 import io.github.gaboron.amllspw.interop.FooterInbox
+import io.github.gaboron.amllspw.interop.CoverInbox
+import io.github.gaboron.amllspw.interop.CoverReceiver
 import io.github.gaboron.amllspw.interop.PlaybackIdentity
 import io.github.gaboron.amllspw.ui.LyricsPresentation
 import io.github.gaboron.amllspw.ui.MixArtwork
@@ -69,8 +72,10 @@ internal class AmllRuntime(val pluginId: String) : AutoCloseable {
     private val languageReader = AudioLanguageReader()
     private var audioLanguages: List<String> = emptyList()
     private val inbox = TtmlInbox()
-    private val footerInbox = FooterInbox(::currentFooterIdentity)
+    private val footerInbox = FooterInbox(::currentPlaybackIdentity)
     val footerReceiver = FooterReceiver(footerInbox, { isActive }, { enqueue(::refreshFooter) })
+    private val coverInbox = CoverInbox(::currentPlaybackIdentity)
+    val coverReceiver = CoverReceiver(coverInbox, { isActive }, { enqueue(::refreshAnimatedCover) })
     private val poems by lazy { TrackPoems(PoetryCatalog.load()) }
     private var localDocument: LyricDocument? = null
     @Volatile private var closed = false
@@ -301,16 +306,33 @@ internal class AmllRuntime(val pluginId: String) : AutoCloseable {
         val media = selectedMedia ?: return
         val current = mutablePresentation.value
         if (current.trackKey != mediaKey(media)) return
-        val footer = footerInbox.current(footerIdentityFor(media))
+        val footer = footerInbox.current(playbackIdentityFor(media))
         if (!closed && current.footer != footer) mutablePresentation.compareAndSet(current, current.copy(footer = footer))
     }
 
-    private fun currentFooterIdentity(): PlaybackIdentity? = runCatching {
+    private fun refreshAnimatedCover() {
+        val media = selectedMedia ?: return
+        val current = mutablePresentation.value
+        if (current.trackKey != mediaKey(media)) return
+        val source = animatedCoverFor(media)
+        if (!closed && current.animatedCover != source)
+            mutablePresentation.compareAndSet(current, current.copy(animatedCover = source))
+    }
+
+    private fun animatedCoverFor(media: PlaybackExtensionPoint.MediaItem): AnimatedCoverSource? {
+        val identity = playbackIdentityFor(media)
+        val submission = coverInbox.current(identity)
+        val audio = (identity as? PlaybackIdentity.Host)?.media?.path?.let(::localMediaPath)
+        if (audio == null && submission == null) return null
+        return AnimatedCoverSource(audio, submission?.video, submission?.revision ?: 0L)
+    }
+
+    private fun currentPlaybackIdentity(): PlaybackIdentity? = runCatching {
         if (closed) return null
         external.snapshot()?.identity ?: hostMediaItem()?.let { PlaybackIdentity.Host(hostIdentityFor(it)) }
     }.getOrNull()
 
-    private fun footerIdentityFor(media: PlaybackExtensionPoint.MediaItem): PlaybackIdentity =
+    private fun playbackIdentityFor(media: PlaybackExtensionPoint.MediaItem): PlaybackIdentity =
         externalTrack?.identity ?: PlaybackIdentity.Host(hostIdentityFor(media))
 
     private fun currentIdentity(): TrackIdentity? = runCatching {
@@ -362,12 +384,13 @@ internal class AmllRuntime(val pluginId: String) : AutoCloseable {
             durationMs = media.duration.coerceAtLeast(0),
             artwork = colors?.artwork, backgroundArtwork = colors?.backgroundArtwork,
             enhancedBackgroundArtwork = colors?.enhancedBackgroundArtwork,
+            animatedCover = animatedCoverFor(media),
             artworkLoading = !ready, externalPlayback = externalTrack != null,
             transportAvailable = externalTrack?.let(external::supportsTransport) ?: true,
             palette = colors?.palette ?: previous.palette,
             lyricColor = colors?.lyric ?: if (ready) 0xffffffff.toInt() else previous.lyricColor,
             lyricGlowColor = colors?.glow ?: if (ready) 0xffffffff.toInt() else previous.lyricGlowColor,
-            footer = footerInbox.current(footerIdentityFor(media)))
+            footer = footerInbox.current(playbackIdentityFor(media)))
         artwork.thenAccept { loaded -> enqueue { applyCover(media, next, artworkKey, loaded) } }
         localDocument = audio?.let { runCatching { local.readTtml(it) }.getOrNull() }
         if (closed) return
@@ -416,7 +439,7 @@ internal class AmllRuntime(val pluginId: String) : AutoCloseable {
         val offset = remoteLyrics?.offsetMs ?: if (native != null && native === received?.document) received.offsetMs else 0
         if (!closed && currentIdentity()?.matches(identityFor(media)) == true) {
             val next = current.copy(document = document, offsetMs = offset,
-                footer = footerInbox.current(footerIdentityFor(media)),
+                footer = footerInbox.current(playbackIdentityFor(media)),
                 loading = !followsHost && document.lines.isEmpty() && current.loading && !hostUpdated)
             mutablePresentation.value = next.copy(poem = if (next.isInstrumental) poems.forTrack(key) else null)
         }
@@ -460,6 +483,7 @@ internal class AmllRuntime(val pluginId: String) : AutoCloseable {
         hostLyricsAvailability.reset()
         audioLanguages = emptyList()
         footerInbox.current(null)
+        coverInbox.current(null)
         if (currentIdentity() == null) clock.clear()
         if (!closed) mutablePresentation.value = LyricsPresentation()
     }
@@ -481,6 +505,6 @@ internal class AmllRuntime(val pluginId: String) : AutoCloseable {
         mutablePresentation.value = LyricsPresentation()
         closePluginResources(AutoCloseable { seekWorker.shutdownNow() }, AutoCloseable { worker.shutdownNow() },
             externalArtwork, covers,
-            AutoCloseable { inbox.close() }, AutoCloseable { footerInbox.close() }, preferences)
+            AutoCloseable { inbox.close() }, footerInbox, coverInbox, preferences)
     }
 }

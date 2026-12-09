@@ -4,6 +4,7 @@ import com.xuncorp.spw.workshop.api.*
 import com.xuncorp.spw.workshop.api.hook.HookHandle
 import io.github.gaboron.amllspw.interop.TtmlBridge
 import io.github.gaboron.amllspw.interop.FooterBridge
+import io.github.gaboron.amllspw.interop.CoverBridge
 
 @OptIn(UnstableSpwWorkshopApi::class)
 class AmllPlugin(context: PluginContext) : SpwPlugin(context) {
@@ -13,6 +14,7 @@ class AmllPlugin(context: PluginContext) : SpwPlugin(context) {
     private var active: AmllRuntime? = null
     private var bridge: TtmlBridge? = null
     private var footerBridge: FooterBridge? = null
+    private var coverBridge: CoverBridge? = null
     private var cleanupFailure: Throwable? = null
 
     @OptIn(UnstableSpwWorkshopApi::class)
@@ -68,6 +70,7 @@ class AmllPlugin(context: PluginContext) : SpwPlugin(context) {
             current = created
             bridge = TtmlBridge(TtmlReceiver(created))
             footerBridge = FooterBridge(created.footerReceiver)
+            coverBridge = CoverBridge(created.coverReceiver)
             created.start()
         } catch (e: Throwable) {
             release(created, e)
@@ -84,7 +87,8 @@ class AmllPlugin(context: PluginContext) : SpwPlugin(context) {
     private fun release(runtime: AmllRuntime, failure: Throwable? = null) {
         if (current === runtime) current = null
         active = null
-        val resources = arrayOf(runtime, footerBridge, bridge, playerHandle, mixHandle, handle)
+        val resources = arrayOf(runtime, coverBridge, footerBridge, bridge, playerHandle, mixHandle, handle)
+        coverBridge = null
         footerBridge = null
         bridge = null
         handle = null
