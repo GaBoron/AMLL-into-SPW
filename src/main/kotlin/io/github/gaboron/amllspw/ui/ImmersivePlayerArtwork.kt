@@ -207,12 +207,15 @@ internal val immersiveRevealShader = PlayerRenderResource(ImmersiveRevealRendere
 
 @Composable
 internal fun rememberPlayerImmersiveArtwork(presentation: LyricsPresentation, mix: PlayerMix?,
-    reducedMotion: Boolean, video: AnimatedPlayerCover? = null): PlayerImmersiveArtwork {
+    reducedMotion: Boolean, video: AnimatedPlayerCover? = null, coverPending: Boolean = false): PlayerImmersiveArtwork {
     val effect = immersivePlayerShader.rememberValue() ?: return PlayerImmersiveArtwork()
     val cache = remember { LinkedHashMap<ImageBitmap, ImmersiveCover?>(4, .75f, true) }
-    val source = if (presentation.artworkLoading && video == null) null
-        else MixArtwork(video?.poster ?: presentation.artwork, video?.accent ?: presentation.lyricGlowColor)
-    val current = rememberPreparedArtwork(source, effect, cache, moving = video != null)?.artwork
+    val source = when {
+        video != null -> MixArtwork(video.poster, video.accent, moving = true)
+        coverPending || presentation.artworkLoading -> null
+        else -> MixArtwork(presentation.artwork, presentation.lyricGlowColor)
+    }
+    val current = rememberPreparedArtwork(source, effect, cache)?.artwork
     var lastMix by remember { mutableStateOf<PlayerMix?>(null) }
     // The audio event can expire before Compose renders a frame for the finish.
     // Once playback is on the incoming track, complete the last observed sweep.
@@ -348,14 +351,14 @@ private data class PreparedArtwork(val input: MixArtwork, val artwork: Immersive
 
 @Composable
 private fun rememberPreparedArtwork(input: MixArtwork?, effect: RuntimeEffect,
-    cache: LinkedHashMap<ImageBitmap, ImmersiveCover?>, moving: Boolean = false): PreparedArtwork? {
+    cache: LinkedHashMap<ImageBitmap, ImmersiveCover?>): PreparedArtwork? {
     var current by remember { mutableStateOf<PreparedArtwork?>(null) }
-    LaunchedEffect(input, moving) {
+    LaunchedEffect(input) {
         if (input == null) return@LaunchedEffect
         val image = input.image
         val cover = if (image == null || cache.containsKey(image)) cache[image] else {
             val prepared = try {
-                withContext(Dispatchers.Default) { prepareImmersiveCover(image, moving) { ensureActive() } }
+                withContext(Dispatchers.Default) { prepareImmersiveCover(image, input.moving) { ensureActive() } }
             } catch (cancelled: CancellationException) {
                 throw cancelled
             } catch (failure: Exception) {

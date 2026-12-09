@@ -2,77 +2,70 @@ package io.github.gaboron.amllspw.ui
 
 import androidx.compose.runtime.*
 import androidx.compose.ui.graphics.ImageBitmap
-import androidx.compose.ui.graphics.asSkiaBitmap
 import io.github.gaboron.amllspw.cover.AnimatedCoverSource
-import io.github.gaboron.amllspw.cover.CoverFfmpeg
-import io.github.gaboron.amllspw.cover.CoverLyricColor
-import io.github.gaboron.amllspw.cover.CoverVideo
-import io.github.gaboron.amllspw.cover.CoverVideoDecoder
-import kotlinx.coroutines.CancellationException
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.channels.Channel
-import kotlinx.coroutines.coroutineScope
-import kotlinx.coroutines.launch
-import kotlinx.coroutines.withContext
-import kotlinx.coroutines.withTimeoutOrNull
+import io.github.gaboron.amllspw.cover.CoverPoster
+import io.github.gaboron.amllspw.cover.findCoverPoster
+import io.github.gaboron.amllspw.cover.readCoverFrames
+import io.github.gaboron.amllspw.cover.receiveCoverFrame
+import kotlinx.coroutines.flow.first
+
+internal sealed interface CoverPreview {
+    data object Loading : CoverPreview
+    data object Unavailable : CoverPreview
+    data class Ready(val cover: CoverPoster) : CoverPreview
+}
 
 internal class AnimatedPlayerCover(val poster: ImageBitmap, val accent: Int) {
-    // Read the moving frame only in the cover draw/composition scope. Background preparation uses the poster.
+    // Read the moving frame only in the cover. The other layers use its stable poster.
     var frame by mutableStateOf(poster)
 }
 
 @Composable
-internal fun rememberAnimatedPlayerCover(trackKey: String, source: AnimatedCoverSource?, still: Boolean): AnimatedPlayerCover? {
-    if (source == null) return null
-    var cover by remember(trackKey, source, still) { mutableStateOf<AnimatedPlayerCover?>(null) }
-    LaunchedEffect(trackKey, source, still) {
-        val candidates = withContext(Dispatchers.IO) {
-            (source.audio?.let(CoverVideo::sidecars).orEmpty() + listOfNotNull(source.submitted)).distinct()
+internal fun rememberCoverPreview(trackKey: String, source: AnimatedCoverSource?, expanded: Boolean): CoverPreview {
+    if (source == null) return CoverPreview.Unavailable
+    var preview by remember(trackKey, source) { mutableStateOf<CoverPreview>(CoverPreview.Loading) }
+    var checkedExpanded by remember(trackKey, source) { mutableStateOf<Boolean?>(null) }
+    val visible by rememberUpdatedState(expanded)
+    // Preserve the ready poster on open while checking for sidecar edits.
+    LaunchedEffect(trackKey, source) {
+        while (true) {
+            val checked = visible
+            val poster = findCoverPoster(source, (preview as? CoverPreview.Ready)?.cover)
+            checkedExpanded = checked
+            preview = poster?.let(CoverPreview::Ready) ?: CoverPreview.Unavailable
+            snapshotFlow { visible }.first { it != checked }
         }
-        if (candidates.isEmpty()) return@LaunchedEffect
-        val executable = withContext(Dispatchers.IO) { CoverFfmpeg.executable } ?: return@LaunchedEffect
-        for (candidate in candidates) {
-            val complete = coroutineScope {
-                val decoder = CoverVideoDecoder()
-                val frames = Channel<ImageBitmap>(Channel.RENDEZVOUS)
-                val reader = launch(Dispatchers.IO) {
-                    try {
-                        decoder.start(executable, candidate, still)?.use { stream ->
-                            while (true) frames.send(CoverVideoDecoder.readFrame(stream) ?: break)
-                        }
-                    } catch (cancelled: CancellationException) {
-                        throw cancelled
-                    } catch (_: Exception) {
-                        // A bad file or decoder failure leaves the ordinary artwork available.
-                    } finally {
-                        frames.close()
-                    }
-                }
-                try {
-                    val poster = withTimeoutOrNull(FRAME_TIMEOUT_MS) { frames.receiveCatching().getOrNull() }
-                        ?: return@coroutineScope false
-                    val accent = withContext(Dispatchers.Default) {
-                        CoverLyricColor.accent(CoverLyricColor.dominant(poster.width, poster.height,
-                            poster.asSkiaBitmap()::getColor)).glow
-                    }
-                    val playing = AnimatedPlayerCover(poster, accent)
-                    cover = playing
-                    if (still) return@coroutineScope true
-                    while (true) {
-                        playing.frame = withTimeoutOrNull(FRAME_TIMEOUT_MS) { frames.receiveCatching().getOrNull() }
-                            ?: break
-                    }
-                    cover = null
-                    false
-                } finally {
-                    decoder.close()
-                    reader.cancel()
-                }
-            }
-            if (complete) break
+    }
+    return if (preview == CoverPreview.Unavailable && checkedExpanded != expanded) CoverPreview.Loading else preview
+}
+
+internal fun CoverPreview.resolveArtwork(fallback: MixArtwork?): MixArtwork? = when (this) {
+    CoverPreview.Loading -> null
+    CoverPreview.Unavailable -> fallback
+    is CoverPreview.Ready -> MixArtwork(cover.image, cover.accent, moving = true)
+}
+
+@Composable
+internal fun rememberCoverMix(mix: PlayerMix, trackKey: String, current: CoverPreview, incoming: CoverPreview): PlayerMix? {
+    var held by remember(mix.sequence) { mutableStateOf<MixArtwork?>(null) }
+    val beforeHandoff = trackKey == mix.outgoingKey
+    val outgoing = if (beforeHandoff) current.resolveArtwork(mix.outgoingArtwork) ?: held else held
+    // When opening at handoff, the outgoing sleeve may never have been shown in this composition.
+    if (outgoing == null) return null
+    if (beforeHandoff) SideEffect { held = outgoing }
+    val upcoming = if (!beforeHandoff && current is CoverPreview.Ready) current else incoming
+    val fallback = if (!beforeHandoff && current == CoverPreview.Loading) null else mix.incomingArtwork
+    return mix.copy(outgoingArtwork = outgoing, incomingArtwork = upcoming.resolveArtwork(fallback))
+}
+
+@Composable
+internal fun rememberAnimatedPlayerCover(poster: CoverPoster?, still: Boolean): AnimatedPlayerCover? {
+    if (poster == null) return null
+    val cover = remember(poster, still) { AnimatedPlayerCover(poster.image, poster.accent) }
+    LaunchedEffect(poster, still) {
+        if (!still) readCoverFrames(poster.video, still = false) { frames ->
+            while (true) cover.frame = frames.receiveCoverFrame() ?: break
         }
     }
     return cover
 }
-
-private const val FRAME_TIMEOUT_MS = 5_000L

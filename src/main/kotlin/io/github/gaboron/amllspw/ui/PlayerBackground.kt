@@ -47,23 +47,29 @@ internal fun PlayerBackground(
     pointer: ArtworkFlowFluid? = null,
     bassSpectrum: PlayerSpectrumMotion? = null,
     videoPoster: ImageBitmap? = null,
+    coverPending: Boolean = false,
     onPlayback: () -> PlaybackClock.Sample,
 ) {
     val readPlayback by rememberUpdatedState(onPlayback)
     val activePointer by rememberUpdatedState(pointer)
     val requestedCover = FlowCover(presentation.backgroundArtwork, presentation.enhancedBackgroundArtwork, presentation.palette)
-    var cover by remember { mutableStateOf(requestedCover) }
-    LaunchedEffect(requestedCover, presentation.artworkLoading) {
-        if (!presentation.artworkLoading) cover = requestedCover
+    var cover by remember {
+        mutableStateOf(if (videoPoster == null && !coverPending) requestedCover else FlowCover(null, null, emptyList()))
     }
-    // As in AMLL's mesh renderer, the background samples the video once and moves its own color field.
-    val videoTexture = remember(videoPoster, enhancedFlow) { mutableStateOf<ImageBitmap?>(null) }
-    LaunchedEffect(videoPoster, enhancedFlow) {
-        if (videoPoster != null) videoTexture.value = withContext(Dispatchers.Default) {
-            runCatching { blurredCoverArtwork(videoPoster, enhancedFlow) }.getOrNull()
+    LaunchedEffect(requestedCover, presentation.artworkLoading, videoPoster, coverPending) {
+        if (coverPending) return@LaunchedEffect
+        if (videoPoster != null) {
+            // Keep the outgoing field until the new poster's textures are ready.
+            cover = withContext(Dispatchers.Default) {
+                val standard = runCatching { blurredCoverArtwork(videoPoster) }.getOrNull()
+                val enhanced = runCatching { blurredCoverArtwork(videoPoster, enhanced = true) }.getOrNull()
+                FlowCover(standard, enhanced, emptyList())
+            }
+        } else if (!presentation.artworkLoading) {
+            cover = requestedCover
         }
     }
-    val artwork = videoTexture.value ?: if (enhancedFlow) cover.enhanced ?: cover.standard else cover.standard
+    val artwork = if (enhancedFlow) cover.enhanced ?: cover.standard else cover.standard
     val effect = ArtworkFlowRenderer.shader.rememberValue()
     val flow = remember(effect) { effect?.let { runCatching { ArtworkFlowRenderer(it) }.getOrNull() } }
     val fallbackColors = if (flow == null) List(4) { index ->

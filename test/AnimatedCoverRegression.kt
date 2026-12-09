@@ -1,17 +1,31 @@
 package io.github.gaboron.amllspw.verify
 
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.ui.ExperimentalComposeUiApi
+import androidx.compose.ui.ImageComposeScene
+import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.asSkiaBitmap
 import io.github.gaboron.amllspw.cover.CoverFfmpeg
+import io.github.gaboron.amllspw.cover.AnimatedCoverSource
+import io.github.gaboron.amllspw.cover.CoverPoster
 import io.github.gaboron.amllspw.cover.CoverVideo
 import io.github.gaboron.amllspw.cover.CoverVideoDecoder
 import io.github.gaboron.amllspw.cover.ImmersiveCoverRenderer
+import io.github.gaboron.amllspw.cover.findCoverPoster
 import io.github.gaboron.amllspw.cover.prepareImmersiveCover
 import io.github.gaboron.amllspw.interop.CoverBridge
 import io.github.gaboron.amllspw.interop.CoverInbox
 import io.github.gaboron.amllspw.interop.CoverReceiver
 import io.github.gaboron.amllspw.interop.PlaybackIdentity
 import io.github.gaboron.amllspw.interop.TrackIdentity
+import io.github.gaboron.amllspw.timeline.PlaybackClock
+import io.github.gaboron.amllspw.ui.AmllPlayerStyle
+import io.github.gaboron.amllspw.ui.CoverPreview
+import io.github.gaboron.amllspw.ui.LyricsPresentation
+import io.github.gaboron.amllspw.ui.PlayerPage
+import io.github.gaboron.amllspw.ui.RenderOptions
+import kotlinx.coroutines.runBlocking
 import org.jetbrains.skia.Bitmap
 import org.jetbrains.skia.Rect
 import org.jetbrains.skia.Surface
@@ -63,7 +77,59 @@ internal fun verifyAnimatedCover() {
     }
     println("Animated cover: PAM frame colors, immersive motion and stable seam, submission ownership and identity expiry passed")
 
+    verifyCoverHandoff()
     System.getenv("AMLL_COVER_FIXTURE_DIR")?.let(::verifyBundledCoverDecoder)
+}
+
+@OptIn(ExperimentalComposeUiApi::class)
+private fun verifyCoverHandoff() {
+    val original = 0xffed2828.toInt()
+    val blue = 0xff143ae6.toInt()
+    val green = 0xff099f42.toInt()
+    val still = coverFrame(original)
+    val video = CoverVideo(Path.of("video.mp4"), "mov")
+    val first = CoverPreview.Ready(CoverPoster(video, coverFrame(blue), blue))
+    val second = CoverPreview.Ready(CoverPoster(video, coverFrame(green), green))
+    val center = AmllPlayerStyle(640f, 360f).cover(false).center
+    for (immersive in listOf(false, true)) {
+        val sceneState = mutableStateOf<Pair<LyricsPresentation, CoverPreview>>(
+            LyricsPresentation(trackKey = "a", artwork = still) to CoverPreview.Loading,
+        )
+        val scene = ImageComposeScene(width = 640, height = 360) {
+            val (presentation, cover) = sceneState.value
+            val options = RenderOptions(immersiveCover = immersive, animatedCover = true, reducedMotion = true)
+            PlayerPage(presentation, options, Modifier, onPlayback = { PlaybackClock.Sample(0, true, 0, 1f) },
+                onSeek = {}, onTransport = {}, coverPreview = cover, lyrics = {})
+        }
+        try {
+            var time = 0L
+            fun sample(): Int = scene.render(time.also { time += 16_666_667L }).use { image ->
+                Bitmap.makeFromImage(image).use { it.getColor(center.x.toInt(), center.y.toInt()) }
+            }
+            fun settle(expected: Int, rejected: Int) {
+                val deadline = System.nanoTime() + 4_000_000_000L
+                do {
+                    val color = sample()
+                    check(color != rejected) { "The unresolved cover flashed ($immersive)" }
+                    if (color == expected) return
+                    Thread.sleep(10L)
+                } while (System.nanoTime() < deadline)
+                error("The prepared cover never displayed ($immersive)")
+            }
+            check(sample() != original) { "The original artwork showed on the first frame ($immersive)" }
+            sceneState.value = sceneState.value.first to first
+            settle(blue, original)
+            sceneState.value = LyricsPresentation(trackKey = "b", artwork = still) to CoverPreview.Loading
+            repeat(10) { check(sample() == blue) { "The prior cover disappeared before the next poster was ready ($immersive)" } }
+            sceneState.value = sceneState.value.first to second
+            settle(green, original)
+            sceneState.value = LyricsPresentation(trackKey = "c", artwork = still) to CoverPreview.Unavailable
+            settle(original, blue)
+        } finally {
+            scene.close()
+        }
+    }
+    println("Animated cover handoff: no original artwork on open or during track changes in either layout")
 }
 
 private fun coverFrame(argb: Int): ImageBitmap {
@@ -84,6 +150,8 @@ private fun verifyBundledCoverDecoder(directory: String) {
     val audio = Path.of(directory).resolve("封面.test.flac")
     val cover = CoverVideo.sidecars(audio).first()
     check(cover.path.fileName.toString() == "封面.test.cover.MP4")
+    val prepared = runBlocking { findCoverPoster(AnimatedCoverSource(audio, null, 0L)) }
+    check(prepared?.video == cover && prepared.image.isRed())
     val track = PlaybackIdentity.Host(TrackIdentity("fixture", audio.toString()))
     val server = ManagementFactory.getPlatformMBeanServer()
     CoverInbox { track }.use { inbox ->

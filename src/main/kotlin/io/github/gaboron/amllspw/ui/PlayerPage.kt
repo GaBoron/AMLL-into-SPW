@@ -52,6 +52,8 @@ internal fun PlayerPage(presentation: LyricsPresentation, options: RenderOptions
     readSpectrum: () -> SpectrumFrame? = { null }, onSpectrumActive: () -> Unit = {}, onSpectrumIdle: () -> Unit = {},
     cornerControls: (@Composable (Float) -> Unit)? = null, mix: PlayerMix? = null,
     onBackgroundDarkChanged: ((Boolean) -> Unit)? = null,
+    coverPreview: CoverPreview = CoverPreview.Unavailable,
+    incomingCoverPreview: CoverPreview = CoverPreview.Unavailable,
     lyrics: @Composable () -> Unit) {
     val glassPopups = remember { PlayerGlassPopups() }
     val backdrop = rememberLayerBackdrop()
@@ -74,12 +76,22 @@ internal fun PlayerPage(presentation: LyricsPresentation, options: RenderOptions
     LaunchedEffect(presentation.trackKey) { if (skipIntent === usedIntent) skipIntent = null }
     val lyricVisibility by animateFloatAsState(if (hiddenLyrics) 0f else 1f,
         if (options.reducedMotion) snap() else tween(560, easing = FastOutSlowInEasing))
-    val activeMix = mix?.takeIf { !options.reducedMotion && it.contains(presentation.trackKey) }
-    val video = rememberAnimatedPlayerCover(presentation.trackKey,
-        presentation.animatedCover.takeIf { options.animatedCover && activeMix == null },
-        options.reducedMotion)
+    val nativeMix = mix?.takeIf { !options.reducedMotion && it.contains(presentation.trackKey) }
+    val selectedCover = when {
+        !options.animatedCover -> CoverPreview.Unavailable
+        coverPreview == CoverPreview.Loading && incomingCoverPreview is CoverPreview.Ready &&
+            nativeMix?.isIncoming(presentation.trackKey) == true && presentation.animatedCover?.submitted == null ->
+            incomingCoverPreview
+        else -> coverPreview
+    }
+    val activeMix = if (nativeMix != null && options.animatedCover)
+        rememberCoverMix(nativeMix, presentation.trackKey, selectedCover, incomingCoverPreview) else nativeMix
+    val coverPending = selectedCover == CoverPreview.Loading
+    val video = rememberAnimatedPlayerCover((selectedCover as? CoverPreview.Ready)?.cover,
+        options.reducedMotion || activeMix != null)
     val immersive = if (options.immersiveCover)
-        rememberPlayerImmersiveArtwork(presentation, activeMix, options.reducedMotion, video) else PlayerImmersiveArtwork()
+        rememberPlayerImmersiveArtwork(presentation, activeMix, options.reducedMotion, video, coverPending)
+        else PlayerImmersiveArtwork()
     val immersiveLayers = immersive.layers
     val showsFlow = immersiveLayers.isEmpty() || immersive.reveal?.needsBackground == true
     val canDisturbFlow = showsFlow && pageExpanded && options.enhancedFlow && !options.reducedMotion
@@ -140,7 +152,7 @@ internal fun PlayerPage(presentation: LyricsPresentation, options: RenderOptions
                     .background(Color.Black)) {
                     if (showsFlow)
                         PlayerBackground(presentation, options.reducedMotion, options.enhancedFlow, flowPointer,
-                            spectrum.takeIf { flowBass }, video?.poster, readPlayback)
+                            spectrum.takeIf { flowBass }, video?.poster, coverPending, readPlayback)
                     if (palette != null) {
                         if (immersive.reveal != null) ImmersivePlayerReveal(immersive.reveal, cover, settledCover, style,
                             lyricVisibility <= .001f || lyricVisibility >= .999f, palette, lyricVisibility)
@@ -164,7 +176,7 @@ internal fun PlayerPage(presentation: LyricsPresentation, options: RenderOptions
                     PlayerArtwork(presentation, coverSlot, viewportHeight = style.height, coverSize = cover.width,
                         onPlayback = readPlayback, reducedMotion = options.reducedMotion, direction = coverDirection,
                         toggleLabel = toggleLabel, onToggleLyrics = toggleLyrics, mix = activeMix.takeUnless { options.immersiveCover },
-                        mixOverflow = (mixRight - cover.right).coerceAtLeast(0f), video = video)
+                        mixOverflow = (mixRight - cover.right).coerceAtLeast(0f), video = video, coverPending = coverPending)
                 }
                 if (!style.vertical || movement > .001f) {
                     val controlsWidth = if (style.vertical) style.width - style.edge * 2f else style.coverSize
