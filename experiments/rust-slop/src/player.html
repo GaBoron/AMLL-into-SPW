@@ -1,0 +1,76 @@
+<!doctype html>
+<html lang="zh-CN">
+<head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>__SONG__ / AMLL into Rust</title>
+<style>
+:root{color-scheme:dark;font:16px system-ui,sans-serif;--h:233;--x0:80%;--y0:50%;--x1:30%;--y1:65%;--x2:35%;--y2:20%}
+*{box-sizing:border-box}
+body{margin:0;min-height:100vh;background:#14101e;color:#fff;display:grid;place-items:center;padding:22px}
+.flow{position:fixed;inset:-12%;z-index:-1;background:
+radial-gradient(ellipse at var(--x0) var(--y0),hsl(var(--h) 67% 44% / .74),transparent 43%),
+radial-gradient(ellipse at var(--x1) var(--y1),#d45b9d9c,transparent 44%),
+radial-gradient(ellipse at var(--x2) var(--y2),#39959bb5,transparent 48%),#181228;filter:blur(34px)}
+.shell{width:min(1070px,100%);border:1px solid #ffffff25;border-radius:27px;background:#140f2470;box-shadow:0 25px 90px #05030c65;padding:clamp(20px,5vw,52px)}
+header{display:flex;justify-content:space-between;gap:14px;align-items:center;font-size:.78rem;letter-spacing:.14em;color:#e7d8fc}
+header b{font-weight:650;color:#f8ae99}main{display:grid;grid-template-columns: minmax(0,1fr) minmax(0,1.25fr);gap:clamp(24px,6vw,72px);align-items:center;margin-top:25px}
+.cover{aspect-ratio:1;display:block;width:100%;border-radius:16px;box-shadow:0 18px 45px #080513ad}
+h1{font-size:clamp(1.5rem,3vw,2.45rem);line-height:1.1;margin:19px 0 5px;letter-spacing:-.03em}.artist{color:#ded1e9;margin:0;font-size:.87rem}
+ol{margin:0;padding:0;list-style:none;display:grid;gap:12px}li{min-width:0}.voice-b{text-align:right}
+.lyric{font:inherit;cursor:pointer;text-align:inherit;color:#ded1e9;opacity:.56;background:transparent;border:0;padding:5px 0;transition:opacity .16s,transform .2s}.lyric:hover,.lyric:focus-visible,.lyric.active{opacity:1}.lyric.active{transform:scale(1.035);transform-origin:0 center}.voice-b .active{transform-origin:100% center}
+.word{position:relative;display:inline-block;font-weight:730;font-size:clamp(1.3rem,3.15vw,2.55rem);line-height:1.27;color:#eee6f9aa}
+.word:after{content:attr(data-word);color:#fff6dc;position:absolute;inset:0;clip-path:inset(0 calc(100% - var(--sung,0%)) 0 0);filter:drop-shadow(0 0 7px #ffe4a588)}
+small,i{display:block;color:#ead8f1;font-size:clamp(.74rem,1.4vw,.96rem);font-weight:500}
+i{opacity:.66;font-size:.78rem}
+footer{border-top:1px solid #ffffff25;margin-top:27px;padding-top:16px;display:flex;gap:12px;align-items:center;flex-wrap:wrap}
+footer button{min-width:5rem;background:#ffffff18;color:inherit;border:1px solid #ffffff2a;border-radius:20px;padding:.55rem .8rem;cursor:pointer}
+input[type=range]{width:auto;min-width:85px;flex:1;accent-color:#ffd9ad}output{font-variant-numeric:tabular-nums;font-size:.75rem;color:#eedff7}
+.note{margin:13px 0 0;color:#d7c5e2;font-size:.74rem}
+@media(max-width:660px){main{grid-template-columns:1fr;gap:24px}.cover{width:min(230px,72%)}.shell{padding:18px}.word{font-size:1.47rem}}
+@media(prefers-reduced-motion:reduce){.lyric{transition:none}.lyric.active{transform:none}}
+</style></head>
+<body><div class="flow" aria-hidden="true"></div>
+<div class="shell">
+<header><span>AMLL INTO RUST / OFFLINE</span><b>整活 · 独立原型</b></header>
+<main><section aria-label="专辑">
+<svg class="cover" viewBox="0 0 360 360" role="img" aria-label="紫红色的月亮沉入了像磁盘纹路一样的水面">
+ <defs>
+  <linearGradient id="bg" x2="1" y2="1"><stop stop-color="#130b2b"/><stop offset="1" stop-color="#5f3469"/></linearGradient>
+  <linearGradient id="moon" x2="0" y2="1"><stop stop-color="#ffe3aa"/><stop offset="1" stop-color="#ef7b9d"/></linearGradient>
+  <pattern id="lines" width="360" height="10" patternUnits="userSpaceOnUse"><path d="M0 5h360" stroke="#28173e" stroke-width="2"/></pattern>
+  <clipPath id="reflection"><path d="M0 192h360v168H0z"/></clipPath>
+ </defs>
+ <rect width="360" height="360" fill="url(#bg)"/>
+ <path d="M50 65h1m47-17h1m172 19h1m29 48h1m-24 28h1m-214-21h1m250-67h1" stroke="#fff0d8" stroke-width="3" stroke-linecap="round"/>
+ <circle cx="180" cy="170" r="87" fill="url(#moon)"/>
+ <g clip-path="url(#reflection)"><path fill="#241631" d="M0 192h360v168H0z"/><ellipse cx="180" cy="203" rx="123" ry="84" fill="#de769f" opacity=".71"/><rect width="360" height="360" fill="url(#lines)"/>
+ <g fill="none" stroke="#f5c1bc" opacity=".4"><ellipse cx="180" cy="240" rx="123" ry="17"/><ellipse cx="180" cy="255" rx="142" ry="28"/><ellipse cx="180" cy="270" rx="161" ry="40"/></g></g>
+ <path d="M0 192h360" stroke="#ffdec0" opacity=".67"/>
+ <text x="25" y="333" fill="#fff0e2" font-size="12" letter-spacing="3">SIDE A / SEEK THE MOON</text>
+</svg>
+<h1>__SONG__</h1><p class="artist">硬盘公文科 · 虚构单曲</p></section>
+<section aria-label="同步歌词"><ol>__LYRICS__</ol></section></main>
+<footer><button id="toggle" type="button">播放</button><input type="range" id="seek" aria-label="进度" min="0" max="__DURATION__" step="any" value="0"><output id="time" for="seek">0.00 / 12.00 s</output></footer>
+<p class="note">无声演示。Rust 预渲染时间轴与背景场，浏览器只按进度显示帧。点击歌词可跳转。</p>
+</div>
+<script>
+const frames=__FRAMES__, fps=__FPS__, duration=__DURATION__;
+const rows=[...document.querySelectorAll('.lyric')], words=rows.map(x=>[...x.querySelectorAll('.word')]);
+const seek=document.querySelector('#seek'), toggle=document.querySelector('#toggle'), time=document.querySelector('#time'), root=document.documentElement;
+let ms=0, playing=false, started=0, previous=-1, raf=0;
+function paint(t) {
+  ms=Math.max(0,Math.min(duration,t));seek.value=ms;time.value=(ms/1000).toFixed(2)+' / '+(duration/1000).toFixed(2)+' s';
+  const i=Math.min(frames.length-1,Math.floor(ms*fps/1000));if(i===previous)return;previous=i;
+  const [active,p,...bg]=frames[i];
+  rows.forEach((row,j)=>{row.classList.toggle('active',j===active);
+    words[j].forEach((word,k)=>word.style.setProperty('--sung',(j===active?Math.max(0,Math.min(100,(p-k*1000)/10)):0)+'%'));});
+  for(let k=0;k<3;k++){root.style.setProperty('--x'+k,bg[k*2]+'%');root.style.setProperty('--y'+k,bg[k*2+1]+'%');}
+  root.style.setProperty('--h',bg[6]);
+}
+function pause(){playing=false;cancelAnimationFrame(raf);toggle.textContent='播放';}
+function tick(now){if(!playing)return;paint(now-started);if(ms<duration)raf=requestAnimationFrame(tick);else pause();}
+function jump(t){paint(t);if(playing)started=performance.now()-ms;}
+toggle.onclick=()=>{if(playing){pause();return;}if(ms>=duration)paint(0);playing=true;started=performance.now()-ms;toggle.textContent='暂停';raf=requestAnimationFrame(tick);};
+seek.oninput=()=>jump(Number(seek.value));
+rows.forEach(row=>row.onclick=()=>jump(Math.min(duration,(Math.ceil(Number(row.dataset.start)*fps/1000)+1)*1000/fps)));
+paint(0);
+</script></body></html>
