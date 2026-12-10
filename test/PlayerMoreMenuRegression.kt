@@ -152,7 +152,7 @@ internal fun verifyPlayerMoreMenu() {
     verifyClosingGlassOutline()
     verifyPlaylistOpeningGlyph()
     verifyElasticGlassPress()
-    println("Player glass popups: closed button drag, row drag, dwell, elasticity, scroll arbitration and stable queue glyph passed")
+    println("Player glass popups: opening motion, button and queue glyph drags, dwell, elasticity and scroll arbitration passed")
 }
 
 private fun verifyElasticGlassPress() {
@@ -197,7 +197,9 @@ private fun verifyElasticGlassPress() {
         val first = markerBounds()
         advance(26)
         val idle = markerBounds()
-        check(first == idle) { "The opened glass menu should settle within seven 60 Hz frames" }
+        check(first.width > 5f && first.width < idle.width - 1f) {
+            "The menu should already be opening at frame seven and reach its full size later"
+        }
         mouse(PointerEventType.Press, idle.center)
         advance(15)
         val lifted = markerBounds()
@@ -275,13 +277,27 @@ private fun verifyPlaylistOpeningGlyph() {
         val idle = checkNotNull(glyph())
         val idleInk = checkNotNull(glyph(exact = true))
         val point = Offset(513f, 315f)
-        scene.sendPointerEvent(PointerEventType.Press, point, type = PointerType.Mouse,
-            buttons = PointerButtons(isPrimaryPressed = true), button = PointerButton.Primary)
+        fun mouse(type: PointerEventType, position: Offset) {
+            scene.sendPointerEvent(type, position, type = PointerType.Mouse, timeMillis = frame / 1_000_000L,
+                buttons = PointerButtons(isPrimaryPressed = type != PointerEventType.Release),
+                button = if (type == PointerEventType.Move) null else PointerButton.Primary)
+        }
+        mouse(PointerEventType.Press, point)
+        mouse(PointerEventType.Move, point + Offset(2f, 0f))
         repeat(8) { draw().close() }
         val heldInk = glyph(exact = true)
         check(heldInk == idleInk) { "The queue trigger moved before opening: idle=$idleInk, held=$heldInk" }
-        scene.sendPointerEvent(PointerEventType.Release, point, type = PointerType.Mouse,
-            buttons = PointerButtons(), button = PointerButton.Primary)
+        val pulled = point - Offset(36f, 0f)
+        mouse(PointerEventType.Move, pulled)
+        repeat(3) { draw().close() }
+        check(checkNotNull(glyph()).center.x < idle.center.x - 6) { "The closed queue glyph should follow a drag" }
+        mouse(PointerEventType.Release, pulled)
+        repeat(36) { draw().close() }
+        check(popups.current == null && glyph(exact = true) == idleInk) {
+            "A released queue drag should return the icon to its resting position without opening the popup"
+        }
+        mouse(PointerEventType.Press, point)
+        mouse(PointerEventType.Release, point)
         val opening = List(12) {
             val bounds = glyph()
             bounds?.takeIf { popups.current?.sourceHidden == true }

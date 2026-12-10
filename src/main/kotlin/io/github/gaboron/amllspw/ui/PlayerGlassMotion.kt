@@ -20,10 +20,9 @@ internal data class PlayerGlassFrame(val rect: Rect, val radius: Float, val opac
 
 /** Prism's button morph and unanchored context-menu branches share the same material and geometry clock. */
 internal object PlayerGlassMotion {
-    // Retain Prism's normalized trajectory on a shorter playback clock.
-    const val OpenMillis = 45
-    const val ReturnMillis = 50
-    const val DismissMillis = 20
+    const val OpenMillis = 450
+    const val ReturnMillis = 500
+    const val DismissMillis = 200
 
     private val opening = FloatSpringSpec(.754f, 400f)
     private val corners = FloatSpringSpec(.75f, 324f)
@@ -43,7 +42,7 @@ internal object PlayerGlassMotion {
     fun open(from: PlayerGlassFrame, target: Rect, phase: Float, density: Float, control: Rect? = null): PlayerGlassFrame {
         if (phase >= 1f) return PlayerGlassFrame(target, 24f * density, 1f, 1f)
         if (control != null && from.initial) return openFromButton(control, target, phase, density)
-        val time = (phase * 450_000_000L).toLong()
+        val time = (phase * (OpenMillis * 1_000_000L)).toLong()
         val progress = opening.getValueFromNanos(time, 0f, 1f, 0f)
         val scale = mix(from.rect.width / target.width, 1f, progress).coerceAtLeast(.001f)
         val initialHeight = from.rect.height * target.width / from.rect.width
@@ -69,7 +68,7 @@ internal object PlayerGlassMotion {
 
     /** Prism's source-image branch keeps a droplet at the button while the platter departs. */
     private fun openFromButton(control: Rect, card: Rect, phase: Float, density: Float): PlayerGlassFrame {
-        val time = phase * .45f
+        val time = phase * (OpenMillis / 1000f)
         val nanos = (time * 1_000_000_000L).toLong()
         val anchor = dropAnchor(control, density)
         val progress = opening.getValueFromNanos(nanos, 0f, 1f, 0f)
@@ -116,7 +115,7 @@ internal object PlayerGlassMotion {
 
     /** Dip and absorb the platter while the source glyph re-forms. */
     private fun returnToButton(from: PlayerGlassFrame, control: Rect, phase: Float, density: Float): PlayerGlassFrame {
-        val time = phase.coerceIn(0f, 1f) * .5f
+        val time = phase.coerceIn(0f, 1f) * (ReturnMillis / 1000f)
         val anchor = dropAnchor(control, density)
         val ringing = 1f - easeIn.transform(((time - .4f) / .1f).coerceIn(0f, 1f))
         val progress = 1f + (returning.getValueFromNanos((time * 1_000_000_000L).toLong(), 0f, 1f, 0f) - 1f) * ringing

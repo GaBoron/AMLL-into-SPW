@@ -30,10 +30,9 @@ import kotlin.math.abs
 
 internal val LocalGlassPress = staticCompositionLocalOf<GlassPress?> { null }
 
-// A spring runs ten times faster at the same damping ratio when stiffness grows by 100.
-private val pressSpring = spring<Float>(.593f, 31_100f, .001f)
-private val trackSpring = spring<Offset>(1f, 274_200f)
-private val releaseSpring = spring<Offset>(.593f, 31_100f)
+private val pressSpring = spring<Float>(.593f, 311f, .001f)
+private val trackSpring = spring<Offset>(1f, 2742f)
+private val releaseSpring = spring<Offset>(.593f, 311f)
 
 internal class GlassPressRow(
     val viewport: () -> LayoutCoordinates?,
@@ -98,7 +97,7 @@ internal class GlassPress(
         dwell?.cancel()
         if (row?.opensSubmenu() != true) return
         dwell = scope.launch {
-            delay(40)
+            delay(400)
             if (selected !== row || !held || !visible || !row.enabled()) return@launch
             landed = true
             selected = null

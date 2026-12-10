@@ -190,23 +190,23 @@ private fun formatPlayerSeconds(seconds: Long): String {
 @Composable
 internal fun PlayerMediaButton(label: String, icon: String, side: Float, iconSize: Float,
     enabled: Boolean = true, reducedMotion: Boolean = false, rollDirection: Int = 0,
-    animatePress: Boolean = true, onClick: () -> Unit) {
+    animateTap: Boolean = true, onClick: () -> Unit) {
     PlayerMediaButtonContent(label, side, iconSize, enabled, reducedMotion,
         icon = { modifier, alpha -> PlayerIcon(icon, if (rollDirection == 0) label else null, modifier, alpha) },
-        rollDirection = rollDirection, animatePress = animatePress, onClick = onClick)
+        rollDirection = rollDirection, animateTap = animateTap, onClick = onClick)
 }
 
 @Composable
 internal fun PlayerMediaButtonContent(label: String, side: Float, iconSize: Float, enabled: Boolean, reducedMotion: Boolean,
-    icon: @Composable (Modifier, Float) -> Unit, rollDirection: Int = 0, animatePress: Boolean = true, onClick: () -> Unit) {
+    icon: @Composable (Modifier, Float) -> Unit, rollDirection: Int = 0, animateTap: Boolean = true, onClick: () -> Unit) {
     val interactions = remember { MutableInteractionSource() }
     val hovered by interactions.collectIsHoveredAsState()
     val pressed by interactions.collectIsPressedAsState()
     var pull by remember { mutableStateOf<Offset?>(null) }
     val held = pull != null
-    val scale by animateFloatAsState(if (animatePress && (pressed || held)) .85f else 1f,
+    val scale by animateFloatAsState(if (animateTap && (pressed || held)) .85f else 1f,
         if (reducedMotion) snap() else spring(.45f, 300f))
-    val displacement by animateOffsetAsState(if (reducedMotion || !animatePress) Offset.Zero else pull ?: Offset.Zero,
+    val displacement by animateOffsetAsState(if (reducedMotion) Offset.Zero else pull ?: Offset.Zero,
         if (held || reducedMotion) snap() else spring(dampingRatio = .56f, stiffness = 360f))
     val color = LocalPlayerColor.current
     val rolls = rollDirection != 0 && enabled && !reducedMotion
@@ -217,7 +217,7 @@ internal fun PlayerMediaButtonContent(label: String, side: Float, iconSize: Floa
     }
     val description = if (rollDirection == 0) Modifier else Modifier.semantics { contentDescription = label }
     Box(Modifier.size(side.dp).zIndex(if (held) 1f else 0f).then(description)
-        .mediaButtonPull(enabled) { pull = it }
+        .mediaButtonPull(enabled, trackBeforeSlop = animateTap) { pull = it }
         .hoverable(interactions, enabled).clickable(interactionSource = interactions, indication = null,
             enabled = enabled, role = Role.Button, onClickLabel = label, onClick = {
                 if (rolls) turns++
@@ -247,7 +247,9 @@ internal fun PlayerMediaButtonContent(label: String, side: Float, iconSize: Floa
     }
 }
 
-private fun Modifier.mediaButtonPull(enabled: Boolean, onPull: (Offset?) -> Unit): Modifier = pointerInput(enabled) {
+private fun Modifier.mediaButtonPull(
+    enabled: Boolean, trackBeforeSlop: Boolean, onPull: (Offset?) -> Unit,
+): Modifier = pointerInput(enabled, trackBeforeSlop) {
     if (!enabled) return@pointerInput
     awaitEachGesture {
         val down = awaitFirstDown(pass = PointerEventPass.Initial)
@@ -268,8 +270,10 @@ private fun Modifier.mediaButtonPull(enabled: Boolean, onPull: (Offset?) -> Unit
                 dragging = dragging || distance > tapSlop
                 if (dragging) change.consume()
                 if (!change.pressed) break
-                // The remaining travel shrinks with distance, continuously approaching the limit.
-                onPull(delta * (reach / (reach + distance)))
+                if (dragging || trackBeforeSlop) {
+                    // The remaining travel shrinks with distance, continuously approaching the limit.
+                    onPull(delta * (reach / (reach + distance)))
+                }
                 if (!dragging && awaitPointerEvent(PointerEventPass.Final).changes.any { it.id == down.id && it.isConsumed }) break
             }
         } finally {

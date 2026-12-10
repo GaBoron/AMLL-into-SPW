@@ -38,7 +38,7 @@ internal fun NativePlayerPopup(
     DisposableEffect(entry, host) { onDispose { entry.expanded = false } }
     Box(Modifier.playerGlassAnchor(entry)
         .graphicsLayer { alpha = if (entry.sourceHidden) 0f else 1f }) {
-        PlayerMediaButton(label, icon, side, iconSize, enabled, reducedMotion, animatePress = !pinOpeningGlyph, onClick = {
+        PlayerMediaButton(label, icon, side, iconSize, enabled, reducedMotion, animateTap = !pinOpeningGlyph, onClick = {
             if (host != null) state.expend()
         })
         val expanded = state.expend && enabled && host != null
