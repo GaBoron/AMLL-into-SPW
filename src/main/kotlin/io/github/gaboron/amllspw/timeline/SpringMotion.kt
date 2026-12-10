@@ -1,11 +1,7 @@
 package io.github.gaboron.amllspw.timeline
 
-import kotlin.math.abs
-import kotlin.math.cos
-import kotlin.math.exp
+import io.github.gaboron.amllspw.nativebridge.NativeCabinet
 import kotlin.math.expm1
-import kotlin.math.sin
-import kotlin.math.sqrt
 
 internal class SpringMotion(var value: Float = 0f, private var stiffness: Float = 125f, private var damping: Float = 19f) {
     var velocity = 0f; private set
@@ -51,41 +47,10 @@ internal class SpringMotion(var value: Float = 0f, private var stiffness: Float 
     /** Exact damped-oscillator motion keeps position and velocity continuous on retargets. */
     private fun advance(target: Float, seconds: Double) {
         if (seconds <= 0.0) return
-        val displacement = (value - target).toDouble()
-        val speed = velocity.toDouble()
-        val decay = damping * .5
-        val frequencySquared = stiffness - decay * decay
-        val nextPosition: Double
-        val nextVelocity: Double
-        when {
-            abs(frequencySquared) < stiffness * 1e-6 -> {
-                val envelope = exp(-decay * seconds)
-                val slope = speed + decay * displacement
-                nextPosition = envelope * (displacement + slope * seconds)
-                nextVelocity = envelope * (speed - decay * slope * seconds)
-            }
-            frequencySquared > 0.0 -> {
-                val frequency = sqrt(frequencySquared)
-                val envelope = exp(-decay * seconds)
-                val cosine = cos(frequency * seconds)
-                val sine = sin(frequency * seconds) / frequency
-                nextPosition = envelope * (displacement * cosine + (speed + decay * displacement) * sine)
-                nextVelocity = envelope * (speed * cosine - (decay * speed + stiffness * displacement) * sine)
-            }
-            else -> {
-                val frequency = sqrt(-frequencySquared)
-                // This form avoids cancellation in the slow root and overflow in cosh/sinh.
-                val fast = -decay - frequency
-                val slow = -stiffness / (decay + frequency)
-                val a = (speed - fast * displacement) / (slow - fast)
-                val b = displacement - a
-                val slowMotion = a * exp(slow * seconds)
-                val fastMotion = b * exp(fast * seconds)
-                nextPosition = slowMotion + fastMotion
-                nextVelocity = slow * slowMotion + fast * fastMotion
-            }
+        val reply = NativeCabinet.receipt(25, 8) {
+            float(value); float(velocity); float(target); float(stiffness); float(damping); double(seconds)
         }
-        value = (target + nextPosition).toFloat()
-        velocity = nextVelocity.toFloat()
+        value = reply.getFloat()
+        velocity = reply.getFloat()
     }
 }

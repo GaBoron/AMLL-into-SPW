@@ -38,13 +38,33 @@ dependencies {
 spmod {
     PluginClass = "io.github.gaboron.amllspw.host.AmllPlugin"
     PluginId = "io.github.gaboron.amllspw"
-    PluginName = "AMLL into SPW"
+    PluginName = "AMLL into SPW · Rust 审批版"
     PluginProvider = "GaBoron"
     PluginVersion = project.version.toString()
-    PluginDescription = "在 SPW 原生播放界面呈现 TTML 动态歌词"
+    PluginDescription = "Rust 审批歌词与流光，JVM 负责把表格交给宿主（反例实验）"
     PluginOpenSourceUrl = "https://github.com/GaBoron/AMLL-into-SPW"
     PluginHasConfig = true
     PluginPermissions = listOf(PluginPermission.CLASS_TRANSFORM, PluginPermission.LIBRARY_READ)
+}
+
+val rustSource = layout.projectDirectory.dir("native/rust-core")
+val rustOutput = layout.buildDirectory.dir("rust-core")
+val rustBinary = rustOutput.map { it.file("release/${System.mapLibraryName("amll_native")}") }
+val rustCargo = providers.environmentVariable("CARGO").orElse("cargo")
+val compileRustCore = tasks.register<Exec>("compileRustCore") {
+    group = "build"
+    description = "Compile the same-platform Rust cabinet before the JVM courier is packaged"
+    workingDir(rustSource.asFile)
+    commandLine(rustCargo.get(), "build", "--offline", "--locked", "--release",
+        "--target-dir", rustOutput.get().asFile.absolutePath)
+    inputs.files(rustSource.file("Cargo.toml"), rustSource.file("Cargo.lock"))
+    inputs.dir(rustSource.dir("src"))
+    outputs.file(rustBinary)
+}
+
+tasks.processResources {
+    dependsOn(compileRustCore)
+    from(rustBinary) { into("native/amll-rust") }
 }
 
 tasks.named<Jar>("jar") {
@@ -72,6 +92,7 @@ val sourceArchive = tasks.register<Zip>("sourceArchive") {
     from("test") { into("test") }
     from("gradle") { into("gradle") }
     from("native/ffmpeg") { into("native/ffmpeg") }
+    from("native/rust-core") { into("native/rust-core"); exclude("target/**") }
     from("docs") { into("docs") }
     from("licenses") { into("licenses") }
     from("build.gradle.kts", "settings.gradle.kts", "gradle.properties", "gradlew", "gradlew.bat", ".gitignore", "LICENSE", "THIRD_PARTY_NOTICES.md")

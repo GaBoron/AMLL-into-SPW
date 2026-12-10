@@ -5,6 +5,7 @@ import com.xuncorp.spw.workshop.api.hook.HookHandle
 import io.github.gaboron.amllspw.interop.TtmlBridge
 import io.github.gaboron.amllspw.interop.FooterBridge
 import io.github.gaboron.amllspw.interop.CoverBridge
+import io.github.gaboron.amllspw.nativebridge.NativeCabinet
 
 @OptIn(UnstableSpwWorkshopApi::class)
 class AmllPlugin(context: PluginContext) : SpwPlugin(context) {
@@ -24,6 +25,7 @@ class AmllPlugin(context: PluginContext) : SpwPlugin(context) {
         check(cleanupFailure == null) { "上次停用未能完整清理，请重启 SPW 后再启用 AMLL into SPW" }
         require(WorkshopApi.manager.isPermissionGranted(PluginPermission.CLASS_TRANSFORM) &&
             WorkshopApi.manager.isPermissionGranted(PluginPermission.LIBRARY_READ)) { "请授权修改宿主界面和读取曲库后启用 AMLL into SPW" }
+        NativeCabinet.preflight()
         val target = NativeLyricsTarget.discover()
         val created = AmllRuntime(pluginContext.pluginId)
         try {

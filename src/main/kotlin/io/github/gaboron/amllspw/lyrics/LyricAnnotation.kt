@@ -1,5 +1,7 @@
 package io.github.gaboron.amllspw.lyrics
 
+import io.github.gaboron.amllspw.nativebridge.NativeCabinet
+
 /** Authored syllable timing is independent of the base lyric's highlight timing. */
 data class LyricSyllable(val text: String, val startMs: Long = 0, val endMs: Long = 0, val timed: Boolean = false)
 
@@ -24,18 +26,16 @@ internal object TimedRomanization {
         if (line.romanizationSyllables.isEmpty() || !line.hasWordTiming) return line
         val offsets = line.words.runningFold(0) { offset, word -> offset + word.text.length }
         val matches = linkedMapOf<Int, MutableList<LyricSyllable>>()
+        val timed = line.words.withIndex().filter { it.value.timed && it.value.text.isNotBlank() }
+        val assignments = NativeCabinet.receipt(29, line.romanizationSyllables.size * 4) {
+            int(timed.size)
+            for ((_, word) in timed) { long(word.startMs); long(word.endMs) }
+            int(line.romanizationSyllables.size)
+            for (syllable in line.romanizationSyllables) { long(syllable.startMs); long(syllable.endMs) }
+        }
         for (syllable in line.romanizationSyllables) {
-            val candidates = line.words.withIndex().filter { it.value.timed && it.value.text.isNotBlank() }.map { (i, word) ->
-                val overlap = (minOf(word.endMs, syllable.endMs) - maxOf(word.startMs, syllable.startMs)).coerceAtLeast(0)
-                val union = (maxOf(word.endMs, syllable.endMs) - minOf(word.startMs, syllable.startMs)).coerceAtLeast(1)
-                val contained = overlap.toDouble() / (syllable.endMs - syllable.startMs).coerceAtLeast(1)
-                val score = if (kotlin.math.abs(word.startMs - syllable.startMs) <= 2 &&
-                    kotlin.math.abs(word.endMs - syllable.endMs) <= 2) 2.0 else overlap.toDouble() / union
-                i to maxOf(score, if (contained >= .9) contained * .9 else 0.0)
-            }.sortedByDescending { it.second }
-            val best = candidates.firstOrNull() ?: continue
-            if (best.second >= .5 && (candidates.size == 1 || best.second - candidates[1].second > .05))
-                matches.getOrPut(best.first) { mutableListOf() }.add(syllable)
+            val index = timed.getOrNull(assignments.getInt())?.index ?: continue
+            matches.getOrPut(index) { mutableListOf() }.add(syllable)
         }
         return line.copy(annotations = matches.map { (index, syllables) ->
             LyricAnnotation(offsets[index], offsets[index + 1], syllables)

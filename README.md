@@ -1,6 +1,9 @@
 <p align="center"><img src="site/assets/logo.svg" width="128" height="128" alt=""></p>
 
-<h1 align="center">AMLL into SPW</h1>
+<h1 align="center">AMLL into SPW · Rust 跨语言政务大厅</h1>
+
+> [!WARNING]
+> **这是重写反例，不要合并、发行或覆盖正式安装。** 保留宿主识别用的 SPW 插件外壳，算法换成 Rust，并为它们发放了一套跨语言通行证。实机兼容性未验收。[移植清单与构建](docs/Rust重构审批流程.md)
 
 <p align="center">
   将 Apple Music 风格的动态歌词融入 <a href="https://github.com/Moriafly/SPW">Salt Player for Windows</a> 原生播放界面。
@@ -56,7 +59,7 @@
 
 停用插件后会恢复 SPW 原有歌词界面，并关闭相关接口、清理外部信息。
 
-如需从源码构建，使用 JDK 25 运行 `./gradlew plugin`（Windows 使用 `gradlew.bat plugin`），再导入 `build/libs/` 中的 `.spmod`。
+如需构建本分支，先装 JDK 25 和 Rust/Cargo，再运行 `./gradlew plugin`（Windows 使用 `gradlew.bat plugin`），再导入 `build/libs/` 中的 `.spmod`。
 
 ## 🔌 与其他插件互通
 

@@ -1,35 +1,40 @@
 package io.github.gaboron.amllspw.timeline
 
 import io.github.gaboron.amllspw.lyrics.LyricDocument
+import io.github.gaboron.amllspw.nativebridge.NativeCabinet
 
-/** A group can contain several independently active voices; focus never determines activation. */
+/** JVM ticket for a playlist of intervals stored in the Rust cabinet. */
 internal class LyricTimeline(val document: LyricDocument) {
     data class Group(val id: Int, val lines: List<Int>, val start: Long, val end: Long)
     data class Frame(val active: Set<Int>, val focus: Int, val interlude: Interlude?)
     data class Interlude(val start: Long, val end: Long, val beforeGroup: Int)
 
-    val groups = document.lines.indices.groupBy { document.lines[it].group }.map { (id, indices) ->
-        Group(id, indices, indices.minOf { document.lines[it].startMs }, indices.maxOf { document.lines[it].endMs })
-    }.sortedBy { it.start }
+    private val id: Long
+    val groups: List<Group>
+
+    init {
+        val registration = NativeCabinet.receipt(10, 12 + document.lines.size * 28) {
+            int(document.lines.size)
+            for (line in document.lines) {
+                int(line.group); long(line.startMs); long(line.endMs); bool(line.background)
+            }
+        }
+        id = registration.getLong()
+        groups = List(registration.getInt()) {
+            val group = registration.getInt()
+            val start = registration.getLong()
+            val end = registration.getLong()
+            Group(group, List(registration.getInt()) { registration.getInt() }, start, end)
+        }
+        NativeCabinet.reclaimWhenCollected(this, 12, id)
+    }
 
     fun frame(ms: Long): Frame {
-        val active = document.lines.indices.filterTo(linkedSetOf()) { document.lines[it].active(ms) }
-        val first = groups.indexOfFirst { group -> group.lines.any { it in active } }
-        val primary = groups.indexOfFirst { group -> group.lines.any { it in active && !document.lines[it].background } }
-        val past = groups.indexOfLast { it.start <= ms }
-        val next = groups.indexOfFirst { it.start > ms }
-        val previousEnd = groups.filter { it.start <= ms }.maxOfOrNull { it.end } ?: 0L
-        val interlude = if (active.isEmpty() && next >= 0 && groups[next].start - previousEnd >= 7_000)
-            Interlude(previousEnd, groups[next].start, next) else null
-        // A sustained backing voice must keep singing without pinning the scroll focus to
-        // its old paragraph. Between lead lines, hold the latest paragraph rather than
-        // returning to the backing voice on every short gap.
-        val focus = when {
-            primary >= 0 -> primary
-            first >= 0 -> maxOf(first, past)
-            interlude != null -> next
-            else -> past
-        }
-        return Frame(active, focus.coerceAtLeast(0), interlude)
+        val reply = NativeCabinet.receipt(11, 29 + document.lines.size * 4) { long(id); long(ms) }
+        val focus = reply.getInt()
+        val active = LinkedHashSet<Int>()
+        repeat(reply.getInt()) { active.add(reply.getInt()) }
+        val gap = if (reply.get().toInt() != 0) Interlude(reply.getLong(), reply.getLong(), reply.getInt()) else null
+        return Frame(active, focus, gap)
     }
 }
