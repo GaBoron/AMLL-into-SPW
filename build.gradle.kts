@@ -1,3 +1,5 @@
+import com.xuncorp.spw.workshop.gradle.PluginPermission
+
 plugins {
     java
     id("com.xuncorp.spw.workshop") version "0.1.0-dev24"
@@ -19,7 +21,7 @@ spmod {
     PluginDescription = "JVM 有工牌，Rust 有独立窗口。整活实验。"
     PluginOpenSourceUrl = "https://github.com/GaBoron/AMLL-into-SPW"
     PluginHasConfig = false
-    PluginPermissions = emptyList()
+    PluginPermissions = listOf(PluginPermission.LIBRARY_READ)
 }
 
 val rustSource = layout.projectDirectory.dir("native/rust-core")
@@ -30,10 +32,11 @@ val compileRustCore = tasks.register<Exec>("compileRustCore") {
     group = "build"
     description = "Compile the same-platform Rust cabinet before the JVM courier is packaged"
     workingDir(rustSource.asFile)
-    commandLine(rustCargo.get(), "build", "--offline", "--locked", "--release",
+    commandLine(rustCargo.get(), "build", "--locked", "--release",
         "--target-dir", rustOutput.get().asFile.absolutePath)
     inputs.files(rustSource.file("Cargo.toml"), rustSource.file("Cargo.lock"))
     inputs.dir(rustSource.dir("src"))
+    inputs.files("src/main/resources/poetry/poems.tsv", "src/main/resources/romanization/jyutping.tsv")
     outputs.file(rustBinary)
 }
 
@@ -50,7 +53,8 @@ val readmeFiles = copySpec {
 val sourceArchive = tasks.register<Zip>("sourceArchive") {
     archiveFileName.set("amll-into-spw-${project.version}-source.zip")
     destinationDirectory.set(layout.buildDirectory.dir("distributions"))
-    from("src/main") { into("src/main") }
+    from("src/main") { into("src/main"); exclude("resources/native/ffmpeg/**") }
+    from("native/ffmpeg") { into("native/ffmpeg") }
     from("gradle") { into("gradle") }
     from("native/rust-core") { into("native/rust-core"); exclude("target/**") }
     from("docs") { into("docs") }

@@ -1,6 +1,6 @@
 # 第三方组件与许可证
 
-> 实验分支保留主项目的归属记录以便追溯。独立 Rust 窗口并不打包已从本分支移除的字体、FFmpeg、Compose 或注音库。仍使用上游 AMLL 动效及 Oklab 算法，许可不变。
+> Rust 实验分支复用了原有诗词、粤拼词表及 Windows FFmpeg 二进制；历史授予的归属信息继续保留。新增 Rust 依赖 roxmltree、lofty 和 image，许可证见各 crate 的 Cargo.toml 和发布包（版本锁定在 native/rust-core/Cargo.lock）。
 
 本项目的主要代码采用 [AGPL-3.0-only](LICENSE)。各第三方组件、适配代码及素材适用下列许可或使用条款。
 

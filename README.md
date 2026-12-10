@@ -1,10 +1,8 @@
-# AMLL into SPW · 只剩身份证版
+# AMLL into SPW · 跨语言政务大厅
 
 > [!WARNING]
-> **纯整活，别装进正式环境。** 插件原来的 ID、入口和那张 PF4J 工牌还在，原来的窗口已经不在。
+> **Rust 重写反例分支，不要合并、发行或用来替换正式版。** Plugin ID 与入口仍是原来的，窗口已经搬走了。
 
-开启插件后，SPW 只管通知它在播什么、走到了哪；真正画歌词的是 Rust 自己开的 Win32 窗口。逐字高亮、译文和鼠标扰动流光搬过去了。设置页、Compose 播放页、动态封面、TTML 接口和原互通协议没有搬。
+SPW 通知播放，Java 转交，Rust 开 Win32 窗口。它会显示时间轴、逐字歌词、译文、封面和流光，也可以发出播放、切歌和跳转请求。TTML、底栏、动态封面、外部音源与扩展面板有接入，但并未迁齐正式版。
 
-**JVM 源码：一个文件。** 保留是因为 SPW 不认 Rust 当工牌。
-
-[看移植清单、审批流程和构建命令](docs/Rust重构审批流程.md) · [回到正常项目](https://github.com/GaBoron/AMLL-into-SPW/tree/main)
+[逐项看哪些迁了、哪些没迁](docs/Rust重构审批流程.md) · [回到正常的 AMLL into SPW](https://github.com/GaBoron/AMLL-into-SPW/tree/main)

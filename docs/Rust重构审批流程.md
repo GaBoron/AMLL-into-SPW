@@ -1,28 +1,21 @@
-# 只剩身份证版：跨语言政务大厅改成了异地办理
+# Rust 跨语言政务大厅 · 功能迁移清单
 
 > [!WARNING]
-> **整活反例，请勿合并、发行或覆盖正式插件。** 插件 ID 和入口没变，不代表旧功能还在。
+> **整活反例。不要合并、发行或覆盖正式插件。** 以下是独立 Win32 窗口的移植进度，不是原播放页的等价替换。
 
-## Java 系还剩什么？
+JVM 仍只有一个 Java 源文件与 PF4J 索引。SPW 事件、曲库取封面、JMX 注册和调用必须从宿主侧转发；Rust 负责解码、歌词选择、时间轴和窗口。资料不做逐帧落盘。本地设置只在改菜单时保存。
 
-一个 Java 源文件（零 Kotlin），还有一个 PF4J 扩展索引。前者只做四件事：供 SPW 构造插件、启停时加载 Rust、接宿主播放扩展回调、把曲目 ID／歌词行和词／播放位置交给 Rust。没有 Compose、Skia、宿主 UI hook、JVM 回退实现或原来的配置页。
+| 版块 | 已接回 | 与正式版的差距 |
+| --- | --- | --- |
+| 歌词输入 | 同名 TTML、Lofty 读音频歌词标签、内含 TTML 的同名 LRC、TTML JMX、SPW 已解码歌词；外部音源支持 TTML、逐行和扩展 LRC | 稀有标签、所有 TTML 语体和偏移边界未对照验收 |
+| 歌词展示 | 逐字/逐行、TTML 对唱和背景、翻译语言切换、中英优先、已有音译/ruby 文字、标签粤拼、基础韩语音译、间奏、诗词 | 日语词典、韩语连音规则、逐字 ruby 的精确排版、自动猜对唱未迁完 |
+| 操作 | 鼠标点击歌词/进度条跳转、滚轮/方向键浏览、三秒恢复跟随、右键复制原文或原文加译文、翻译/音译/底栏/减少动效开关 | 手势、拖动、字号和自选字体、模糊与液态玻璃样式未对齐 |
+| 播放 | 上一首、下一首、播放/暂停、跳转；识别有租约的外部来源并按完整身份控制，外部音量滑条 | SPW 本地内部队列、调序、播放模式、音量、专辑/歌手跳转未接；原位重构播放页未迁 |
+| 封面与流光 | 静态封面取色、鼠标扰动、同名动态封面优先，失败后尝试插件提供的封面；使用原来的受限 FFmpeg；减少动效时只解首帧，独立窗最小化时停止解码 | 不等于原来的沉浸边缘延展、上下首衔接或混音过渡 |
+| 扩展 | 原 ObjectName 下的 TTML、宿主/外部封面与底栏；Rust 窗口可读 `PlayerPanel` 的文本、按钮、进度、滑条，及 `SpectrumSource` 的频谱和低频扰动 | 面板容器扁平展示，未移植 SVG、液态玻璃、复杂分页过渡；频谱由提供方给出，未迁本地音频 FFT |
 
-## 剩下的工作在哪里？
+### 验证
 
-| 事项 | 接手方 |
-| --- | --- |
-| 曲目、歌词和播放通知收件 | Rust，验证尺寸、UTF‑8 和会话号，拒收旧会话 |
-| 歌词轴、翻译显示、逐字找词与高亮 | Rust，以 SPW 已解码歌词为输入。逐行歌词保持逐行，不硬塞假时间戳 |
-| 窗口、消息循环、GDI 文本与后台缓冲 | Rust 通过 Win32，自建单独窗口，不往 SPW 原播放页里画 |
-| 流光、鼠标扰动、间奏三点 | Rust，用 Oklab 调色和原生流场算尾迹 |
-| 启停 | SPW 发通知；Rust 用会话号隔离旧窗口，停用后消息循环收尾 |
-
-**办事流程：** SPW 是收发室。Java 把歌词装订成二进制，Rust 的收件处把它改叫 Envelope，盖章处把它改叫 Docket，最后独立窗口宣布材料收齐。同一个进程里往返了一次，流程描述看起来像跨国迁移。没有按帧写盘、额外进程或者人工等待。
-
-换来的东西是一个 Windows 歌词窗。换掉的东西包括原生播放页接管、封面视频、原来的外部插件接口、直读 TTML、自动注音和原配置。旧功能和稳定版在 main；不要把可展示宿主送来的歌词说成兼容原版。
-
-## 构建与验证
-
-- Windows：JDK 25、Rust stable/Cargo（Rust 2024）、对应 Windows linker，运行 `gradlew.bat plugin`。可在自己的 JVM 启动环境设置 `--enable-native-access=ALL-UNNAMED`。不为你更改 SPW 设置。
-- 离线测试：`cargo test --offline --locked --manifest-path native/rust-core/Cargo.toml`。非 Windows 是无窗测试路径，不声称支持 Linux SPW。
-- Windows 源码交叉检查：`cargo check --offline --locked --manifest-path native/rust-core/Cargo.toml --target x86_64-pc-windows-gnu`（需先安装该 Rust target）。交叉检查不等于实机验收。
+- Windows 目标：`cargo check --locked --target x86_64-pc-windows-gnu --manifest-path native/rust-core/Cargo.toml`，这是编译检查，不是 Windows/SPW 实机。
+- 纯 Rust 测试：`cargo test --locked --manifest-path native/rust-core/Cargo.toml`。覆盖 TTML 相对/绝对时间、译文和声部、扩展 LRC、词典、PAM 读取、流体等路径。
+- Gradle 打包：在 Windows 用 JDK 25 + Rust 运行 `gradlew.bat plugin`。云端未验证 `.spmod`；不能从这份清单推断宿主兼容性。

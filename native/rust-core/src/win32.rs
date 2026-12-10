@@ -86,6 +86,7 @@ unsafe extern "system" {
     fn DefWindowProcW(w: Handle, m: u32, wp: usize, lp: isize) -> isize;
     fn DestroyWindow(w: Handle) -> i32;
     fn ShowWindow(w: Handle, cmd: i32) -> i32;
+    fn IsIconic(window: Handle) -> i32;
     fn PostQuitMessage(code: i32);
     fn GetMessageW(msg: *mut Msg, w: Handle, min: u32, max: u32) -> i32;
     fn TranslateMessage(msg: *const Msg) -> i32;
@@ -97,11 +98,33 @@ unsafe extern "system" {
     fn LoadCursorW(inst: Handle, name: *const u16) -> Handle;
     fn SetTimer(w: Handle, id: usize, ms: u32, callback: usize) -> usize;
     fn InvalidateRect(w: Handle, r: *const Rect, erase: i32) -> i32;
+    fn CreatePopupMenu() -> Handle;
+    fn AppendMenuW(menu: Handle, flags: u32, id: usize, title: *const u16) -> i32;
+    fn DestroyMenu(menu: Handle) -> i32;
+    fn TrackPopupMenu(
+        menu: Handle,
+        flags: u32,
+        x: i32,
+        y: i32,
+        reserved: i32,
+        window: Handle,
+        rect: *const Rect,
+    ) -> i32;
+    fn GetCursorPos(point: *mut Point) -> i32;
+    fn OpenClipboard(window: Handle) -> i32;
+    fn MessageBoxW(window: Handle, text: *const u16, title: *const u16, style: u32) -> i32;
+    fn EmptyClipboard() -> i32;
+    fn SetClipboardData(kind: u32, data: Handle) -> Handle;
+    fn CloseClipboard() -> i32;
     fn DrawTextW(dc: Handle, text: *const u16, size: i32, rect: *mut Rect, format: u32) -> i32;
 }
 #[link(name = "kernel32")]
 unsafe extern "system" {
     fn GetModuleHandleW(name: *const u16) -> Handle;
+    fn GlobalAlloc(flags: u32, len: usize) -> Handle;
+    fn GlobalLock(handle: Handle) -> *mut u16;
+    fn GlobalUnlock(handle: Handle) -> i32;
+    fn GlobalFree(handle: Handle) -> Handle;
 }
 #[link(name = "gdi32")]
 unsafe extern "system" {
@@ -142,11 +165,73 @@ unsafe extern "system" {
         sy: i32,
         operation: u32,
     ) -> i32;
+    fn StretchDIBits(
+        dc: Handle,
+        x: i32,
+        y: i32,
+        w: i32,
+        h: i32,
+        src_x: i32,
+        src_y: i32,
+        src_w: i32,
+        src_h: i32,
+        bits: *const u8,
+        info: *const BitmapHeader,
+        usage: u32,
+        operation: u32,
+    ) -> i32;
     fn SaveDC(dc: Handle) -> i32;
     fn RestoreDC(dc: Handle, save: i32) -> i32;
     fn IntersectClipRect(dc: Handle, l: i32, t: i32, r: i32, b: i32) -> i32;
 }
 
+#[repr(C)]
+struct BitmapHeader {
+    size: u32,
+    width: i32,
+    height: i32,
+    planes: u16,
+    bits: u16,
+    compression: u32,
+    image_size: u32,
+    x_pixels: i32,
+    y_pixels: i32,
+    used: u32,
+    important: u32,
+}
+const CLICK: u32 = 0x0202;
+const DOUBLE: u32 = 0x0203;
+const CONTEXT: u32 = 0x007b;
+const WHEEL: u32 = 0x020a;
+const TRANSLATION: u16 = 1;
+const ROMAN: u16 = 2;
+const FOOTER: u16 = 4;
+const REDUCED: u16 = 8;
+const COVER: u16 = 16;
+const HIDE_POEM: u16 = 32;
+const ENHANCED: u16 = 64;
+const BASS: u16 = 128;
+const ENGLISH: u16 = 256;
+fn prefs() -> Option<std::path::PathBuf> {
+    let folder = std::env::var_os("LOCALAPPDATA")
+        .map(std::path::PathBuf::from)?
+        .join("AMLL-Rust-Slop");
+    Some(folder.join("view.flags"))
+}
+fn preference_bits() -> u16 {
+    prefs()
+        .and_then(|p| std::fs::read_to_string(p).ok())
+        .and_then(|p| p.trim().parse().ok())
+        .unwrap_or(TRANSLATION | ROMAN | FOOTER)
+}
+fn save_bits(v: u16) {
+    if let Some(p) = prefs()
+        && let Some(dir) = p.parent()
+        && std::fs::create_dir_all(dir).is_ok()
+    {
+        let _ = std::fs::write(p, v.to_string());
+    }
+}
 const DESTROY: u32 = 0x0002;
 const PAINT: u32 = 0x000f;
 const CLOSE: u32 = 0x0010;
@@ -167,6 +252,14 @@ struct Surface {
     small: Handle,
     normal: Handle,
     large: Handle,
+    flags: u16,
+    browsing: Option<(usize, Instant)>,
+    panel: bool,
+    panel_scroll: usize,
+    poem: usize,
+    hits: Vec<(Rect, i64)>,
+    movie: Option<crate::video::Movie>,
+    video_key: Option<(std::path::PathBuf, bool)>,
 }
 thread_local! { static SURFACE:RefCell<Option<Surface>>=const { RefCell::new(None) }; }
 fn wide(s: &str) -> Vec<u16> {
@@ -184,7 +277,7 @@ pub fn open(id: i64) -> Result<(), ()> {
             let started = unsafe {
                 let instance = GetModuleHandleW(ptr::null());
                 let desc = Class {
-                    style: 3,
+                    style: 11,
                     proc: window,
                     extra_class: 0,
                     extra_window: 0,
@@ -214,6 +307,14 @@ pub fn open(id: i64) -> Result<(), ()> {
                         small: font(16_i32, 400),
                         normal: font(24_i32, 400),
                         large: font(36_i32, 700),
+                        flags: preference_bits(),
+                        browsing: None,
+                        panel: false,
+                        panel_scroll: 0,
+                        poem: 0,
+                        hits: Vec::new(),
+                        movie: None,
+                        video_key: None,
                     })
                 });
                 let w = CreateWindowExW(
@@ -241,6 +342,7 @@ pub fn open(id: i64) -> Result<(), ()> {
                     None
                 } else {
                     ShowWindow(w, 5);
+                    mod_state::describe_window(id, true);
                     Some(instance)
                 }
             };
@@ -293,18 +395,98 @@ fn route(w: Handle, msg: u32, wp: usize, lp: isize) -> isize {
                 0
             }
             DESTROY => {
+                SURFACE.with(|s| {
+                    if let Some(ui) = s.borrow().as_ref() {
+                        mod_state::describe_window(ui.id, false);
+                        if ui.panel {
+                            mod_state::request(ui.id, -11);
+                        }
+                    }
+                });
                 PostQuitMessage(0);
                 0
             }
-            MODE_KEY if wp == 27 => {
-                DestroyWindow(w);
+            MODE_KEY => {
+                SURFACE.with(|s| {
+                    if let Some(ui) = s.borrow_mut().as_mut() {
+                        match wp {
+                            0x1b | 0x24 => {
+                                if ui.panel {
+                                    ui.panel = false;
+                                    mod_state::request(ui.id, -11);
+                                }
+                                ui.browsing = None;
+                            }
+                            0x70 => toggle_panel(ui),
+                            0x20 => {
+                                if mod_state::snapshot(ui.id).is_some_and(|s| s.lines().is_empty())
+                                {
+                                    ui.poem = ui.poem.wrapping_add(1);
+                                } else {
+                                    mod_state::request(ui.id, -2);
+                                }
+                            }
+                            0x25 => mod_state::request(ui.id, -3),
+                            0x27 => mod_state::request(ui.id, -4),
+                            0x26 => browse(ui, -1),
+                            0x28 => browse(ui, 1),
+                            0x21 => browse(ui, -5),
+                            0x22 => browse(ui, 5),
+                            _ => {}
+                        }
+                    }
+                });
+                0
+            }
+            CLICK | DOUBLE => {
+                let x = lp as u16 as i16 as i32;
+                let y = (lp >> 16) as u16 as i16 as i32;
+                SURFACE.with(|s| {
+                    if let Some(ui) = s.borrow_mut().as_mut() {
+                        if msg == DOUBLE {
+                            ui.browsing = None;
+                            if mod_state::snapshot(ui.id).is_some_and(|f| f.lines().is_empty()) {
+                                ui.poem = ui.poem.wrapping_add(1);
+                            }
+                        } else if let Some((_, action)) =
+                            ui.hits.iter().rev().find(|(r, _)| {
+                                r.left <= x && x < r.right && r.top <= y && y < r.bottom
+                            })
+                        {
+                            mod_state::request(ui.id, *action);
+                            ui.browsing = None;
+                        }
+                    }
+                });
+                0
+            }
+            WHEEL => {
+                let step = (wp >> 16) as u16 as i16;
+                SURFACE.with(|s| {
+                    if let Some(ui) = s.borrow_mut().as_mut() {
+                        browse(ui, if step > 0 { -1 } else { 1 });
+                    }
+                });
+                0
+            }
+            CONTEXT => {
+                preferences_menu(w);
                 0
             }
             TIMER => {
                 let valid =
                     SURFACE.with(|s| s.borrow().as_ref().is_some_and(|p| mod_state::live(p.id)));
                 if valid {
-                    InvalidateRect(w, ptr::null(), 0);
+                    if IsIconic(w) == 0 {
+                        InvalidateRect(w, ptr::null(), 0);
+                    } else {
+                        SURFACE.with(|s| {
+                            if let Some(ui) = s.borrow_mut().as_mut() {
+                                ui.movie = None;
+                                ui.video_key = None;
+                            }
+                        });
+                    }
                 } else {
                     DestroyWindow(w);
                 }
@@ -379,6 +561,234 @@ fn route(w: Handle, msg: u32, wp: usize, lp: isize) -> isize {
     }
 }
 
+fn toggle_panel(ui: &mut Surface) {
+    ui.panel = !ui.panel;
+    ui.panel_scroll = 0;
+    mod_state::request(ui.id, if ui.panel { -10 } else { -11 });
+}
+fn language(ui: &Surface) -> &'static str {
+    if ui.flags & ENGLISH != 0 {
+        "en"
+    } else {
+        "zh-CN"
+    }
+}
+fn browse(ui: &mut Surface, step: isize) {
+    let Some(frame) = mod_state::snapshot(ui.id) else {
+        return;
+    };
+    if ui.panel {
+        ui.panel_scroll = ui
+            .panel_scroll
+            .saturating_add_signed(step)
+            .min(frame.panel.rows.len().saturating_sub(1));
+        return;
+    }
+    if frame.lines().is_empty() {
+        ui.poem = ui.poem.wrapping_add(1);
+        return;
+    }
+    let index = ui
+        .browsing
+        .map_or(frame.focus, |(i, _)| i)
+        .saturating_add_signed(step)
+        .min(frame.lines().len() - 1);
+    ui.browsing = Some((index, Instant::now()));
+}
+fn preferences_menu(window: Handle) {
+    let bits = SURFACE.with(|s| s.borrow().as_ref().map_or(0, |ui| ui.flags));
+    let flags = [
+        (TRANSLATION, "显示翻译"),
+        (ROMAN, "显示音译/注音"),
+        (FOOTER, "显示底栏"),
+        (COVER, "动态封面"),
+        (REDUCED, "减少动态效果"),
+        (ENHANCED, "流光增强"),
+        (HIDE_POEM, "隐藏诗词"),
+        (BASS, "低频扰动与频谱"),
+        (ENGLISH, "优先 English 译文"),
+    ];
+    let action = unsafe {
+        let menu = CreatePopupMenu();
+        if menu == 0 {
+            return;
+        }
+        for (i, (bit, title)) in flags.iter().enumerate() {
+            AppendMenuW(
+                menu,
+                if bits & bit != 0 { 8 } else { 0 },
+                i + 1,
+                wide(title).as_ptr(),
+            );
+        }
+        AppendMenuW(menu, 0x800, 0, ptr::null());
+        AppendMenuW(menu, 0, 20, wide("复制整首歌词").as_ptr());
+        AppendMenuW(menu, 0, 21, wide("复制歌词和译文").as_ptr());
+        AppendMenuW(menu, 0, 22, wide("查看完整底栏").as_ptr());
+        AppendMenuW(menu, 0, 23, wide("扩展面板  F1").as_ptr());
+        let mut point: Point = zeroed();
+        GetCursorPos(&mut point);
+        let action = TrackPopupMenu(menu, 0x102, point.x, point.y, 0, window, ptr::null());
+        DestroyMenu(menu);
+        action
+    };
+    if action == 22 {
+        let footer = SURFACE.with(|s| {
+            s.borrow()
+                .as_ref()
+                .and_then(|ui| mod_state::snapshot(ui.id))
+                .map(|f| f.footer.join("\r\n"))
+        });
+        if let Some(footer) = footer
+            && !footer.is_empty()
+        {
+            unsafe {
+                MessageBoxW(
+                    window,
+                    wide(&footer).as_ptr(),
+                    wide("AMLL 底栏").as_ptr(),
+                    0,
+                );
+            }
+        }
+        return;
+    }
+    SURFACE.with(|s| {
+        if let Some(ui) = s.borrow_mut().as_mut() {
+            if action == 23 {
+                toggle_panel(ui);
+                return;
+            }
+            if (1..=flags.len() as i32).contains(&action) {
+                ui.flags ^= flags[action as usize - 1].0;
+                save_bits(ui.flags);
+            } else if (action == 20 || action == 21)
+                && let Some(f) = mod_state::snapshot(ui.id)
+            {
+                let text = f
+                    .lines()
+                    .iter()
+                    .flat_map(|r| {
+                        [
+                            Some(r.main.as_str()),
+                            (action == 21 && !r.translated(language(ui)).is_empty())
+                                .then_some(r.translated(language(ui))),
+                        ]
+                        .into_iter()
+                        .flatten()
+                    })
+                    .collect::<Vec<_>>()
+                    .join("\r\n");
+                if !text.is_empty() {
+                    clipboard(window, &text);
+                }
+            }
+        }
+    });
+}
+fn clipboard(window: Handle, text: &str) {
+    let text = wide(text);
+    unsafe {
+        if OpenClipboard(window) == 0 {
+            return;
+        }
+        let data = GlobalAlloc(2, text.len() * 2);
+        if data != 0 {
+            let dest = GlobalLock(data);
+            if !dest.is_null() {
+                ptr::copy_nonoverlapping(text.as_ptr(), dest, text.len());
+                GlobalUnlock(data);
+                if EmptyClipboard() == 0 || SetClipboardData(13, data) == 0 {
+                    GlobalFree(data);
+                }
+            } else {
+                GlobalFree(data);
+            }
+        }
+        CloseClipboard();
+    }
+}
+fn cover(ui: &mut Surface, frame: &Snapshot, dc: Handle, width: i32, height: i32) -> i32 {
+    let reduced = ui.flags & REDUCED != 0;
+    let wanted = if ui.flags & COVER != 0 && frame.decoder.is_some() {
+        frame.cover.as_ref().map(|p| (p.clone(), reduced))
+    } else {
+        None
+    };
+    if wanted != ui.video_key {
+        ui.movie = wanted
+            .as_ref()
+            .zip(frame.decoder.as_ref())
+            .and_then(|((path, still), decoder)| crate::video::Movie::open(decoder, path, *still));
+        if wanted.is_some() && ui.movie.is_none() {
+            ui.movie = frame
+                .fallback_cover
+                .as_ref()
+                .zip(frame.decoder.as_ref())
+                .and_then(|(path, decoder)| crate::video::Movie::open(decoder, path, reduced));
+        }
+        ui.video_key = wanted;
+    }
+    if let Some(movie) = ui.movie.as_ref()
+        && movie.failed()
+    {
+        let fallback = frame
+            .fallback_cover
+            .as_ref()
+            .filter(|path| *path != &movie.path);
+        ui.movie = fallback
+            .zip(frame.decoder.as_ref())
+            .and_then(|(path, decoder)| crate::video::Movie::open(decoder, path, reduced));
+    }
+    let Some(cover) = ui
+        .movie
+        .as_ref()
+        .and_then(|m| m.frame())
+        .or_else(|| frame.art.clone())
+    else {
+        return 0;
+    };
+    if width < 620 {
+        return 0;
+    }
+    let size = (width / 3).min(height / 2).max(1);
+    let (w, h) = if cover.width >= cover.height {
+        (size, (size * cover.height / cover.width).max(1))
+    } else {
+        ((size * cover.width / cover.height).max(1), size)
+    };
+    let info = BitmapHeader {
+        size: 40,
+        width: cover.width,
+        height: -cover.height,
+        planes: 1,
+        bits: 32,
+        compression: 0,
+        image_size: 0,
+        x_pixels: 0,
+        y_pixels: 0,
+        used: 0,
+        important: 0,
+    };
+    unsafe {
+        StretchDIBits(
+            dc,
+            25 + (size - w) / 2,
+            (height - h) / 2,
+            w,
+            h,
+            0,
+            0,
+            cover.width,
+            cover.height,
+            cover.bgra.as_ptr(),
+            &info,
+            0,
+            COPY,
+        );
+    }
+    size + 34
+}
 fn colorref(rgb: i32) -> u32 {
     let rgb = rgb as u32;
     ((rgb >> 16) & 255) | (rgb & 0xff00) | ((rgb & 255) << 16)
@@ -411,15 +821,40 @@ fn label(dc: Handle, font: Handle, rgb: i32, mut rect: Rect, s: &str) {
 }
 
 fn draw(ui: &mut Surface, frame: &Snapshot, dc: Handle, width: i32, height: i32) {
-    let time = ui.born.elapsed().as_secs_f32();
+    ui.hits.clear();
+    mod_state::wants_spectrum(ui.id, ui.flags & BASS != 0);
+    let reduced = ui.flags & REDUCED != 0;
+    let time = if reduced {
+        0.0
+    } else {
+        ui.born.elapsed().as_secs_f32()
+    };
+    if ui
+        .browsing
+        .is_some_and(|(_, t)| t.elapsed() > Duration::from_secs(3))
+    {
+        ui.browsing = None;
+    }
     let dt = ui.previous.elapsed().as_secs_f32().min(0.10);
     ui.previous = Instant::now();
-    ui.fluid.advance(dt, std::mem::take(&mut ui.moves));
+    let moves = std::mem::take(&mut ui.moves);
+    if !reduced && ui.flags & ENHANCED != 0 {
+        ui.fluid.advance(dt, moves);
+    }
+    let art_color = frame
+        .art
+        .as_ref()
+        .and_then(|art| {
+            art.bgra
+                .chunks_exact(4)
+                .nth((art.width.max(1) * art.height.max(1) / 2) as usize)
+        })
+        .map(|p| color::from_rgb(((p[2] as i32) << 16) | ((p[1] as i32) << 8) | p[0] as i32));
     // 48 bands colored in Oklab; the Rust mouse solver supplies the wake energy.
     for y in 0..SIZE {
         let row = height * y as i32 / SIZE as i32;
         let next = height * (y + 1) as i32 / SIZE as i32;
-        let wake = if ui.fluid.visible {
+        let wake = if !reduced && ui.flags & ENHANCED != 0 && ui.fluid.visible {
             ui.fluid
                 .pixels
                 .chunks_exact(4)
@@ -431,10 +866,17 @@ fn draw(ui: &mut Surface, frame: &Snapshot, dc: Handle, width: i32, height: i32)
             0.0
         };
         let phase = f64::from(time) * 0.35 + y as f64 * 0.06;
+        let (a, b) = art_color.map_or((0.45, -0.8), |[_, a, b]| (a, b));
         let rgb = color::to_rgb(
-            0.45 + phase.sin() * 0.22,
-            -0.8 + phase.cos() * 0.20,
-            0.17 + (1.0 - y as f64 / SIZE as f64) * 0.09 + wake * 0.14,
+            a + phase.sin() * 0.06,
+            b + phase.cos() * 0.05,
+            0.17 + (1.0 - y as f64 / SIZE as f64) * 0.09
+                + wake * 0.14
+                + if reduced || ui.flags & BASS == 0 {
+                    0.0
+                } else {
+                    f64::from(frame.bass) * 0.08
+                },
             0.06 + wake * 0.04,
         );
         solid(
@@ -451,7 +893,8 @@ fn draw(ui: &mut Surface, frame: &Snapshot, dc: Handle, width: i32, height: i32)
     unsafe {
         SetBkMode(dc, 1);
     }
-    let left = if width >= 680 { 42 } else { 24 };
+    let cover_area = cover(ui, frame, dc, width, height);
+    let left = if width >= 680 { 42 } else { 24 } + cover_area;
     let choose = |top: i32| Rect {
         left,
         top,
@@ -482,14 +925,135 @@ fn draw(ui: &mut Surface, frame: &Snapshot, dc: Handle, width: i32, height: i32)
         choose((height - 42).max(90)),
         &clock,
     );
-    if frame.lines().is_empty() {
-        label(
+    for (i, (action, title)) in [
+        (-3, "上一首"),
+        (-2, if frame.playing { "暂停" } else { "播放" }),
+        (-4, "下一首"),
+    ]
+    .into_iter()
+    .enumerate()
+    {
+        let x = left + i as i32 * 75;
+        let r = Rect {
+            left: x,
+            top: height - 72,
+            right: x + 70,
+            bottom: height - 43,
+        };
+        solid(dc, r, 0x46334f);
+        label(dc, ui.small, 0xf2d9ec, r, title);
+        ui.hits.push((r, action));
+    }
+    if frame.duration > 0 {
+        let x = (left + 230).min(width - 90);
+        let right = (width - 30).max(x + 1);
+        let bar = Rect {
+            left: x,
+            top: height - 60,
+            right,
+            bottom: height - 54,
+        };
+        solid(dc, bar, 0x50415b);
+        let amount = (frame.ms as f64 / frame.duration as f64).clamp(0.0, 1.0);
+        solid(
             dc,
-            ui.large,
-            0xf6e8f4,
-            choose((height / 2 - 22).max(104)),
-            "等 SPW 发歌词",
+            Rect {
+                right: x + ((right - x) as f64 * amount) as i32,
+                ..bar
+            },
+            0xffdab5,
         );
+        for px in x..right {
+            ui.hits.push((
+                Rect {
+                    left: px,
+                    top: bar.top - 7,
+                    right: px + 1,
+                    bottom: bar.bottom + 7,
+                },
+                (frame.duration as f64 * (px - x) as f64 / (right - x) as f64) as i64,
+            ));
+        }
+    }
+    if let Some(volume) = frame.volume {
+        let start = (width - 179).max(left);
+        let end = (width - 30).max(start + 1);
+        let bar = Rect {
+            left: start,
+            top: height - 43,
+            right: end,
+            bottom: height - 37,
+        };
+        solid(dc, bar, 0x362744);
+        solid(
+            dc,
+            Rect {
+                right: start + ((end - start) * volume as i32 / 100),
+                ..bar
+            },
+            0xf3bfe3,
+        );
+        for x in start..end {
+            ui.hits.push((
+                Rect {
+                    left: x,
+                    right: x + 1,
+                    top: bar.top - 7,
+                    bottom: bar.bottom + 6,
+                },
+                -200 - 100 * i64::from(x - start) / i64::from((end - start - 1).max(1)),
+            ));
+        }
+    }
+    if ui.flags & BASS != 0 {
+        for (i, value) in frame.spectrum.iter().enumerate() {
+            let x = (width - 195) + 7 * i as i32;
+            let height_bar = (value.sqrt() * 27.0) as i32;
+            if height_bar > 0 {
+                solid(
+                    dc,
+                    Rect {
+                        left: x,
+                        top: height - 77 - height_bar,
+                        right: x + 4,
+                        bottom: height - 77,
+                    },
+                    0xc8a0d0,
+                );
+            }
+        }
+    }
+    if ui.flags & FOOTER != 0 {
+        for (i, text) in frame.footer.iter().take(2).enumerate() {
+            label(
+                dc,
+                ui.small,
+                0xc7a9c2,
+                choose(height - 115 + 20 * i as i32),
+                text,
+            );
+        }
+    }
+    if ui.panel {
+        draw_panel(ui, frame, dc, left, width, height);
+        return;
+    }
+    if frame.lines().is_empty() {
+        let y = (height / 2 - 90).max(110);
+        label(dc, ui.large, 0xeedecf, choose(y), "纯音乐");
+        if ui.flags & HIDE_POEM == 0 {
+            let poem = crate::culture::poem(ui.poem);
+            label(
+                dc,
+                ui.normal,
+                0xf6e8f4,
+                choose(y + 47),
+                &format!("{} · {}", poem[0], poem[1]),
+            );
+            for (i, line) in poem[3].split('|').take(4).enumerate() {
+                label(dc, ui.small, 0xd8bdd4, choose(y + 82 + i as i32 * 25), line);
+            }
+        }
         return;
     }
     let y = (height / 2 - 16).max(138);
@@ -518,34 +1082,87 @@ fn draw(ui: &mut Surface, frame: &Snapshot, dc: Handle, width: i32, height: i32)
             }
         }
     }
-    let index = frame
-        .active
-        .unwrap_or(frame.focus)
+    let index = ui
+        .browsing
+        .map_or(frame.active.unwrap_or(frame.focus), |(i, _)| i)
         .min(frame.lines().len() - 1);
     let line = &frame.lines()[index];
     if let Some(prev) = index.checked_sub(1).and_then(|i| frame.lines().get(i)) {
         label(dc, ui.normal, 0xaa92b4, choose(y - 60), &prev.main);
+        ui.hits.push((
+            Rect {
+                bottom: y - 10,
+                ..choose(y - 60)
+            },
+            prev.start,
+        ));
     }
     if let Some(next) = frame.lines().get(index + 1) {
         label(dc, ui.normal, 0xc7a9c2, choose(y + 87), &next.main);
+        ui.hits.push((choose(y + 87), next.start));
     }
-    label(dc, ui.small, 0xe5c9d7, choose(y + 49), &line.translation);
-    if frame.active.is_none() || line.spans.is_empty() {
+    ui.hits.push((
+        Rect {
+            bottom: y + 46,
+            ..choose(y)
+        },
+        line.start,
+    ));
+    if ui.flags & TRANSLATION != 0 {
+        label(
+            dc,
+            ui.small,
+            0xe5c9d7,
+            choose(y + 44),
+            line.translated(language(ui)),
+        );
+    }
+    if ui.flags & ROMAN != 0 {
+        let basic = if line.romanization.is_empty() {
+            crate::culture::hangul(&line.main)
+        } else {
+            line.romanization.clone()
+        };
+        label(dc, ui.small, 0xcfaac6, choose(y + 65), &basic);
+    }
+    let companion = frame
+        .lines()
+        .iter()
+        .find(|r| r.group == line.group && r.background && r.start <= frame.ms && frame.ms < r.end);
+    if !line.background
+        && let Some(bg) = companion
+    {
+        let r = Rect {
+            left: (left + width) / 2,
+            top: y - 35,
+            ..choose(y - 35)
+        };
+        label(dc, ui.small, 0xe2aecd, r, &bg.main);
+    }
+    let main = if line.duet {
+        Rect {
+            left: (left + width) / 2,
+            ..choose(y)
+        }
+    } else {
+        choose(y)
+    };
+    if frame.active != Some(index) || line.spans.is_empty() {
         label(
             dc,
             ui.large,
-            if frame.active.is_some() {
+            if frame.active == Some(index) {
                 0xffedc9
             } else {
                 0xd7c3e3
             },
-            choose(y),
+            main,
             &line.main,
         );
         return;
     }
     let right = (width - left).max(left + 1);
-    let mut x = left;
+    let mut x = main.left;
     // Clip the bright pass to a fraction of each measured word. The dim pass remains intact.
     unsafe {
         if ui.large != 0 {
@@ -561,7 +1178,11 @@ fn draw(ui: &mut Surface, frame: &Snapshot, dc: Handle, width: i32, height: i32)
             let len = (text.len() - 1) as i32;
             let mut size: Size = zeroed();
             GetTextExtentPoint32W(dc, text.as_ptr(), len, &mut size);
-            let lift = (mod_state::lyric_lift(frame, span) * 36.0).round() as i32;
+            let lift = if reduced {
+                0
+            } else {
+                (mod_state::lyric_lift(frame, span) * 36.0).round() as i32
+            };
             let top = y - lift;
             SetTextColor(dc, colorref(0xbfa9c7));
             TextOutW(dc, x, top, text.as_ptr(), len);
@@ -581,5 +1202,114 @@ fn draw(ui: &mut Surface, frame: &Snapshot, dc: Handle, width: i32, height: i32)
             }
         }
         RestoreDC(dc, save);
+    }
+}
+
+fn draw_panel(ui: &mut Surface, frame: &Snapshot, dc: Handle, left: i32, width: i32, height: i32) {
+    let right = (width - 25).max(left + 1);
+    let title = if frame.panel.title.is_empty() {
+        "扩展面板（Esc 返回）"
+    } else {
+        &frame.panel.title
+    };
+    label(
+        dc,
+        ui.large,
+        0xf4ddf0,
+        Rect {
+            left,
+            top: 104,
+            right,
+            bottom: 150,
+        },
+        title,
+    );
+    if frame.panel.rows.is_empty() {
+        label(
+            dc,
+            ui.normal,
+            0xd8bbd1,
+            Rect {
+                left,
+                top: 165,
+                right,
+                bottom: 205,
+            },
+            "还没有可显示的项目",
+        );
+    }
+    let row_count = ((height - 262) / 33).max(0) as usize;
+    let action = |id: i32, value: i32| {
+        -1000 - i64::from(id) * 4096 - i64::from(value.clamp(-2048, 2047) + 2048)
+    };
+    for (i, row) in frame
+        .panel
+        .rows
+        .iter()
+        .skip(ui.panel_scroll)
+        .take(row_count)
+        .enumerate()
+    {
+        let top = 160 + i as i32 * 33;
+        let r = Rect {
+            left,
+            top,
+            right,
+            bottom: top + 29,
+        };
+        if row.kind > 0 {
+            solid(dc, r, 0x382941);
+        }
+        label(dc, ui.small, 0xf5ddf0, r, &row.label);
+        if row.kind == 1 && row.id >= 0 {
+            ui.hits.push((r, action(row.id, 0)));
+        }
+        if row.kind >= 2 {
+            let start = left + (right - left) / 2;
+            if start >= right {
+                continue;
+            }
+            let ratio = i64::from(row.value)
+                .saturating_sub(i64::from(row.min))
+                .max(0) as f64
+                / i64::from(row.max).saturating_sub(i64::from(row.min)).max(1) as f64;
+            solid(
+                dc,
+                Rect {
+                    left: start,
+                    top: top + 13,
+                    right,
+                    bottom: top + 20,
+                },
+                0x53425d,
+            );
+            solid(
+                dc,
+                Rect {
+                    left: start,
+                    top: top + 13,
+                    right: start + ((right - start) as f64 * ratio) as i32,
+                    bottom: top + 20,
+                },
+                0xcfa6cb,
+            );
+            if row.kind == 3 && row.id >= 0 {
+                for x in start..right {
+                    let value = (i64::from(row.min)
+                        + (i64::from(row.max) - i64::from(row.min)) * i64::from(x - start)
+                            / i64::from((right - start - 1).max(1)))
+                        as i32;
+                    ui.hits.push((
+                        Rect {
+                            left: x,
+                            right: x + 1,
+                            top,
+                            bottom: top + 29,
+                        },
+                        action(row.id, value),
+                    ));
+                }
+            }
+        }
     }
 }
