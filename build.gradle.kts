@@ -24,6 +24,7 @@ dependencies {
     // UI hooks share the host composition and its exact runtime. Never ship another Compose runtime.
     compileOnly(composeDesktop)
     compileOnly("io.github.moriafly:salt-ui:3.1.0-alpha02")
+    compileOnly("net.java.dev.jna:jna-platform:5.18.1")
     implementation("net.jthink:jaudiotagger:3.0.1")
     implementation("org.ow2.asm:asm:9.10.1")
     implementation("com.atilika.kuromoji:kuromoji-ipadic:0.9.0")

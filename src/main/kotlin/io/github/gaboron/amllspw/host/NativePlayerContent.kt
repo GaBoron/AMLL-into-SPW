@@ -99,6 +99,7 @@ internal class NativePlayerContent(val target: NativePlayerTarget,
     private var rebuildPage by mutableStateOf(false)
     private class MountedPlayer(val sheet: Any, val window: WindowInfo) {
         var darkBackground by mutableStateOf(true)
+        val lyricsHidden = mutableStateOf(false)
     }
     private var windowPlayer by mutableStateOf<MountedPlayer?>(null)
     private var preferenceCollection: Job? = null
@@ -279,20 +280,24 @@ internal class NativePlayerContent(val target: NativePlayerTarget,
         val state = currentComposer.consume(sheetLocal)
         val expanded = sheetExpanded.invoke(state) == true
         val window = LocalWindowInfo.current
+        val visible = rememberPlayerWindowVisible()
         val presentation by runtime.presentation.collectAsState()
         val mix by runtime.mix.collectAsState()
         // Draw beside the scaffold in its full-window Box, below the host's title bar.
         key(state) {
-            // This composition exists even while the page is collapsed. Only the poster is decoded here.
+            // A visible mini player can preload the poster for the next expansion.
             val cover = rememberCoverPreview(presentation.trackKey,
-                presentation.animatedCover.takeIf { options.animatedCover }, expanded)
-            val incoming = rememberMixCover(mix?.takeIf { options.animatedCover && !options.reducedMotion })
-            WindowPlayerPage(expanded, options.reducedMotion, window.containerSize, windowPlayer?.sheet === state,
+                presentation.animatedCover.takeIf { options.animatedCover }, expanded, visible)
+            val incoming = rememberMixCover(mix?.takeIf { options.animatedCover && !options.reducedMotion }, visible)
+            val mounted = windowPlayer?.takeIf { it.sheet === state }
+            WindowPlayerPage(expanded, options.reducedMotion, window.containerSize, mounted != null,
                 onMount = { windowPlayer = MountedPlayer(state, window) },
-                onUnmount = { if (windowPlayer?.sheet === state) windowPlayer = null }) { interactive ->
-                PlayerTheme {
-                    RebuiltPage(runtime, interactive, presentation, options, mix, cover, incoming) { dark ->
-                        windowPlayer?.takeIf { it.sheet === state }?.darkBackground = dark
+                onUnmount = { if (windowPlayer?.sheet === state) windowPlayer = null },
+                windowVisible = visible,
+                onClosed = { mounted?.lyricsHidden?.value = false }) { interactive ->
+                if (mounted != null) PlayerTheme {
+                    RebuiltPage(runtime, interactive, presentation, options, mix, cover, incoming, mounted.lyricsHidden) { dark ->
+                        mounted.darkBackground = dark
                     }
                 }
             }
@@ -300,10 +305,11 @@ internal class NativePlayerContent(val target: NativePlayerTarget,
     }
 
     @Composable
-    private fun rememberMixCover(mix: PlayerMix?): CoverPreview {
+    private fun rememberMixCover(mix: PlayerMix?, visible: Boolean): CoverPreview {
         if (mix == null) return CoverPreview.Unavailable
         var preview by remember(mix.sequence) { mutableStateOf<CoverPreview>(CoverPreview.Loading) }
-        LaunchedEffect(mix.sequence) {
+        LaunchedEffect(mix.sequence, visible) {
+            if (!visible || preview != CoverPreview.Loading) return@LaunchedEffect
             val audio = runInterruptible(Dispatchers.IO) {
                 runCatching { WorkshopApi.library.getTrackById(mix.incomingId).toCompletableFuture().get(1L, TimeUnit.SECONDS) }
                     .getOrNull()?.path?.let(::localMediaPath)
@@ -324,6 +330,7 @@ internal class NativePlayerContent(val target: NativePlayerTarget,
     @Composable
     private fun RebuiltPage(runtime: AmllRuntime, expanded: Boolean, presentation: LyricsPresentation,
         options: RenderOptions, mix: PlayerMix?, cover: CoverPreview, incoming: CoverPreview,
+        lyricsHidden: MutableState<Boolean>,
         onBackgroundDarkChanged: (Boolean) -> Unit) {
         PlayerPage(presentation, options, Modifier,
             pageExpanded = expanded,
@@ -332,6 +339,7 @@ internal class NativePlayerContent(val target: NativePlayerTarget,
             mix = mix,
             coverPreview = cover,
             incomingCoverPreview = incoming,
+            lyricsHidden = lyricsHidden,
             readSpectrum = {
                 val sample = runtime.clock.sample(presentation.trackKey)
                 if (!presentation.externalPlayback && sample.playing == true)

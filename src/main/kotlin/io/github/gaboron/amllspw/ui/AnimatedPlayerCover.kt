@@ -21,19 +21,21 @@ internal class AnimatedPlayerCover(val poster: ImageBitmap, val accent: Int) {
 }
 
 @Composable
-internal fun rememberCoverPreview(trackKey: String, source: AnimatedCoverSource?, expanded: Boolean): CoverPreview {
+internal fun rememberCoverPreview(trackKey: String, source: AnimatedCoverSource?, expanded: Boolean,
+    windowVisible: Boolean): CoverPreview {
     if (source == null) return CoverPreview.Unavailable
     var preview by remember(trackKey, source) { mutableStateOf<CoverPreview>(CoverPreview.Loading) }
     var checkedExpanded by remember(trackKey, source) { mutableStateOf<Boolean?>(null) }
-    val visible by rememberUpdatedState(expanded)
+    val opening by rememberUpdatedState(expanded)
     // Preserve the ready poster on open while checking for sidecar edits.
-    LaunchedEffect(trackKey, source) {
+    LaunchedEffect(trackKey, source, windowVisible) {
+        if (!windowVisible) return@LaunchedEffect
         while (true) {
-            val checked = visible
+            val checked = opening
             val poster = findCoverPoster(source, (preview as? CoverPreview.Ready)?.cover)
             checkedExpanded = checked
             preview = poster?.let(CoverPreview::Ready) ?: CoverPreview.Unavailable
-            snapshotFlow { visible }.first { it != checked }
+            snapshotFlow { opening }.first { it != checked }
         }
     }
     return if (preview == CoverPreview.Unavailable && checkedExpanded != expanded) CoverPreview.Loading else preview

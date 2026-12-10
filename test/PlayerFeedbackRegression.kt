@@ -9,9 +9,11 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.size
 import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.ExperimentalComposeUiApi
 import androidx.compose.ui.ImageComposeScene
 import androidx.compose.ui.Modifier
@@ -36,6 +38,7 @@ import io.github.gaboron.amllspw.cover.inkContrast
 import io.github.gaboron.amllspw.cover.inkLuminance
 import io.github.gaboron.amllspw.host.NativeEndSeek
 import io.github.gaboron.amllspw.host.NativeFullscreenIcon
+import io.github.gaboron.amllspw.host.opaqueWindowArea
 import io.github.gaboron.amllspw.lyrics.LyricDocument
 import io.github.gaboron.amllspw.lyrics.LyricLine
 import io.github.gaboron.amllspw.lyrics.LyricWord
@@ -56,7 +59,9 @@ import io.github.gaboron.amllspw.ui.playerWholeTime
 import io.github.gaboron.amllspw.ui.rememberDisplayedTrackProgress
 import io.github.gaboron.amllspw.ui.trackPlayerPointer
 import org.jetbrains.skia.Bitmap
+import java.awt.Rectangle
 import java.awt.event.MouseEvent
+import java.awt.geom.Area
 import java.awt.image.BufferedImage
 import kotlin.math.abs
 import kotlin.math.roundToInt
@@ -76,6 +81,7 @@ internal fun verifyPlayerFeedback() {
     verifyPlayerCaptionPolarity()
     verifyNativeFullscreenTint()
     verifyWindowPlayerPage()
+    verifyPlayerOcclusionCoverage()
     verifyPlayerClockTicks()
     verifyPointerHideAndRestore()
     println("Player feedback: lyric contrast, fullscreen tint, caption polarity, button motion, window animation, rapid skips, clock and pointer passed")
@@ -156,11 +162,14 @@ private fun verifyWindowPlayerPage() {
     val expanded = mutableStateOf(false)
     val cover = mutableStateOf(Color.Red)
     val enabled = mutableStateOf(true)
+    val visible = mutableStateOf(true)
     val mounted = mutableStateOf(false)
     val windowSize = mutableStateOf(IntSize(170, 100))
     val hostStillAnimating = mutableStateOf(false)
     var viewport = IntSize.Zero
     var interactive = false
+    var pageFrames = 0
+    var pageDisposals = 0
     val scene = ImageComposeScene(width = 160, height = 100) {
         Box(Modifier.fillMaxSize().background(Color.Black)) {
             Box(Modifier.size(48.dp, 8.dp).background(Color.Blue))
@@ -168,8 +177,10 @@ private fun verifyWindowPlayerPage() {
                 Box(Modifier.fillMaxSize().background(Color.Magenta))
             }
             if (enabled.value) WindowPlayerPage(expanded.value, reducedMotion = false, windowSize.value, mounted.value,
-                onMount = { mounted.value = true }, onUnmount = { mounted.value = false }) { open ->
+                onMount = { mounted.value = true }, onUnmount = { mounted.value = false }, windowVisible = visible.value) { open ->
                 SideEffect { interactive = open }
+                LaunchedEffect(Unit) { while (true) withFrameNanos { pageFrames++ } }
+                DisposableEffect(Unit) { onDispose { pageDisposals++ } }
                 Box(Modifier.fillMaxSize().background(cover.value).onSizeChanged { viewport = it })
             }
             Box(Modifier.fillMaxWidth().height(4.dp).background(Color.Green))
@@ -196,8 +207,21 @@ private fun verifyWindowPlayerPage() {
         check(viewport == IntSize(160, 100) && !interactive)
         repeat(24) { check(frame() and 0xff == 0) { "The host page must never show through the opening animation" } }
         check(frame() == 0xffff0000.toInt() && interactive)
+        check(pageFrames > 0)
+        visible.value = false
+        check(frame() == 0xff000000.toInt() && mounted.value && pageDisposals == 1) {
+            "Occlusion must dispose the player surface without giving the host page ownership"
+        }
+        val suspendedAt = pageFrames
         cover.value = Color.Yellow
-        check(frame() == 0xffffff00.toInt()) { "Track updates must cover the entire window content layer" }
+        repeat(3) { check(frame() == 0xff000000.toInt()) }
+        check(pageFrames == suspendedAt) { "Hidden player effects must stop requesting frames" }
+        visible.value = true
+        check(frame() == 0xffffff00.toInt() && interactive) {
+            "Uncovering an expanded page must draw its current track without replaying the opening animation"
+        }
+        frame()
+        check(pageFrames > suspendedAt)
         expanded.value = false
         frame()
         check(!interactive)
@@ -207,6 +231,21 @@ private fun verifyWindowPlayerPage() {
         frame()
         check(frame() == 0xffff00ff.toInt() && !mounted.value) { "Unmounting must restore the host fallback" }
     } finally { scene.close() }
+}
+
+private fun verifyPlayerOcclusionCoverage() {
+    val window = Rectangle(-160, 20, 160, 120)
+    val exposed = Area(window)
+    exposed.subtract(opaqueWindowArea(Rectangle(-160, 20, 80, 120), corner = 0))
+    check(!exposed.isEmpty) { "Partial coverage must leave the player visible" }
+    exposed.subtract(opaqueWindowArea(Rectangle(-80, 20, 80, 120), corner = 0))
+    check(exposed.isEmpty) { "Adjacent opaque windows can cover the player together" }
+
+    val corners = Area(window)
+    corners.subtract(opaqueWindowArea(window, corner = 12))
+    check(!corners.isEmpty) { "The corners of a floating window may leave the player visible" }
+    corners.subtract(opaqueWindowArea(Rectangle(-180, 0, 200, 160), corner = 12))
+    check(corners.isEmpty) { "A larger floating window can fully cover the player" }
 }
 
 private fun verifyPlayerClockTicks() {

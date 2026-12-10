@@ -54,6 +54,7 @@ internal fun PlayerPage(presentation: LyricsPresentation, options: RenderOptions
     onBackgroundDarkChanged: ((Boolean) -> Unit)? = null,
     coverPreview: CoverPreview = CoverPreview.Unavailable,
     incomingCoverPreview: CoverPreview = CoverPreview.Unavailable,
+    lyricsHidden: MutableState<Boolean> = remember { mutableStateOf(false) },
     lyrics: @Composable () -> Unit) {
     val glassPopups = remember { PlayerGlassPopups() }
     val backdrop = rememberLayerBackdrop()
@@ -65,7 +66,7 @@ internal fun PlayerPage(presentation: LyricsPresentation, options: RenderOptions
     SideEffect { glassPopups.setPageExpanded(pageExpanded) }
     LaunchedEffect(presentation.trackKey) { glassPopups.dismissForTrackChange() }
     DisposableEffect(glassPopups) { onDispose { glassPopups.clear() } }
-    var hiddenLyrics by remember { mutableStateOf(false) }
+    var hiddenLyrics by lyricsHidden
     val transportState = remember { PlayerTransportState() }
     val readPlayback = { transportState.sample(presentation.trackKey, onPlayback()) }
     var skipIntent by remember { mutableStateOf<SkipIntent?>(null) }

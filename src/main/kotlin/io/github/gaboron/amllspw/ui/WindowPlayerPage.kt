@@ -28,26 +28,35 @@ import kotlin.math.roundToInt
 /** Measure the empty mount while collapsed. Both pages use the same ownership state. */
 @Composable
 internal fun WindowPlayerPage(expanded: Boolean, reducedMotion: Boolean, windowSize: IntSize, mounted: Boolean,
-    onMount: () -> Unit, onUnmount: () -> Unit, content: @Composable (Boolean) -> Unit) {
+    onMount: () -> Unit, onUnmount: () -> Unit, windowVisible: Boolean = true, onClosed: () -> Unit = {},
+    content: @Composable (Boolean) -> Unit) {
     var viewport by remember { mutableStateOf(IntSize.Zero) }
+    var wasVisible by remember { mutableStateOf(true) }
     val release by rememberUpdatedState(onUnmount)
     DisposableEffect(Unit) { onDispose { release() } }
     SideEffect {
+        wasVisible = windowVisible
         if (!mounted && viewport.width > 0 && viewport.height > 0 && windowSize.width > 0 && windowSize.height > 0 &&
             viewport.width >= windowSize.width - 1 && viewport.height >= windowSize.height - 1) {
             onMount()
         }
     }
     Box(Modifier.fillMaxSize().onSizeChanged { viewport = it }) {
-        if (mounted) WindowPlayerAnimation(expanded, reducedMotion, content)
+        // Keep scaffold ownership while disposing the drawing subtree and its frame producers.
+        if (mounted && windowVisible) {
+            WindowPlayerAnimation(expanded, reducedMotion, initiallyExpanded = !wasVisible && expanded,
+                onClosed = onClosed, content = content)
+        } else if (!expanded) SideEffect(onClosed)
     }
 }
 
 @Composable
 internal fun WindowPlayerAnimation(expanded: Boolean, reducedMotion: Boolean,
+    initiallyExpanded: Boolean = false, onClosed: () -> Unit = {},
     content: @Composable (Boolean) -> Unit) {
-    val visibility = remember { MutableTransitionState(false) }
+    val visibility = remember { MutableTransitionState(initiallyExpanded) }
     visibility.targetState = expanded
+    if (!expanded && visibility.isIdle) SideEffect(onClosed)
     val enter = if (reducedMotion) EnterTransition.None else
         fadeIn(tween(240)) + slideInVertically(tween(300, easing = FastOutSlowInEasing)) { (it * .08f).roundToInt() }
     val exit = if (reducedMotion) ExitTransition.None else
