@@ -1,13 +1,6 @@
 #![forbid(unsafe_code)]
 
-use std::{
-    env,
-    fmt::Write as _,
-    fs, io,
-    path::{Path, PathBuf},
-    process,
-    time::Instant,
-};
+use std::{env, fmt::Write as _, fs, io, path::Path};
 
 const FPS: u64 = 30;
 const DURATION: u64 = 12_000;
@@ -117,48 +110,6 @@ fn frame_at(ms: u64) -> Frame {
     }
 }
 
-// 同进程通信太无聊了。让时钟到硬盘出差一趟。
-fn exchange_clock(mailbox: &Path, ms: u64) -> io::Result<u64> {
-    let packet = format!("{{\"position_ms\":{ms}}}\n");
-    fs::write(mailbox, packet)?;
-    let packet = fs::read_to_string(mailbox)?;
-    packet
-        .strip_prefix("{\"position_ms\":")
-        .and_then(|s| s.strip_suffix("}\n"))
-        .and_then(|s| s.parse().ok())
-        .ok_or_else(|| io::Error::new(io::ErrorKind::InvalidData, "时钟公文格式不合规"))
-}
-
-struct ClockBureau {
-    dir: PathBuf,
-}
-
-impl ClockBureau {
-    fn open() -> io::Result<Self> {
-        let dir = env::temp_dir().join(format!(
-            "amll-clock-bureau-{}-{}",
-            process::id(),
-            std::time::SystemTime::now()
-                .duration_since(std::time::UNIX_EPOCH)
-                .unwrap_or_default()
-                .as_nanos()
-        ));
-        fs::create_dir(&dir)?;
-        Ok(Self { dir })
-    }
-
-    fn render(&self, ms: u64) -> io::Result<Frame> {
-        exchange_clock(&self.dir.join("position.json"), ms).map(frame_at)
-    }
-}
-
-impl Drop for ClockBureau {
-    fn drop(&mut self) {
-        let _ = fs::remove_file(self.dir.join("position.json"));
-        let _ = fs::remove_dir(&self.dir);
-    }
-}
-
 fn escape(value: &str) -> String {
     value
         .replace('&', "&amp;")
@@ -191,12 +142,11 @@ fn lyrics_html() -> String {
 
 fn render_html(path: &Path) -> io::Result<()> {
     let mut frames = String::from("[");
-    let bureau = ClockBureau::open()?;
     for i in 0..=FRAMES {
         if i > 0 {
             frames.push(',');
         }
-        let f = bureau.render(i * 1_000 / FPS)?;
+        let f = frame_at(i * 1_000 / FPS);
         write!(
             frames,
             "[{},{},{},{},{},{},{},{},{}]",
@@ -222,37 +172,14 @@ fn render_html(path: &Path) -> io::Result<()> {
     fs::write(path, html)
 }
 
-fn benchmark() -> io::Result<()> {
-    let bureau = ClockBureau::open()?;
-    const N: u64 = 2_000;
-    let start = Instant::now();
-    let direct: Vec<_> = (0..N).map(|i| frame_at(i * 17 % DURATION)).collect();
-    let direct_elapsed = start.elapsed();
-    let start = Instant::now();
-    let paperwork: Vec<_> = (0..N)
-        .map(|i| bureau.render(i * 17 % DURATION))
-        .collect::<io::Result<_>>()?;
-    let paperwork_elapsed = start.elapsed();
-    if direct != paperwork {
-        return Err(io::Error::new(
-            io::ErrorKind::InvalidData,
-            "公文使歌词发生了意外变化",
-        ));
-    }
-    println!("{N} 帧逐帧一致；直接: {direct_elapsed:?}；JSON 公文: {paperwork_elapsed:?}");
-    println!("本机单次计时：比较的是文件往返叠加同一套逻辑，不是 SPW/JVM/GPU 帧率。");
-    Ok(())
-}
-
 fn main() -> io::Result<()> {
     let mut args = env::args_os().skip(1);
     match (args.next(), args.next(), args.next()) {
         (None, None, None) => render_html(Path::new("slop-preview.html")),
         (Some(a), Some(path), None) if a == "--render" => render_html(Path::new(&path)),
-        (Some(a), None, None) if a == "--benchmark" => benchmark(),
         _ => Err(io::Error::new(
             io::ErrorKind::InvalidInput,
-            "用法：amll-rust-slop [--render HTML | --benchmark]",
+            "用法：amll-rust-slop [--render HTML]",
         )),
     }
 }
@@ -287,12 +214,17 @@ mod tests {
     }
 
     #[test]
-    fn disk_bureau_cannot_improve_the_scene() -> io::Result<()> {
-        let bureau = ClockBureau::open()?;
-        for ms in [0, 400, 1200, 8000, u64::MAX] {
-            assert_eq!(bureau.render(ms)?, frame_at(ms));
+    fn word_progress_is_monotonic_and_stays_inside_the_line() {
+        for (i, line) in LINES.iter().enumerate() {
+            let mut previous = 0;
+            for ms in line.start..line.end {
+                let frame = frame_at(ms);
+                assert_eq!(frame.active, i as i8);
+                assert!(frame.progress >= previous);
+                assert!((frame.progress as usize) < line.words.len() * 1000);
+                previous = frame.progress;
+            }
         }
-        Ok(())
     }
 
     #[test]
