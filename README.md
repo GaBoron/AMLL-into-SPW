@@ -1,8 +1,11 @@
-# AMLL into SPW · 跨语言政务大厅
+# AMLL into SPW · 跨语言政务大厅 🦀
 
 > [!WARNING]
-> **Rust 重写反例分支，不要合并、发行或用来替换正式版。** Plugin ID 与入口仍是原来的，窗口已经搬走了。
+> 这是 Rust 重写反例，供围观。不要合并、发行或覆盖正式安装。
 
-SPW 通知播放，Java 转交，Rust 开 Win32 窗口。它会显示时间轴、逐字歌词、译文、封面和流光，也可以发出播放、切歌和跳转请求。TTML、底栏、动态封面、外部音源与扩展面板有接入，但并未迁齐正式版。
+SPW 发件，Java 收件，Rust 盖章。歌还是那首歌，歌词终于有了跨部门流转经验。
 
-[逐项看哪些迁了、哪些没迁](docs/Rust重构审批流程.md) · [回到正常的 AMLL into SPW](https://github.com/GaBoron/AMLL-into-SPW/tree/main)
+- **F1** 开扩展面板，**F2** 开播放列表，**F11** 进出影院视图。
+- 右键可以切换流光、沉浸式封面、注音和底栏。
+
+[查阅办事指南](docs/Rust重构审批流程.md) · [回到正式版](https://github.com/GaBoron/AMLL-into-SPW/tree/main)

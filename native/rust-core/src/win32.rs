@@ -87,6 +87,7 @@ unsafe extern "system" {
     fn DestroyWindow(w: Handle) -> i32;
     fn ShowWindow(w: Handle, cmd: i32) -> i32;
     fn IsIconic(window: Handle) -> i32;
+    fn IsZoomed(window: Handle) -> i32;
     fn PostQuitMessage(code: i32);
     fn GetMessageW(msg: *mut Msg, w: Handle, min: u32, max: u32) -> i32;
     fn TranslateMessage(msg: *const Msg) -> i32;
@@ -212,6 +213,7 @@ const HIDE_POEM: u16 = 32;
 const ENHANCED: u16 = 64;
 const BASS: u16 = 128;
 const ENGLISH: u16 = 256;
+const IMMERSIVE: u16 = 512;
 fn prefs() -> Option<std::path::PathBuf> {
     let folder = std::env::var_os("LOCALAPPDATA")
         .map(std::path::PathBuf::from)?
@@ -261,6 +263,10 @@ struct Surface {
     hits: Vec<(Rect, i64)>,
     movie: Option<crate::video::Movie>,
     video_key: Option<(std::path::PathBuf, bool)>,
+    palette_owner: Option<std::sync::Arc<crate::video::Frame>>,
+    palette_from: crate::substitution::Palette,
+    palette_to: crate::substitution::Palette,
+    palette_started: Instant,
 }
 thread_local! { static SURFACE:RefCell<Option<Surface>>=const { RefCell::new(None) }; }
 fn wide(s: &str) -> Vec<u16> {
@@ -317,6 +323,10 @@ pub fn open(id: i64) -> Result<(), ()> {
                         hits: Vec::new(),
                         movie: None,
                         video_key: None,
+                        palette_owner: None,
+                        palette_from: crate::substitution::artwork(None),
+                        palette_to: crate::substitution::artwork(None),
+                        palette_started: Instant::now(),
                     })
                 });
                 let w = CreateWindowExW(
@@ -406,6 +416,10 @@ fn route(w: Handle, msg: u32, wp: usize, lp: isize) -> isize {
                     }
                 });
                 PostQuitMessage(0);
+                0
+            }
+            MODE_KEY if wp == 0x7a => {
+                ShowWindow(w, if IsZoomed(w) == 0 { 3 } else { 9 });
                 0
             }
             MODE_KEY => {
@@ -636,6 +650,7 @@ fn preferences_menu(window: Handle) {
         (HIDE_POEM, "隐藏诗词"),
         (BASS, "低频扰动与频谱"),
         (ENGLISH, "优先 English 译文"),
+        (IMMERSIVE, "沉浸式封面"),
     ];
     let action = unsafe {
         let menu = CreatePopupMenu();
@@ -656,12 +671,19 @@ fn preferences_menu(window: Handle) {
         AppendMenuW(menu, 0, 22, wide("查看完整底栏").as_ptr());
         AppendMenuW(menu, 0, 23, wide("扩展面板  F1").as_ptr());
         AppendMenuW(menu, 0, 24, wide("播放列表  F2").as_ptr());
+        AppendMenuW(menu, 0, 25, wide("影院视图  F11").as_ptr());
         let mut point: Point = zeroed();
         GetCursorPos(&mut point);
         let action = TrackPopupMenu(menu, 0x102, point.x, point.y, 0, window, ptr::null());
         DestroyMenu(menu);
         action
     };
+    if action == 25 {
+        unsafe {
+            ShowWindow(window, if IsZoomed(window) == 0 { 3 } else { 9 });
+        }
+        return;
+    }
     if action == 22 {
         let footer = SURFACE.with(|s| {
             s.borrow()
@@ -871,16 +893,48 @@ fn draw(ui: &mut Surface, frame: &Snapshot, dc: Handle, width: i32, height: i32)
     if !reduced && ui.flags & ENHANCED != 0 {
         ui.fluid.advance(dt, moves);
     }
-    let art_color = frame
-        .art
-        .as_ref()
-        .and_then(|art| {
-            art.bgra
-                .chunks_exact(4)
-                .nth((art.width.max(1) * art.height.max(1) / 2) as usize)
-        })
-        .map(|p| color::from_rgb(((p[2] as i32) << 16) | ((p[1] as i32) << 8) | p[0] as i32));
-    // 48 bands colored in Oklab; the Rust mouse solver supplies the wake energy.
+    let same_art = match (&ui.palette_owner, &frame.art) {
+        (Some(a), Some(b)) => std::sync::Arc::ptr_eq(a, b),
+        (None, None) => true,
+        _ => false,
+    };
+    if !same_art {
+        let t = ui.palette_started.elapsed().as_secs_f64() / 0.54;
+        ui.palette_from = std::array::from_fn(|i| {
+            crate::substitution::mix(ui.palette_from[i], ui.palette_to[i], t)
+        });
+        ui.palette_to = crate::substitution::artwork(frame.art.as_deref());
+        ui.palette_owner = frame.art.clone();
+        ui.palette_started = Instant::now();
+    }
+    let t = if reduced {
+        1.0
+    } else {
+        (ui.palette_started.elapsed().as_secs_f64() / 0.54).min(1.0)
+    };
+    let t = t * t * (3.0 - 2.0 * t);
+    let immersive = ui.flags & IMMERSIVE != 0;
+    let spectrum = if ui.flags & BASS == 0 || reduced {
+        [0.0; 24]
+    } else if frame.has_spectrum {
+        frame.spectrum
+    } else {
+        let current = frame.active.and_then(|i| frame.lines().get(i));
+        let hit = current.and_then(|line| {
+            line.spans
+                .iter()
+                .rev()
+                .find(|span| span.start <= frame.ms)
+                .map(|span| span.start)
+                .or(Some(line.start))
+        });
+        crate::substitution::lyric_meter(frame.playing, frame.ms, hit.unwrap_or(0), hit.is_some())
+    };
+    let bass = if frame.has_spectrum {
+        frame.bass
+    } else {
+        spectrum[..4].iter().sum::<f32>() / 4.0
+    };
     for y in 0..SIZE {
         let row = height * y as i32 / SIZE as i32;
         let next = height * (y + 1) as i32 / SIZE as i32;
@@ -896,16 +950,23 @@ fn draw(ui: &mut Surface, frame: &Snapshot, dc: Handle, width: i32, height: i32)
             0.0
         };
         let phase = f64::from(time) * 0.35 + y as f64 * 0.06;
-        let (a, b) = art_color.map_or((0.45, -0.8), |[_, a, b]| (a, b));
+        let y_norm = y as f64 / (SIZE - 1) as f64;
+        let sample_at = if immersive { y_norm } else { 0.5 };
+        let [l, a, b] = crate::substitution::mix(
+            crate::substitution::sample(&ui.palette_from, sample_at),
+            crate::substitution::sample(&ui.palette_to, sample_at),
+            t,
+        );
         let rgb = color::to_rgb(
             a + phase.sin() * 0.06,
             b + phase.cos() * 0.05,
-            0.17 + (1.0 - y as f64 / SIZE as f64) * 0.09
+            0.17 + (1.0 - y_norm) * 0.09
+                + if immersive { l * 0.25 } else { 0.0 }
                 + wake * 0.14
                 + if reduced || ui.flags & BASS == 0 {
                     0.0
                 } else {
-                    f64::from(frame.bass) * 0.08
+                    f64::from(bass) * 0.08
                 },
             0.06 + wake * 0.04,
         );
@@ -1036,7 +1097,7 @@ fn draw(ui: &mut Surface, frame: &Snapshot, dc: Handle, width: i32, height: i32)
         }
     }
     if ui.flags & BASS != 0 {
-        for (i, value) in frame.spectrum.iter().enumerate() {
+        for (i, value) in spectrum.iter().enumerate() {
             let x = (width - 195) + 7 * i as i32;
             let height_bar = (value.sqrt() * 27.0) as i32;
             if height_bar > 0 {
@@ -1149,7 +1210,12 @@ fn draw(ui: &mut Surface, frame: &Snapshot, dc: Handle, width: i32, height: i32)
     }
     if ui.flags & ROMAN != 0 {
         let basic = if line.romanization.is_empty() {
-            crate::culture::hangul(&line.main)
+            let jp = crate::substitution::kana(&line.main);
+            if jp.is_empty() {
+                crate::culture::hangul(&line.main)
+            } else {
+                jp
+            }
         } else {
             line.romanization.clone()
         };

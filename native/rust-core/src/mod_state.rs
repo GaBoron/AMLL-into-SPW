@@ -146,6 +146,7 @@ pub struct Snapshot {
     pub art: Option<Arc<crate::video::Frame>>,
     pub duration: i64,
     pub spectrum: [f32; 24],
+    pub has_spectrum: bool,
     pub bass: f32,
     pub volume: Option<u8>,
     pub panel: Arc<Panel>,
@@ -307,6 +308,9 @@ pub fn snapshot(id: i64) -> Option<Snapshot> {
         decoder: d.decoder.clone(),
         art: d.art.clone(),
         duration: d.duration,
+        has_spectrum: d
+            .spectrum_at
+            .is_some_and(|at| at.elapsed().as_millis() < 500),
         spectrum: if d
             .spectrum_at
             .is_some_and(|at| at.elapsed().as_millis() < 500)

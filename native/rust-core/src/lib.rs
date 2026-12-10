@@ -6,6 +6,7 @@ mod culture;
 mod fluid;
 mod lrc;
 mod mod_state;
+mod substitution;
 mod tags;
 mod ttml;
 mod video;
