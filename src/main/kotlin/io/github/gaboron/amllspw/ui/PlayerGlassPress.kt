@@ -3,7 +3,6 @@
 package io.github.gaboron.amllspw.ui
 
 import androidx.compose.animation.core.Animatable
-import androidx.compose.animation.core.VectorConverter
 import androidx.compose.animation.core.spring
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
@@ -11,6 +10,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.staticCompositionLocalOf
+import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
@@ -22,17 +22,17 @@ import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.LayoutCoordinates
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.unit.toSize
+import io.github.gaboron.amllspw.timeline.SpringMotion
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlin.math.abs
+import kotlin.math.sqrt
 
 internal val LocalGlassPress = staticCompositionLocalOf<GlassPress?> { null }
 
 private val pressSpring = spring<Float>(.593f, 311f, .001f)
-private val trackSpring = spring<Offset>(1f, 2742f)
-private val releaseSpring = spring<Offset>(.593f, 311f)
 
 internal class GlassPressRow(
     val viewport: () -> LayoutCoordinates?,
@@ -60,7 +60,9 @@ internal class GlassPress(
 ) {
     private val rows = linkedSetOf<GlassPressRow>()
     private val lift = Animatable(0f)
-    private val pull = Animatable(Offset.Zero, Offset.VectorConverter)
+    private val pullX = SpringMotion()
+    private val pullY = SpringMotion()
+    private var pull by mutableStateOf(Offset.Zero)
     private var liftJob: Job? = null
     private var pullJob: Job? = null
     private var dwell: Job? = null
@@ -109,6 +111,7 @@ internal class GlassPress(
         if (held) return false
         val row = rowAt(point) ?: return false
         held = true
+        configurePull(stiffness = 2742f, dampingRatio = 1f)
         if (settled) swell()
         select(row)
         return true
@@ -144,10 +147,31 @@ internal class GlassPress(
     private fun track(target: Offset) {
         if (target == pullTarget) return
         pullTarget = target
-        pullJob?.cancel()
+        if (pullJob?.isActive == true || pull == target) return
+        // Pointer input only retargets the existing springs. A busy drag may deliver
+        // several moves per frame, so keep the frame clock and momentum across events.
         pullJob = scope.launch {
-            pull.animateTo(target, if (held) trackSpring else releaseSpring)
+            var previous = withFrameNanos { it }
+            do {
+                withFrameNanos { now ->
+                    val elapsed = (now - previous) / 1_000_000_000f
+                    previous = now
+                    pull = Offset(pullX.stepPull(pullTarget.x, elapsed), pullY.stepPull(pullTarget.y, elapsed))
+                }
+            } while (pull != pullTarget || pullX.velocity != 0f || pullY.velocity != 0f)
         }
+    }
+
+    private fun configurePull(stiffness: Float, dampingRatio: Float) {
+        val damping = 2f * sqrt(stiffness) * dampingRatio
+        pullX.configure(stiffness, damping)
+        pullY.configure(stiffness, damping)
+    }
+
+    private fun SpringMotion.stepPull(target: Float, elapsed: Float): Float {
+        update(target, elapsed)
+        if (abs(value - target) < .05f && abs(velocity) < .5f) snap(target)
+        return value
     }
 
     private fun finish(point: Offset? = null) {
@@ -157,6 +181,7 @@ internal class GlassPress(
         select(null)
         if (lifted) {
             lifted = false
+            configurePull(stiffness = 311f, dampingRatio = .593f)
             track(Offset.Zero)
             if (lift.value >= .975f) {
                 liftJob?.cancel()
@@ -194,7 +219,7 @@ internal class GlassPress(
     fun surface(): Modifier = Modifier.graphicsLayer {
         if (size.minDimension <= 0f) return@graphicsLayer
         val swell = 1f + lift.value * minOf(.25f, 16f * density / size.maxDimension)
-        val stretch = pull.value
+        val stretch = pull
         scaleX = swell * (1f + .5f * abs(stretch.x) / size.width)
         scaleY = swell * (1f + .5f * abs(stretch.y) / size.height)
         translationX = stretch.x

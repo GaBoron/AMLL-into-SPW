@@ -201,10 +201,21 @@ private fun verifyElasticGlassPress() {
             "The menu should already be opening at frame seven and reach its full size later"
         }
         mouse(PointerEventType.Press, idle.center)
-        advance(15)
+        advance(28)
         val lifted = markerBounds()
         check(lifted.width > idle.width + .6f) { "Pressing a row should swell the whole card" }
         val outside = Offset(135f, idle.center.y)
+        val moving = List(12) { index ->
+            // Multiple pointer moves per frame must not restart the animation clock.
+            val x = 207f - index * 6f
+            mouse(PointerEventType.Move, Offset(x, outside.y))
+            mouse(PointerEventType.Move, Offset(x - 3f, outside.y))
+            advance(1)
+            markerBounds()
+        }
+        check(moving.drop(2).zipWithNext().all { (previous, next) ->
+            previous.center.x - next.center.x > .1f && next.width > previous.width
+        }) { "An ongoing edge drag should keep moving and stretching on each frame: $moving" }
         mouse(PointerEventType.Move, outside)
         advance(12)
         val pulled = markerBounds()
