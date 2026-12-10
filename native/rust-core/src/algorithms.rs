@@ -1,4 +1,5 @@
-pub use crate::color::{from_rgb, to_rgb};
+#[cfg(test)]
+use crate::color::{from_rgb, to_rgb};
 use std::collections::HashMap;
 
 pub struct Line {
