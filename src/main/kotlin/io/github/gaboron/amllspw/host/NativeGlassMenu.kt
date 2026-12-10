@@ -38,6 +38,7 @@ internal fun NativeGlassMenu(builder: PopupMenuScope.() -> Unit, dismiss: () -> 
         PlayerGlassMenu(state.active, scroll) {
             if (owner != null) {
                 MenuRow(owner, state.acceptsBack, state.placeHeader { scroll.value },
+                    opensSubmenu = !state.active, isSubmenuHeader = true,
                     rotation = { 90f * state.unfoldProgress().coerceIn(0f, 1f) },
                     onClickLabel = if (state.active) "返回上一级" else "展开子菜单", onClick = {
                         path = if (state.active) levelPath.dropLast(1) else levelPath
@@ -50,7 +51,8 @@ internal fun NativeGlassMenu(builder: PopupMenuScope.() -> Unit, dismiss: () -> 
                     else {
                         val coordinates = remember { MenuRowCoordinates() }
                         MenuRow(row, state.active, Modifier.onGloballyPositioned { coordinates.value = it }
-                            .graphicsLayer { alpha = if (state.covers(index)) 0f else 1f }) {
+                            .graphicsLayer { alpha = if (state.covers(index)) 0f else 1f },
+                            opensSubmenu = row.children() != null) {
                             if (row.children() != null) path = levelPath + MenuStep(index, level.trigger(coordinates.value, index))
                             else {
                                 if (row.closeOnClick()) dismiss()
@@ -74,12 +76,14 @@ private class MenuRowCoordinates(var value: LayoutCoordinates? = null)
 
 @Composable
 private fun MenuRow(row: NativeMenuEntries.Row, active: Boolean, modifier: Modifier,
-    rotation: () -> Float = { 0f }, onClickLabel: String? = null, onClick: () -> Unit) {
+    rotation: () -> Float = { 0f }, onClickLabel: String? = null,
+    opensSubmenu: Boolean = false, isSubmenuHeader: Boolean = false, onClick: () -> Unit) {
     val checked = row.checked()
     val selection = if (checked == null) Modifier else Modifier.semantics {
         toggleableState = ToggleableState(checked)
     }
-    PlayerGlassMenuItem(active && row.enabled(), onClick, modifier.then(row.modifier()).then(selection), onClickLabel) {
+    PlayerGlassMenuItem(active && row.enabled(), onClick, modifier.then(row.modifier()).then(selection),
+        onClickLabel, opensSubmenu, isSubmenuHeader) {
         Row(Modifier.graphicsLayer { alpha = if (row.enabled()) 1f else .4f },
             horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
             Box(Modifier.size(24.dp), contentAlignment = Alignment.Center) {

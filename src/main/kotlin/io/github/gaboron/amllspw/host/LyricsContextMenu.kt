@@ -111,10 +111,10 @@ private fun GlassLyricsMenu(host: PlayerGlassPopups, point: IntOffset, dismiss: 
     } }
     DisposableEffect(entry) { onDispose { entry.expanded = false } }
     val draw: @Composable () -> Unit = {
-        PlayerGlassMenu {
+        PlayerGlassMenu(active = entry.expanded) {
             entries.forEach { item ->
                 if (item.separatorBefore) PlayerGlassMenuDivider()
-                PlayerGlassMenuItem(item.enabled, { dismiss(); item.onClick() }) {
+                PlayerGlassMenuItem(entry.expanded && item.enabled, { dismiss(); item.onClick() }) {
                     PlayerGlassMenuText(item.text, item.enabled, item.checked)
                 }
             }

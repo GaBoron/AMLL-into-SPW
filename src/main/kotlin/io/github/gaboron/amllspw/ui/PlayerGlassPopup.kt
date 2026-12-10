@@ -60,6 +60,8 @@ internal class PlayerGlassPopupEntry(val label: String, val dismiss: () -> Unit)
     var keepOnTrackChange: Boolean = false
     var width: Dp = 280.dp
     var hasSubmenus: Boolean = false
+    var sourcePressed by mutableStateOf(false)
+    var press: GlassPress? = null
 }
 
 /** The popup is a sibling of the recorded backdrop, so it can never sample itself. */
@@ -143,6 +145,15 @@ private fun PlayerGlassPopup(entry: PlayerGlassPopupEntry, host: PlayerGlassPopu
         PlayerGlassSubmenuHost(backdrop, { entry.expanded }, { opening && phase.value >= 1f })
     }
     val expanded = entry.expanded && entry.content != null
+    val scope = rememberCoroutineScope()
+    val press = remember(entry, density.density, reducedMotion) { GlassPress(scope, density.density, reducedMotion) }
+    DisposableEffect(entry, press) {
+        entry.press = press
+        onDispose {
+            press.visible = false
+            if (entry.press === press) entry.press = null
+        }
+    }
     val stackOwnsSurface = submenuHost.drawCardStack
     val contentTarget = if (expanded && opening) target else
         submenuHost.topBounds?.translate(target.topLeft) ?: target
@@ -160,6 +171,10 @@ private fun PlayerGlassPopup(entry: PlayerGlassPopupEntry, host: PlayerGlassPopu
             if (returning) entry.anchor.toRect() else null)
     }
     val current by rememberUpdatedState(frame)
+    SideEffect {
+        press.visible = expanded
+        press.settled = opening && phase.value >= 1f
+    }
     // Only the popup lifecycle starts an opening or closing morph.
     LaunchedEffect(expanded, measured, reducedMotion) {
         if (measured) {
@@ -173,7 +188,9 @@ private fun PlayerGlassPopup(entry: PlayerGlassPopupEntry, host: PlayerGlassPopu
         }
     }
     val dark = LocalPlayerGlassDark.current
-    Popup(position, onDismissRequest = entry.dismiss, properties = PopupProperties(focusable = true, clippingEnabled = false)) {
+    // Keep pointer delivery on the source's hit path until the opening press ends.
+    Popup(position, onDismissRequest = entry.dismiss,
+        properties = PopupProperties(focusable = !entry.sourcePressed, clippingEnabled = false)) {
         // Shadow/overshoot space is outside the card, and excluded from anchor alignment.
         Box(Modifier.padding(40.dp)) {
             val widthLimit = maxWidth.coerceAtLeast(1.dp)
@@ -182,43 +199,47 @@ private fun PlayerGlassPopup(entry: PlayerGlassPopupEntry, host: PlayerGlassPopu
                 else Modifier.width(baseWidth)
             Box(widthModifier
                 .heightIn(max = maxHeight.coerceAtLeast(1.dp))
+                .then(press.input())
                 .semantics { contentDescription = "${entry.label} 液态玻璃弹层" }, propagateMinConstraints = true) {
-                if (!stackOwnsSurface && frame.opacity > 0f) {
-                    val bounds = frame.outline.bounds
-                    Box(Modifier.matchParentSize().requiredSize(with(density) { bounds.width.coerceAtLeast(1f).toDp() },
-                        with(density) { bounds.height.coerceAtLeast(1f).toDp() }).playerGlassSurface(backdrop, dark,
-                        shape = { current.surfaceShape(density) }, optics = { current.optics }, frost = { current.frost }, opacity = { current.opacity },
-                        merged = { current.outline.merged }, clipResult = { !opening && returning }, layer = {
-                            translationX = current.outline.bounds.center.x - target.center.x
-                            translationY = current.outline.bounds.center.y - target.center.y
-                            alpha = current.opacity
-                        }))
-                }
-                // The platter changes aspect ratio, while labels/icons stay uniformly scaled and clipped to it.
-                val morph = if (stackOwnsSurface) Modifier else Modifier.graphicsLayer {
-                    val pivot = contentTarget.center - target.topLeft
-                    transformOrigin = TransformOrigin(pivot.x / size.width.coerceAtLeast(1f),
-                        pivot.y / size.height.coerceAtLeast(1f))
-                    scaleX = current.rect.width / contentTarget.width.coerceAtLeast(1f)
-                    scaleY = scaleX
-                    translationX = current.rect.center.x - contentTarget.center.x
-                    translationY = current.rect.center.y - contentTarget.center.y
-                    alpha = current.content
-                    val sigma = current.contentBlur.dp.toPx()
-                    renderEffect = if (alpha > .001f && sigma > .1f) BlurEffect(sigma, sigma) else null
-                }.drawWithContent {
-                    val scale = (current.rect.width / contentTarget.width.coerceAtLeast(1f)).coerceAtLeast(.001f)
-                    val center = contentTarget.center - target.topLeft
-                    val extent = Offset(current.rect.width, current.rect.height) / (2 * scale)
-                    val radius = current.radius / scale
-                    val clip = Path().apply { addRoundRect(RoundRect(Rect(center - extent, center + extent), CornerRadius(radius))) }
-                    clipPath(clip) { this@drawWithContent.drawContent() }
-                }
-                Box(morph.then(if (entry.hasSubmenus) Modifier else Modifier.padding(8.dp)),
-                    propagateMinConstraints = true) {
-                    CompositionLocalProvider(LocalPlayerGlassSubmenuHost provides submenuHost,
-                        LocalPlayerGlassReducedMotion provides reducedMotion, LocalPlayerGlassBackdrop provides backdrop) {
-                        entry.content?.invoke()
+                Box(press.surface(), propagateMinConstraints = true) {
+                    if (!stackOwnsSurface && frame.opacity > 0f) {
+                        val bounds = frame.outline.bounds
+                        Box(Modifier.matchParentSize().requiredSize(with(density) { bounds.width.coerceAtLeast(1f).toDp() },
+                            with(density) { bounds.height.coerceAtLeast(1f).toDp() }).playerGlassSurface(backdrop, dark,
+                            shape = { current.surfaceShape(density) }, optics = { current.optics }, frost = { current.frost }, opacity = { current.opacity },
+                            merged = { current.outline.merged }, clipResult = { !opening && returning }, layer = {
+                                translationX = current.outline.bounds.center.x - target.center.x
+                                translationY = current.outline.bounds.center.y - target.center.y
+                                alpha = current.opacity
+                            }))
+                    }
+                    // The platter changes aspect ratio, while labels/icons stay uniformly scaled and clipped to it.
+                    val morph = if (stackOwnsSurface) Modifier else Modifier.graphicsLayer {
+                        val pivot = contentTarget.center - target.topLeft
+                        transformOrigin = TransformOrigin(pivot.x / size.width.coerceAtLeast(1f),
+                            pivot.y / size.height.coerceAtLeast(1f))
+                        scaleX = current.rect.width / contentTarget.width.coerceAtLeast(1f)
+                        scaleY = scaleX
+                        translationX = current.rect.center.x - contentTarget.center.x
+                        translationY = current.rect.center.y - contentTarget.center.y
+                        alpha = current.content
+                        val sigma = current.contentBlur.dp.toPx()
+                        renderEffect = if (alpha > .001f && sigma > .1f) BlurEffect(sigma, sigma) else null
+                    }.drawWithContent {
+                        val scale = (current.rect.width / contentTarget.width.coerceAtLeast(1f)).coerceAtLeast(.001f)
+                        val center = contentTarget.center - target.topLeft
+                        val extent = Offset(current.rect.width, current.rect.height) / (2 * scale)
+                        val radius = current.radius / scale
+                        val clip = Path().apply { addRoundRect(RoundRect(Rect(center - extent, center + extent), CornerRadius(radius))) }
+                        clipPath(clip) { this@drawWithContent.drawContent() }
+                    }
+                    Box(morph.then(if (entry.hasSubmenus) Modifier else Modifier.padding(8.dp)),
+                        propagateMinConstraints = true) {
+                        CompositionLocalProvider(LocalPlayerGlassSubmenuHost provides submenuHost,
+                            LocalPlayerGlassReducedMotion provides reducedMotion, LocalPlayerGlassBackdrop provides backdrop,
+                            LocalGlassPress provides press) {
+                            entry.content?.invoke()
+                        }
                     }
                 }
                 if (returning && entry.sourceHidden && measured && frame.glyph != null && frame.glyphOpacity > 0f) {

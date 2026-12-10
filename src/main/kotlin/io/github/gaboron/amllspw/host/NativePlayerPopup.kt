@@ -14,6 +14,7 @@ import io.github.gaboron.amllspw.ui.LocalPlayerColor
 import io.github.gaboron.amllspw.ui.PlayerGlassPopupEntry
 import io.github.gaboron.amllspw.ui.PlayerIcon
 import io.github.gaboron.amllspw.ui.PlayerMediaButton
+import io.github.gaboron.amllspw.ui.glassMenuOpener
 import io.github.gaboron.amllspw.ui.playerGlassAnchor
 
 /** Anchors rebuilt-player popups to their own button and the existing glass backdrop. */
@@ -37,6 +38,7 @@ internal fun NativePlayerPopup(
     val color = LocalPlayerColor.current
     DisposableEffect(entry, host) { onDispose { entry.expanded = false } }
     Box(Modifier.playerGlassAnchor(entry)
+        .glassMenuOpener(entry, enabled && host != null && hasSubmenus) { state.expend() }
         .graphicsLayer { alpha = if (entry.sourceHidden) 0f else 1f }) {
         PlayerMediaButton(label, icon, side, iconSize, enabled, reducedMotion, animatePress = !pinOpeningGlyph, onClick = {
             if (host != null) state.expend()

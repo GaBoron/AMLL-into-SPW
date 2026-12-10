@@ -1,6 +1,7 @@
 @file:OptIn(androidx.compose.ui.ExperimentalComposeUiApi::class, com.moriafly.salt.ui.UnstableSaltUiApi::class)
 package io.github.gaboron.amllspw.verify
 
+import androidx.compose.foundation.ScrollState
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
@@ -19,6 +20,9 @@ import androidx.compose.ui.input.pointer.PointerButton
 import androidx.compose.ui.input.pointer.PointerButtons
 import androidx.compose.ui.input.pointer.PointerEventType
 import androidx.compose.ui.input.pointer.PointerType
+import androidx.compose.ui.layout.LayoutCoordinates
+import androidx.compose.ui.layout.boundsInWindow
+import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.IntRect
 import com.kyant.backdrop.backdrops.rememberLayerBackdrop
@@ -26,18 +30,23 @@ import io.github.gaboron.amllspw.host.NativeGlassMenu
 import io.github.gaboron.amllspw.host.NativePlayerPopup
 import io.github.gaboron.amllspw.ui.LocalPlayerGlassPopups
 import io.github.gaboron.amllspw.ui.LocalPlayerColor
+import io.github.gaboron.amllspw.ui.PlayerGlassMenu
+import io.github.gaboron.amllspw.ui.PlayerGlassMenuItem
+import io.github.gaboron.amllspw.ui.PlayerGlassPopupEntry
 import io.github.gaboron.amllspw.ui.PlayerGlassPopupHost
 import io.github.gaboron.amllspw.ui.PlayerGlassPopups
 import io.github.gaboron.amllspw.ui.playerGlassBackdrop
 import io.github.gaboron.amllspw.ui.playerGlassSurface
 import io.github.gaboron.amllspw.ui.preloadPlayerIcons
 import org.jetbrains.skia.Bitmap
+import kotlin.math.abs
 
 internal fun verifyPlayerMoreMenu() {
     val popups = PlayerGlassPopups()
     val expanded = mutableStateOf(true)
     val ink = Color(0xffa0cfd0)
     var toggled: Boolean? = null
+    var childActions = 0
     val scene = ImageComposeScene(width = 420, height = 320) {
         val backdrop = rememberLayerBackdrop()
         SideEffect { popups.setPageExpanded(expanded.value) }
@@ -56,7 +65,7 @@ internal fun verifyPlayerMoreMenu() {
                             )
                             submenu(text = { Box(Modifier.size(20.dp).background(Color.Green)) },
                                 leadingIcon = { Box(Modifier.size(16.dp).background(Color.Yellow)) }) {
-                                item(text = { Box(Modifier.size(16.dp).background(Color.Blue)) }, onClick = {})
+                                item(text = { Box(Modifier.size(16.dp).background(Color.Blue)) }, onClick = { childActions++ })
                             }
                         })
                     }
@@ -68,9 +77,10 @@ internal fun verifyPlayerMoreMenu() {
     try {
         var frame = 0L
         fun draw() = scene.render(frame.also { frame += 16_666_667L })
+        fun pointer(type: PointerEventType, point: Offset) = scene.sendPointerEvent(type, point, type = PointerType.Touch)
         fun click(point: Offset) {
-            scene.sendPointerEvent(PointerEventType.Press, point, type = PointerType.Touch)
-            scene.sendPointerEvent(PointerEventType.Release, point, type = PointerType.Touch)
+            pointer(PointerEventType.Press, point)
+            pointer(PointerEventType.Release, point)
         }
         fun find(color: Int): Offset? = draw().use { image ->
             Bitmap.makeFromImage(image).use scan@{ pixels ->
@@ -82,11 +92,13 @@ internal fun verifyPlayerMoreMenu() {
         }
         draw().close()
         check(popups.current == null)
-        click(Offset(366f, 268f))
+        val opener = Offset(366f, 268f)
+        pointer(PointerEventType.Press, opener)
         repeat(4) { draw().close() }
         check(popups.current?.let { it.label == "更多" && it.expanded && it.hasSubmenus } == true) {
-            "The first more-button click must open the rebuilt player's glass popup"
+            "The glass menu should open on the more button's pointer down"
         }
+        pointer(PointerEventType.Release, opener)
         val entry = checkNotNull(popups.current)
         check(entry.sourceColor == ink) { "The popup lost the source button's artwork tint" }
         val toggle = checkNotNull(find(0xffff0000.toInt())) { "The host toggle label must render in the glass popup" }
@@ -95,9 +107,41 @@ internal fun verifyPlayerMoreMenu() {
         check(toggled == true && popups.current?.expanded == true) { "The host toggle must activate without closing" }
         val submenu = checkNotNull(find(0xff00ff00.toInt()))
         check(submenu.x == toggle.x) { "A leading icon changed the text alignment" }
-        click(submenu)
+        toggled = null
+        pointer(PointerEventType.Press, toggle)
+        pointer(PointerEventType.Move, Offset(20f, 180f))
+        pointer(PointerEventType.Release, Offset(20f, 180f))
+        check(toggled == null && entry.expanded) { "Releasing outside the glass menu must cancel selection" }
+        pointer(PointerEventType.Press, toggle)
+        pointer(PointerEventType.Move, submenu)
+        check(find(0xff0000ff.toInt()) == null) { "Sliding over a submenu must wait before opening it" }
+        pointer(PointerEventType.Release, submenu)
         repeat(4) { draw().close() }
-        check(find(0xff0000ff.toInt()) != null) { "The host submenu must render in the glass popup" }
+        check(find(0xff0000ff.toInt()) != null && toggled == null && childActions == 0) {
+            "Drag release must activate the destination row exactly once"
+        }
+        entry.dismiss()
+        repeat(4) { draw().close() }
+        pointer(PointerEventType.Press, opener)
+        repeat(4) { draw().close() }
+        val reopenedToggle = checkNotNull(find(0xffff0000.toInt()))
+        pointer(PointerEventType.Move, reopenedToggle)
+        pointer(PointerEventType.Release, reopenedToggle)
+        check(toggled == true) { "A press carried from the trigger must pick the row underneath its release" }
+        val reopenedSubmenu = checkNotNull(find(0xff00ff00.toInt()))
+        pointer(PointerEventType.Press, reopenedSubmenu)
+        val deadline = System.nanoTime() + 2_000_000_000L
+        var child = find(0xff0000ff.toInt())
+        while (child == null && System.nanoTime() < deadline) {
+            Thread.sleep(20)
+            child = find(0xff0000ff.toInt())
+        }
+        check(child != null) { "Dwelling on the submenu should open it before release" }
+        pointer(PointerEventType.Release, reopenedSubmenu)
+        repeat(4) { draw().close() }
+        check(find(0xff0000ff.toInt()) != null && childActions == 0) {
+            "Releasing after dwell must leave the submenu open"
+        }
         expanded.value = false
         draw().close()
         check(popups.current == null && !entry.sourceHidden && find(0xff0000ff.toInt()) == null) {
@@ -108,7 +152,81 @@ internal fun verifyPlayerMoreMenu() {
     }
     verifyClosingGlassOutline()
     verifyPlaylistOpeningGlyph()
-    println("Player glass popups: source tint, submenu, closing outline and stable queue glyph passed")
+    verifyElasticGlassPress()
+    println("Player glass popups: press-to-open, carried selection, row drag, dwell, elasticity, scroll arbitration and stable queue glyph passed")
+}
+
+private fun verifyElasticGlassPress() {
+    val popups = PlayerGlassPopups()
+    val scroll = ScrollState(0)
+    val rowCount = mutableStateOf(2)
+    var marker: LayoutCoordinates? = null
+    var actions = 0
+    val entry = PlayerGlassPopupEntry("Context menu") {}.apply {
+        atPointer = true
+        anchor = IntRect(210, 60, 211, 61)
+        width = 200.dp
+        expanded = true
+        content = {
+            PlayerGlassMenu(scroll = scroll) {
+                repeat(rowCount.value) { index ->
+                    PlayerGlassMenuItem(onClick = { actions++ }) {
+                        if (index == 0) Box(Modifier.size(16.dp).onGloballyPositioned { marker = it }.background(Color.Red))
+                    }
+                }
+            }
+        }
+    }
+    popups.show(entry)
+    val scene = ImageComposeScene(width = 500, height = 320) {
+        val backdrop = rememberLayerBackdrop()
+        Box(Modifier.fillMaxSize()) {
+            Box(Modifier.fillMaxSize().playerGlassBackdrop(backdrop).background(Color.DarkGray))
+            PlayerGlassPopupHost(popups, backdrop, reducedMotion = false)
+        }
+    }
+    try {
+        var frame = 0L
+        fun advance(count: Int) = repeat(count) { scene.render(frame).close(); frame += 16_666_667L }
+        fun markerBounds() = checkNotNull(marker).boundsInWindow(clipBounds = false)
+        fun mouse(type: PointerEventType, point: Offset) {
+            scene.sendPointerEvent(type, point, type = PointerType.Mouse, timeMillis = frame / 1_000_000L,
+                buttons = PointerButtons(isPrimaryPressed = type != PointerEventType.Release),
+                button = if (type == PointerEventType.Move) null else PointerButton.Primary)
+        }
+        advance(33)
+        val idle = markerBounds()
+        mouse(PointerEventType.Press, idle.center)
+        advance(15)
+        val lifted = markerBounds()
+        check(lifted.width > idle.width + .6f) { "Pressing a row should swell the whole card" }
+        val outside = Offset(135f, idle.center.y)
+        mouse(PointerEventType.Move, outside)
+        advance(12)
+        val pulled = markerBounds()
+        check(pulled.center.x < lifted.center.x - 8f && pulled.width > lifted.width + .3f) {
+            "Dragging beyond the edge should pull and stretch the card"
+        }
+        mouse(PointerEventType.Release, outside)
+        advance(40)
+        val settled = markerBounds()
+        check(abs(settled.center.x - idle.center.x) < 1f && abs(settled.width - idle.width) < 1f && actions == 0) {
+            "An outside release should return the card to rest without selecting"
+        }
+
+        rowCount.value = 18
+        advance(4)
+        check(scroll.maxValue > 0)
+        val from = markerBounds().center + Offset(0f, 100f)
+        val to = from - Offset(0f, 75f)
+        scene.sendPointerEvent(PointerEventType.Press, from, type = PointerType.Touch)
+        scene.sendPointerEvent(PointerEventType.Move, to, type = PointerType.Touch)
+        scene.sendPointerEvent(PointerEventType.Release, to, type = PointerType.Touch)
+        advance(8)
+        check(scroll.value > 0 && actions == 0) { "Overflowing menus should scroll without selecting the release row" }
+    } finally {
+        scene.close()
+    }
 }
 
 private fun verifyPlaylistOpeningGlyph() {

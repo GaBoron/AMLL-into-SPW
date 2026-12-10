@@ -75,16 +75,18 @@ private fun PlayerExtensionButton(client: PlayerExtensionClient, panel: PlayerEx
     }
     DisposableEffect(entry) { onDispose { entry.dismiss() } }
 
+    val open = {
+        val session = UUID.randomUUID().toString()
+        entry.content = { ExtensionPanel(client, panel, session, currentContext, motionReduced, entry.dismiss) }
+        entry.expanded = true
+        host.show(entry)
+    }
     Box(Modifier.playerGlassAnchor(entry)
+        .glassMenuOpener(entry, enabled = true, open = open)
         .graphicsLayer { alpha = if (entry.sourceHidden) 0f else 1f }) {
         PlayerMediaButtonContent(panel.label, side, iconSize, true, reducedMotion, icon = { modifier, alpha ->
             ExtensionIcon(panel.svg, panel.label, modifier, alpha)
-        }) {
-            val session = UUID.randomUUID().toString()
-            entry.content = { ExtensionPanel(client, panel, session, currentContext, motionReduced, entry.dismiss) }
-            entry.expanded = true
-            host.show(entry)
-        }
+        }, onClick = open)
     }
 }
 

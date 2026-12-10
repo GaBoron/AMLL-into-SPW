@@ -22,7 +22,7 @@
 
 ### 菜单与色彩
 
-- **Prism UI**（chen08209，GPL-3.0）提供菜单材质、轮廓与动效的适配来源。`PlayerGlass*.kt` 中的相关部分保留上游许可，见 [GPLv3 全文](licenses/GPL-3.0.txt)。对应源码为 [`liquid_glass.dart`](https://github.com/chen08209/prism_ui/blob/63450c0ac0e8e1b2c0f3ed4ad7926dc94e083185/lib/liquid_glass.dart)、[`popup.dart`](https://github.com/chen08209/prism_ui/blob/63450c0ac0e8e1b2c0f3ed4ad7926dc94e083185/lib/popup.dart) 和 [`goo.dart`](https://github.com/chen08209/prism_ui/blob/63450c0ac0e8e1b2c0f3ed4ad7926dc94e083185/lib/goo.dart)。
+- **Prism UI**（chen08209，GPL-3.0）提供菜单材质、轮廓、交互与动效的适配来源。`PlayerGlass*.kt` 中的相关部分保留上游许可，见 [GPLv3 全文](licenses/GPL-3.0.txt)。对应源码见 [`liquid_glass.dart`](https://github.com/chen08209/prism_ui/blob/63450c0ac0e8e1b2c0f3ed4ad7926dc94e083185/lib/liquid_glass.dart)、[`goo.dart`](https://github.com/chen08209/prism_ui/blob/63450c0ac0e8e1b2c0f3ed4ad7926dc94e083185/lib/goo.dart)、[`popup.dart`](https://github.com/chen08209/prism_ui/blob/63450c0ac0e8e1b2c0f3ed4ad7926dc94e083185/lib/popup.dart)、[`navigation_dock.dart`](https://github.com/chen08209/prism_ui/blob/63450c0ac0e8e1b2c0f3ed4ad7926dc94e083185/lib/navigation_dock.dart) 和 [`press_region.dart`](https://github.com/chen08209/prism_ui/blob/63450c0ac0e8e1b2c0f3ed4ad7926dc94e083185/lib/press_region.dart)。
 - **SPW Island**（GaBoron，GPL-3.0-only）是 `CoverLyricColor.kt` 中主色系取色算法的来源。本项目改用 Oklab 色彩空间并限制取样范围，参见 [GPLv3 全文](licenses/GPL-3.0.txt)与[上游取色实现](https://github.com/GaBoron/SPW-island/blob/8ad331daaf1fb6217cdbe0337e34fa3e8db8dd61/src/main/kotlin/io/github/gaboron/spwisland/platform/CoverColorExtractor.kt)。
 - **Oklab**（Björn Ottosson，MIT）提供封面取色、歌词与光晕配色使用的 sRGB 转换矩阵。Copyright (c) 2020 Björn Ottosson。见 [MIT 许可](licenses/Oklab-MIT.txt)与[上游算法](https://bottosson.github.io/posts/oklab/)。
 
