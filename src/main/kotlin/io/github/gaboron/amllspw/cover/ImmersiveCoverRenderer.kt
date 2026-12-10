@@ -51,7 +51,7 @@ internal class ImmersiveCoverRenderer(effect: RuntimeEffect, private val cover: 
 
     fun draw(canvas: Canvas, width: Float, height: Float, anchor: Rect, tone: ImmersiveBackdropTone? = null,
         opacity: Float = 1f, textRegions: List<PageRect>? = null, regionBlend: ImmersiveToneMask? = null,
-        video: ImageBitmap? = null) {
+        video: ImageBitmap? = null, drawBounds: Rect = Rect.makeWH(width, height)) {
         val next = Frame(anchor, tone, textRegions, height, regionBlend)
         val image = video?.takeIf { cover.moving && it.width == cover.original.width && it.height == cover.original.height }
             ?: cover.original
@@ -67,7 +67,7 @@ internal class ImmersiveCoverRenderer(effect: RuntimeEffect, private val cover: 
             frame = next
         }
         paint.setAlphaf(opacity)
-        canvas.drawRect(Rect.makeWH(width, height), paint)
+        canvas.drawRect(drawBounds, paint)
     }
 
     private fun makeShader(frame: Frame): Shader {

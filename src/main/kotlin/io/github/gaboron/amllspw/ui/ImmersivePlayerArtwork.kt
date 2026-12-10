@@ -23,11 +23,14 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.drawscope.drawIntoCanvas
 import androidx.compose.ui.graphics.skiaCanvas
+import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
+import io.github.gaboron.amllspw.cover.ImmersiveBackdropPlate
 import io.github.gaboron.amllspw.cover.ImmersiveCover
 import io.github.gaboron.amllspw.cover.ImmersiveBackdropSamples
 import io.github.gaboron.amllspw.cover.ImmersiveBackdropTone
@@ -323,7 +326,8 @@ internal fun ImmersivePlayerReveal(reveal: ImmersiveArtworkReveal, anchor: Rect,
             new?.takeIf { incoming > 0f }?.let { ImmersiveArtworkLayer(it, incoming) to newTone },
         )
         if (visible.isNotEmpty()) ImmersivePlayerBackground(visible.map { it.first }, anchor,
-            visible.map { it.second }, palette.toneMask(lyricVisibility), coverage = visible.sumOf { it.first.weight.toDouble() }.toFloat())
+            visible.map { it.second }, palette.toneMask(lyricVisibility),
+            coverage = visible.sumOf { it.first.weight.toDouble() }.toFloat(), layoutSettled = layoutSettled)
         return
     }
     SideEffect { reveal.textures.prepared() }
@@ -409,31 +413,54 @@ internal fun rememberImmersiveArtworkLayers(artwork: ImmersiveArtwork, reducedMo
 @Composable
 internal fun ImmersivePlayerBackground(layers: List<ImmersiveArtworkLayer>, anchor: Rect,
     tones: List<ImmersiveBackdropTone?>, toneMask: ImmersiveToneMask, coverage: Float = 1f,
-    video: AnimatedPlayerCover? = null) {
-    val renderers = layers.map { (artwork) ->
+    video: AnimatedPlayerCover? = null, layoutSettled: Boolean = true) {
+    val density = LocalDensity.current.density
+    val bounds = remember(anchor, density) {
+        SkiaRect.makeLTRB(anchor.left * density, anchor.top * density, anchor.right * density, anchor.bottom * density)
+    }
+    var viewport by remember { mutableStateOf(IntSize.Zero) }
+    val rasterSize = viewport
+    val canCache = layoutSettled && ImmersiveBackdropPlate.supportsSize(rasterSize.width, rasterSize.height)
+    val renderers = layers.mapIndexed { index, (artwork) ->
         key(artwork) {
             val renderer = remember(artwork.effect, artwork.cover) { ImmersiveCoverRenderer(artwork.effect, artwork.cover) }
             DisposableEffect(renderer) { onDispose { renderer.close() } }
-            renderer
+            val cache = if (canCache)
+                rememberImmersiveBackdropCache(artwork, rasterSize, bounds, tones[index], toneMask) else null
+            renderer to cache
         }
     }
-    // Each shader paints an opaque plate. Blend by paint alpha on the same canvas so that
-    // interrupted fades do not build and reorder full-window offscreen surfaces.
-    Canvas(Modifier.fillMaxSize()) {
+    // Blend the opaque backgrounds in order. Track fades can reuse the same plates at each opacity.
+    Canvas(Modifier.fillMaxSize().onSizeChanged { viewport = it }) {
         if (renderers.isEmpty() || coverage <= 0f) return@Canvas
-        val bounds = SkiaRect.makeLTRB(anchor.left.dp.toPx(), anchor.top.dp.toPx(),
-            anchor.right.dp.toPx(), anchor.bottom.dp.toPx())
         val opacityBudget = coverage.coerceAtMost(1f)
         val weightScale = opacityBudget / layers.sumOf { it.weight.toDouble() }.toFloat()
         var covered = 1f - opacityBudget
         drawIntoCanvas { canvas ->
             for (index in renderers.indices) {
+                val (renderer, cache) = renderers[index]
+                val cover = layers[index].artwork.cover
                 val weight = layers[index].weight * weightScale
                 covered += weight
                 val opacity = (weight / covered).coerceIn(0f, 1f)
-                val frame = video?.takeIf { it.poster === layers[index].artwork.cover.original }?.frame
-                renderers[index].draw(canvas.skiaCanvas, size.width, size.height, bounds, tones[index], opacity = opacity,
-                    regionBlend = toneMask, video = frame)
+                val frame = video?.takeIf { cover.moving && it.poster === cover.original }?.frame?.takeIf {
+                    it !== cover.original && it.width == cover.original.width && it.height == cover.original.height
+                }
+                val plate = if (rasterSize.width.toFloat() == size.width && rasterSize.height.toFloat() == size.height) {
+                    cache?.plateFor(canvas.skiaCanvas) { context ->
+                        ImmersiveBackdropPlate.renderOnGpu(context, renderer, cover, rasterSize.width, rasterSize.height,
+                            bounds, tones[index], toneMask)
+                    }
+                } else null
+                if (plate == null) {
+                    renderer.draw(canvas.skiaCanvas, size.width, size.height, bounds, tones[index], opacity = opacity,
+                        regionBlend = toneMask, video = frame)
+                } else {
+                    plate.draw(canvas.skiaCanvas, opacity, moving = frame != null) { patch ->
+                        renderer.draw(canvas.skiaCanvas, size.width, size.height, bounds, tones[index], opacity = opacity,
+                            regionBlend = toneMask, video = frame, drawBounds = patch)
+                    }
+                }
             }
         }
     }

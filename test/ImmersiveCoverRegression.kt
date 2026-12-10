@@ -22,7 +22,9 @@ import io.github.gaboron.amllspw.cover.COVER_SAMPLE_SIZE
 import io.github.gaboron.amllspw.cover.CoverColorField
 import io.github.gaboron.amllspw.cover.ImmersiveCoverRenderer
 import io.github.gaboron.amllspw.cover.ImmersiveCover
+import io.github.gaboron.amllspw.cover.ImmersiveBackdropPlate
 import io.github.gaboron.amllspw.cover.ImmersiveBackdropSamples
+import io.github.gaboron.amllspw.cover.ImmersiveBackdropTone
 import io.github.gaboron.amllspw.cover.ImmersiveRevealMask
 import io.github.gaboron.amllspw.cover.ImmersiveRevealInkTone
 import io.github.gaboron.amllspw.cover.ImmersiveRevealRenderer
@@ -92,6 +94,7 @@ internal fun verifyImmersiveCover() {
     verifyCoverMaterial()
     verifyCoverEdgeMatte()
     verifyImmersiveRendering()
+    verifyCachedImmersiveBackdrop()
     verifyRectangularImmersiveCovers()
     verifyAdaptiveCoverExtension()
     verifyImmersiveInk()
@@ -100,7 +103,64 @@ internal fun verifyImmersiveCover() {
     verifyImmersiveHandoffWhileLoading()
     verifyImmersiveMixReveal()
     verifyImmersiveMixTiming()
-    println("Immersive cover: edge matting, contrast, spatial mix reveal and loading handoff passed")
+    println("Immersive cover: edge matting, contrast, cached backdrop, spatial mix reveal and loading handoff passed")
+}
+
+private fun verifyCachedImmersiveBackdrop() {
+    val poster = BufferedImage(42, 70, BufferedImage.TYPE_INT_ARGB).apply {
+        for (y in 0 until height) for (x in 0 until width)
+            setRGB(x, y, if ((x + y) % 5 == 0) 0xffdf9140.toInt() else 0xff66492f.toInt())
+    }.toComposeImageBitmap()
+    val video = BufferedImage(poster.width, poster.height, BufferedImage.TYPE_INT_ARGB).apply {
+        for (y in 0 until height) for (x in 0 until width) setRGB(x, y, 0xff183ee8.toInt())
+    }.toComposeImageBitmap()
+    val width = 192
+    val height = 137
+    val anchor = Rect.makeXYWH(15.25f, 28.5f, 78f, 78f)
+    val tone = ImmersiveBackdropTone(darken = false, knee = .10, compression = .86)
+    val mask = ImmersiveToneMask(listOf(ComposeRect(101f, 11f, 172f, 109f)))
+    val cover = prepareImmersiveCover(poster, moving = true) {}
+    ImmersiveCoverRenderer.makeEffect().use { effect ->
+        checkNotNull(ImmersiveBackdropPlate.rasterize(effect, cover, width, height, anchor, tone, mask) {}).use { plate ->
+            ImmersiveCoverRenderer(effect, cover).use { renderer ->
+                for (frame in listOf(null, video)) for (opacity in listOf(1f, .53f)) {
+                    val actual = Surface.makeRasterN32Premul(width, height)
+                    val expected = Surface.makeRasterN32Premul(width, height)
+                    actual.use {
+                        expected.use {
+                            val underlay = 0xff173549.toInt()
+                            actual.canvas.clear(underlay)
+                            expected.canvas.clear(underlay)
+                            plate.draw(actual.canvas, opacity, moving = frame != null) { patch ->
+                                check(frame != null && patch.width < anchor.width && patch.height < height) {
+                                    "Only the fitted portrait cover should need a live draw"
+                                }
+                                renderer.draw(actual.canvas, width.toFloat(), height.toFloat(), anchor, tone,
+                                    opacity = opacity, regionBlend = mask, video = frame, drawBounds = patch)
+                            }
+                            renderer.draw(expected.canvas, width.toFloat(), height.toFloat(), anchor, tone,
+                                opacity = opacity, regionBlend = mask, video = frame)
+                            actual.makeImageSnapshot().use { current ->
+                                expected.makeImageSnapshot().use { reference ->
+                                    Bitmap.makeFromImage(current).use { cached ->
+                                        Bitmap.makeFromImage(reference).use { live ->
+                                            for (y in 0 until height) for (x in 0 until width) {
+                                                val a = cached.getColor(x, y)
+                                                val b = live.getColor(x, y)
+                                                check(listOf(16, 8, 0).all { abs(component(a, it) - component(b, it)) <= 1 }) {
+                                                    "Cached immersive backdrop changed pixel ($x, $y) at opacity $opacity"
+                                                }
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
 }
 
 @OptIn(ExperimentalComposeUiApi::class)
