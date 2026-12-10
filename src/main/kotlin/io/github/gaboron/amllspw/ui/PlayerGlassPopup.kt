@@ -16,7 +16,6 @@ import androidx.compose.ui.geometry.boundingRect
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.isFinite
-import androidx.compose.ui.graphics.BlurEffect
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.GraphicsLayerScope
@@ -42,8 +41,6 @@ import com.kyant.backdrop.backdrops.LayerBackdrop
 import com.kyant.backdrop.backdrops.layerBackdrop
 import com.kyant.backdrop.drawBackdrop
 import com.kyant.backdrop.effects.blur
-import com.kyant.backdrop.effects.lens
-import com.kyant.backdrop.effects.colorControls
 import com.kyant.backdrop.highlight.Highlight
 import com.kyant.backdrop.highlight.HighlightStyle
 import com.kyant.backdrop.shadow.Shadow
@@ -60,8 +57,6 @@ internal class PlayerGlassPopupEntry(val label: String, val dismiss: () -> Unit)
     var keepOnTrackChange: Boolean = false
     var width: Dp = 280.dp
     var hasSubmenus: Boolean = false
-    var sourcePressed by mutableStateOf(false)
-    var press: GlassPress? = null
 }
 
 /** The popup is a sibling of the recorded backdrop, so it can never sample itself. */
@@ -147,13 +142,7 @@ private fun PlayerGlassPopup(entry: PlayerGlassPopupEntry, host: PlayerGlassPopu
     val expanded = entry.expanded && entry.content != null
     val scope = rememberCoroutineScope()
     val press = remember(entry, density.density, reducedMotion) { GlassPress(scope, density.density, reducedMotion) }
-    DisposableEffect(entry, press) {
-        entry.press = press
-        onDispose {
-            press.visible = false
-            if (entry.press === press) entry.press = null
-        }
-    }
+    val settled = opening && phase.value >= 1f
     val stackOwnsSurface = submenuHost.drawCardStack
     val contentTarget = if (expanded && opening) target else
         submenuHost.topBounds?.translate(target.topLeft) ?: target
@@ -173,7 +162,7 @@ private fun PlayerGlassPopup(entry: PlayerGlassPopupEntry, host: PlayerGlassPopu
     val current by rememberUpdatedState(frame)
     SideEffect {
         press.visible = expanded
-        press.settled = opening && phase.value >= 1f
+        press.settled = settled
     }
     // Only the popup lifecycle starts an opening or closing morph.
     LaunchedEffect(expanded, measured, reducedMotion) {
@@ -182,15 +171,19 @@ private fun PlayerGlassPopup(entry: PlayerGlassPopupEntry, host: PlayerGlassPopu
             opening = expanded
             entry.sourceHidden = returning
             phase.snapTo(0f)
-            phase.animateTo(1f, tween(if (reducedMotion) 0 else if (expanded) 450 else if (returning) 500 else 200,
-                easing = LinearEasing))
+            val duration = when {
+                reducedMotion -> 0
+                expanded -> PlayerGlassMotion.OpenMillis
+                returning -> PlayerGlassMotion.ReturnMillis
+                else -> PlayerGlassMotion.DismissMillis
+            }
+            phase.animateTo(1f, tween(duration, easing = LinearEasing))
             if (!expanded) host.finished(entry)
         }
     }
     val dark = LocalPlayerGlassDark.current
-    // Keep pointer delivery on the source's hit path until the opening press ends.
     Popup(position, onDismissRequest = entry.dismiss,
-        properties = PopupProperties(focusable = !entry.sourcePressed, clippingEnabled = false)) {
+        properties = PopupProperties(focusable = true, clippingEnabled = false)) {
         // Shadow/overshoot space is outside the card, and excluded from anchor alignment.
         Box(Modifier.padding(40.dp)) {
             val widthLimit = maxWidth.coerceAtLeast(1.dp)
@@ -207,14 +200,14 @@ private fun PlayerGlassPopup(entry: PlayerGlassPopupEntry, host: PlayerGlassPopu
                         Box(Modifier.matchParentSize().requiredSize(with(density) { bounds.width.coerceAtLeast(1f).toDp() },
                             with(density) { bounds.height.coerceAtLeast(1f).toDp() }).playerGlassSurface(backdrop, dark,
                             shape = { current.surfaceShape(density) }, optics = { current.optics }, frost = { current.frost }, opacity = { current.opacity },
-                            merged = { current.outline.merged }, clipResult = { !opening && returning }, layer = {
+                            clipResult = { !opening && returning }, layer = {
                                 translationX = current.outline.bounds.center.x - target.center.x
                                 translationY = current.outline.bounds.center.y - target.center.y
                                 alpha = current.opacity
                             }))
                     }
                     // The platter changes aspect ratio, while labels/icons stay uniformly scaled and clipped to it.
-                    val morph = if (stackOwnsSurface) Modifier else Modifier.graphicsLayer {
+                    val morph = if (stackOwnsSurface || (settled && expanded)) Modifier else Modifier.graphicsLayer {
                         val pivot = contentTarget.center - target.topLeft
                         transformOrigin = TransformOrigin(pivot.x / size.width.coerceAtLeast(1f),
                             pivot.y / size.height.coerceAtLeast(1f))
@@ -223,8 +216,6 @@ private fun PlayerGlassPopup(entry: PlayerGlassPopupEntry, host: PlayerGlassPopu
                         translationX = current.rect.center.x - contentTarget.center.x
                         translationY = current.rect.center.y - contentTarget.center.y
                         alpha = current.content
-                        val sigma = current.contentBlur.dp.toPx()
-                        renderEffect = if (alpha > .001f && sigma > .1f) BlurEffect(sigma, sigma) else null
                     }.drawWithContent {
                         val scale = (current.rect.width / contentTarget.width.coerceAtLeast(1f)).coerceAtLeast(.001f)
                         val center = contentTarget.center - target.topLeft
@@ -268,23 +259,18 @@ internal fun PlayerGlassFrame.surfaceShape(density: Density): Shape =
     else GenericShape { _, _ -> addPath(outline.path, -outline.bounds.topLeft) }
 
 internal fun Modifier.playerGlassSurface(backdrop: Backdrop, dark: Boolean, shape: () -> Shape,
-    optics: () -> Float, frost: () -> Float, opacity: () -> Float, merged: () -> Boolean = { true },
+    optics: () -> Float, frost: () -> Float, opacity: () -> Float,
     shadowAlpha: () -> Float = { 1f }, clipResult: () -> Boolean = { false }, layer: GraphicsLayerScope.() -> Unit = {}): Modifier =
     drawBackdrop(backdrop = backdrop, shape = shape, effects = {
-        val strength = optics()
-        val brightness = 1f + (if (dark) .8f else .1f) * strength
-        colorControls(brightness = (brightness - 1f) / 2f, contrast = brightness,
-            saturation = if (dark) 2.84f + (1.75f - 2.84f) * strength else 2.08f + (2f - 2.08f) * strength)
+        // Lens refraction and saturation each add a full-card image filter on desktop.
         blur(frost().dp.toPx())
-        if (merged()) lens(20.dp.toPx(), 60.dp.toPx())
     }, highlight = { Highlight(1.3.dp, alpha = opacity(),
-        style = if (merged()) HighlightStyle.Default(color = Color.White.copy(alpha = .27f))
-            else HighlightStyle.Plain(color = Color.White.copy(alpha = .27f))) },
-        shadow = { Shadow(29.dp, DpOffset(0.dp, 8.dp),
+        style = HighlightStyle.Plain(color = Color.White.copy(alpha = .27f))) },
+        shadow = { Shadow(12.dp, DpOffset(0.dp, 4.dp),
             Color.Black.copy(alpha = (if (dark) .177f else .118f) * shadowAlpha())) },
         layerBlock = {
             layer()
-            // Clip the final filtered output, including the shadow and lens buffers,
+            // Clip the final filtered output, including the shadow and blur buffers,
             // while the card is shrinking back into the source button.
             if (clipResult()) {
                 this.shape = shape()
@@ -292,7 +278,8 @@ internal fun Modifier.playerGlassSurface(backdrop: Backdrop, dark: Boolean, shap
             }
         }, onDrawSurface = {
             drawOutline(shape().createOutline(size, layoutDirection, this),
-                if (dark) Color(0xff444444).copy(alpha = .63f) else Color(0xfff9f9f9).copy(alpha = .55f))
+                if (dark) Color(0xff3e3e43).copy(alpha = .78f + .08f * optics())
+                else Color(0xfff9f9f9).copy(alpha = .73f + .08f * optics()))
         })
 
 internal class GlassPopupPosition(private val entry: PlayerGlassPopupEntry, private val margin: Int,

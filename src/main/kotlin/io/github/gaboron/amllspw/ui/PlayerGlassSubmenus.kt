@@ -88,10 +88,10 @@ internal class GlassMenuLevel {
 }
 
 internal object GlassSubmenuMotion {
-    // Prism specifies duration and bounce. Compose's spring uses stiffness and damping ratio.
+    // Convert the shortened Prism durations to Compose spring stiffness.
     private fun stiffness(seconds: Float) = (2 * PI / seconds).let { (it * it).toFloat() }
-    val unfold = spring(.85f, stiffness(.42f), .001f)
-    val fold = spring(1f, stiffness(.34f), .001f)
+    val unfold = spring(.85f, stiffness(.042f), .001f)
+    val fold = spring(1f, stiffness(.034f), .001f)
 
     // Fade the glass rim and restore custom extension controls near the opener.
     fun handoff(progress: Float): Float {
@@ -310,7 +310,7 @@ private fun BoxScope.GlassSubmenuPane(backdrop: Backdrop, dark: Boolean, size: I
     Box(Modifier.matchParentSize().requiredSize(with(density) { rect.width.coerceAtLeast(1f).toDp() },
         with(density) { rect.height.coerceAtLeast(1f).toDp() })
         .playerGlassSurface(backdrop, dark, shape = { RoundedCornerShape(radius) }, optics = optics,
-            frost = { 12f }, opacity = opacity, shadowAlpha = shadow, layer = {
+            frost = { 6f }, opacity = opacity, shadowAlpha = shadow, layer = {
                 translationX = translation.x
                 translationY = translation.y
                 alpha = opacity()

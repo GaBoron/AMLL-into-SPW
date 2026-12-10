@@ -7,17 +7,13 @@ import androidx.compose.animation.core.VectorConverter
 import androidx.compose.animation.core.spring
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
-import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
-import androidx.compose.ui.geometry.isSpecified
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.PointerType
@@ -25,7 +21,6 @@ import androidx.compose.ui.input.pointer.isPrimaryPressed
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.LayoutCoordinates
 import androidx.compose.ui.layout.onGloballyPositioned
-import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.toSize
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
@@ -35,9 +30,10 @@ import kotlin.math.abs
 
 internal val LocalGlassPress = staticCompositionLocalOf<GlassPress?> { null }
 
-private val pressSpring = spring<Float>(.593f, 311f, .001f)
-private val trackSpring = spring<Offset>(1f, 2742f)
-private val releaseSpring = spring<Offset>(.593f, 311f)
+// A spring runs ten times faster at the same damping ratio when stiffness grows by 100.
+private val pressSpring = spring<Float>(.593f, 31_100f, .001f)
+private val trackSpring = spring<Offset>(1f, 274_200f)
+private val releaseSpring = spring<Offset>(.593f, 31_100f)
 
 internal class GlassPressRow(
     val viewport: () -> LayoutCoordinates?,
@@ -70,7 +66,6 @@ internal class GlassPress(
     private var pullJob: Job? = null
     private var dwell: Job? = null
     private var held = false
-    private var carried = false
     private var landed by mutableStateOf(false)
     private var lifted = false
     private var pullTarget = Offset.Zero
@@ -103,7 +98,7 @@ internal class GlassPress(
         dwell?.cancel()
         if (row?.opensSubmenu() != true) return
         dwell = scope.launch {
-            delay(400)
+            delay(40)
             if (selected !== row || !held || !visible || !row.enabled()) return@launch
             landed = true
             selected = null
@@ -159,7 +154,6 @@ internal class GlassPress(
     private fun finish(point: Offset? = null) {
         val picked = if (point != null && !landed) rowAt(point) else null
         held = false
-        carried = false
         landed = false
         select(null)
         if (lifted) {
@@ -171,24 +165,6 @@ internal class GlassPress(
             }
         }
         picked?.click?.invoke()
-    }
-
-    // The source and popup can live in different Compose layers or native windows.
-    fun carry(screen: Offset) {
-        if (held && !carried) return
-        val card = card?.takeIf { visible && it.isAttached } ?: return
-        val local = card.screenToLocal(screen)
-        if (local.isSpecified) {
-            held = true
-            carried = true
-            move(local)
-        }
-    }
-
-    fun releaseCarried(screen: Offset?) {
-        if (!carried && (held || screen == null)) return
-        val local = screen?.let { point -> card?.takeIf { it.isAttached }?.screenToLocal(point) }
-        finish(local?.takeIf { it.isSpecified })
     }
 
     fun input(): Modifier = Modifier.onGloballyPositioned { card = it }.pointerInput(this) {
@@ -226,48 +202,3 @@ internal class GlassPress(
         translationY = stretch.y
     }
 }
-
-@Composable
-internal fun Modifier.glassMenuOpener(
-    entry: PlayerGlassPopupEntry,
-    enabled: Boolean,
-    open: () -> Unit,
-): Modifier {
-    if (!enabled) return this
-    val position = remember(entry) { GlassOpenerPosition() }
-    val onOpen by rememberUpdatedState(open)
-    return onGloballyPositioned { position.coordinates = it }.pointerInput(entry) {
-        awaitEachGesture {
-            val down = awaitFirstDown(pass = PointerEventPass.Initial)
-            if (entry.expanded || (down.type == PointerType.Mouse && !currentEvent.buttons.isPrimaryPressed)) {
-                return@awaitEachGesture
-            }
-            down.consume()
-            val slop = if (down.type == PointerType.Mouse) 1.dp.toPx() else viewConfiguration.touchSlop
-            var moved = false
-            entry.sourcePressed = true
-            try {
-                onOpen()
-                while (true) {
-                    val event = awaitPointerEvent(PointerEventPass.Initial)
-                    val change = event.changes.firstOrNull { it.id == down.id } ?: break
-                    if (change.isConsumed || event.changes.any { it.id != down.id && it.pressed }) break
-                    change.consume()
-                    val screen = position.coordinates?.takeIf { it.isAttached }?.localToScreen(change.position)
-                        ?.takeIf { it.isSpecified }
-                    moved = moved || (change.position - down.position).getDistance() > slop
-                    if (!change.pressed) {
-                        entry.press?.releaseCarried(screen?.takeIf { moved })
-                        break
-                    }
-                    if (moved && screen != null && change.position != change.previousPosition) entry.press?.carry(screen)
-                }
-            } finally {
-                if (moved) entry.press?.releaseCarried(null)
-                entry.sourcePressed = false
-            }
-        }
-    }
-}
-
-private class GlassOpenerPosition(var coordinates: LayoutCoordinates? = null)

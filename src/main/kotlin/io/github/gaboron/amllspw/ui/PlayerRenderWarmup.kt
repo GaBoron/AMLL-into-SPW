@@ -37,7 +37,7 @@ internal fun warmPlayerWindow() {
     }
 }
 
-/** Exercise the real lens, rim, shadow and morph paths without opening a popup or capturing the live page. */
+/** Exercise the glass blur, rim, shadow and morph without opening a popup or capturing the live page. */
 @OptIn(ExperimentalComposeUiApi::class)
 internal fun warmPlayerGlass() {
     val anchor = Rect(4f, 4f, 34f, 34f)
@@ -57,7 +57,7 @@ internal fun warmPlayerGlass() {
         val outline = frame.outline
         Box(Modifier.size(outline.bounds.width.dp, outline.bounds.height.dp).playerGlassSurface(backdrop, dark.value,
             shape = { frame.surfaceShape(Density(1f)) }, optics = { frame.optics }, frost = { frame.frost }, opacity = { frame.opacity },
-            merged = { outline.merged }, clipResult = { frame === steps.last() }))
+            clipResult = { frame === steps.last() }))
     }
     try {
         for ((index, frame) in steps.withIndex()) {

@@ -293,8 +293,8 @@ private fun QueueFloatingRow(entry: PlayerQueueEntry, index: Int, current: Boole
     Box(modifier) {
         if (backdrop != null) {
             Box(Modifier.matchParentSize().graphicsLayer { alpha = elevation() * .78f }
-                .playerGlassSurface(backdrop, dark, shape = { queueRowShape }, optics = { 1f }, frost = { 12f },
-                    opacity = { .62f }, merged = { false }, shadowAlpha = { .22f }))
+                .playerGlassSurface(backdrop, dark, shape = { queueRowShape }, optics = { 1f }, frost = { 6f },
+                    opacity = { .62f }, shadowAlpha = { .22f }))
         }
         QueueRow(entry, index, current, ink, secondary, Modifier.drawBehind {
             val lift = elevation()

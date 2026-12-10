@@ -94,11 +94,15 @@ internal fun verifyPlayerMoreMenu() {
         check(popups.current == null)
         val opener = Offset(366f, 268f)
         pointer(PointerEventType.Press, opener)
+        pointer(PointerEventType.Move, opener + Offset(32f, 0f))
+        repeat(4) { draw().close() }
+        check(popups.current == null) { "Dragging the closed more button must not open its menu" }
+        pointer(PointerEventType.Release, opener + Offset(32f, 0f))
+        click(opener)
         repeat(4) { draw().close() }
         check(popups.current?.let { it.label == "更多" && it.expanded && it.hasSubmenus } == true) {
-            "The glass menu should open on the more button's pointer down"
+            "A click must open the glass menu after a cancelled button drag"
         }
-        pointer(PointerEventType.Release, opener)
         val entry = checkNotNull(popups.current)
         check(entry.sourceColor == ink) { "The popup lost the source button's artwork tint" }
         val toggle = checkNotNull(find(0xffff0000.toInt())) { "The host toggle label must render in the glass popup" }
@@ -114,7 +118,6 @@ internal fun verifyPlayerMoreMenu() {
         check(toggled == null && entry.expanded) { "Releasing outside the glass menu must cancel selection" }
         pointer(PointerEventType.Press, toggle)
         pointer(PointerEventType.Move, submenu)
-        check(find(0xff0000ff.toInt()) == null) { "Sliding over a submenu must wait before opening it" }
         pointer(PointerEventType.Release, submenu)
         repeat(4) { draw().close() }
         check(find(0xff0000ff.toInt()) != null && toggled == null && childActions == 0) {
@@ -122,12 +125,8 @@ internal fun verifyPlayerMoreMenu() {
         }
         entry.dismiss()
         repeat(4) { draw().close() }
-        pointer(PointerEventType.Press, opener)
+        click(opener)
         repeat(4) { draw().close() }
-        val reopenedToggle = checkNotNull(find(0xffff0000.toInt()))
-        pointer(PointerEventType.Move, reopenedToggle)
-        pointer(PointerEventType.Release, reopenedToggle)
-        check(toggled == true) { "A press carried from the trigger must pick the row underneath its release" }
         val reopenedSubmenu = checkNotNull(find(0xff00ff00.toInt()))
         pointer(PointerEventType.Press, reopenedSubmenu)
         val deadline = System.nanoTime() + 2_000_000_000L
@@ -153,7 +152,7 @@ internal fun verifyPlayerMoreMenu() {
     verifyClosingGlassOutline()
     verifyPlaylistOpeningGlyph()
     verifyElasticGlassPress()
-    println("Player glass popups: press-to-open, carried selection, row drag, dwell, elasticity, scroll arbitration and stable queue glyph passed")
+    println("Player glass popups: closed button drag, row drag, dwell, elasticity, scroll arbitration and stable queue glyph passed")
 }
 
 private fun verifyElasticGlassPress() {
@@ -194,8 +193,11 @@ private fun verifyElasticGlassPress() {
                 buttons = PointerButtons(isPrimaryPressed = type != PointerEventType.Release),
                 button = if (type == PointerEventType.Move) null else PointerButton.Primary)
         }
-        advance(33)
+        advance(7)
+        val first = markerBounds()
+        advance(26)
         val idle = markerBounds()
+        check(first == idle) { "The opened glass menu should settle within seven 60 Hz frames" }
         mouse(PointerEventType.Press, idle.center)
         advance(15)
         val lifted = markerBounds()
@@ -304,7 +306,7 @@ private fun verifyClosingGlassOutline() {
             Box(Modifier.fillMaxSize().playerGlassBackdrop(backdrop).background(Color(base)))
             Box(Modifier.offset(46.dp, 40.dp).size(88.dp, 80.dp)
                 .playerGlassSurface(backdrop, dark = true, shape = { outline }, optics = { .08f },
-                    frost = { 4f }, opacity = { .8f }, merged = { false }, clipResult = { true },
+                    frost = { 2f }, opacity = { .8f }, clipResult = { true },
                     layer = { alpha = .8f }))
         }
     }

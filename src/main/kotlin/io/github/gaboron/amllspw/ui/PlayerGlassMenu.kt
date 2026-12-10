@@ -79,7 +79,7 @@ internal fun PlayerGlassMenuItem(enabled: Boolean = true, onClick: () -> Unit, m
             hovered -> 0x0a / 255f
             else -> 0f
         },
-        if (LocalPlayerGlassReducedMotion.current) snap() else tween(50),
+        if (LocalPlayerGlassReducedMotion.current) snap() else tween(5),
     )
     Box(modifier.fillMaxWidth().onGloballyPositioned { row.coordinates = it }.clip(RoundedCornerShape(12.dp))
         .drawBehind {
