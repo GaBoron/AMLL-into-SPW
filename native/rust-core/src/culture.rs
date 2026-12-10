@@ -21,34 +21,190 @@ pub fn poem(index: usize) -> [&'static str; 4] {
         .unwrap_or(["", "", "", ""])
 }
 pub fn hangul(input: &str) -> String {
-    let onset = [
+    const L: &str = "ㄱㄲㄴㄷㄸㄹㅁㅂㅃㅅㅆㅇㅈㅉㅊㅋㅌㅍㅎ";
+    const T: &str = " ㄱㄲㄳㄴㄵㄶㄷㄹㄺㄻㄼㄽㄾㄿㅀㅁㅂㅄㅅㅆㅇㅈㅊㅋㅌㅍㅎ";
+    const ONSET: [&str; 19] = [
         "g", "kk", "n", "d", "tt", "r", "m", "b", "pp", "s", "ss", "", "j", "jj", "ch", "k", "t",
         "p", "h",
     ];
-    let vowel = [
+    const VOWEL: [&str; 21] = [
         "a", "ae", "ya", "yae", "eo", "e", "yeo", "ye", "o", "wa", "wae", "oe", "yo", "u", "wo",
         "we", "wi", "yu", "eu", "ui", "i",
     ];
-    let tail = [
-        "", "k", "k", "k", "n", "n", "n", "t", "l", "k", "m", "l", "l", "l", "p", "l", "m", "p",
-        "p", "t", "t", "ng", "t", "t", "k", "t", "p", "t",
-    ];
-    input
-        .chars()
-        .filter_map(|c| {
-            let n = (c as usize).checked_sub(0xac00)?;
-            if n >= 11172 {
-                return None;
+    struct Syllable {
+        start: usize,
+        end: usize,
+        initial: char,
+        vowel: usize,
+        tail: char,
+    }
+    fn reduced(x: char) -> char {
+        match x {
+            'ㄲ' | 'ㄳ' | 'ㄺ' | 'ㅋ' => 'ㄱ',
+            'ㄵ' | 'ㄶ' => 'ㄴ',
+            'ㄼ' | 'ㄽ' | 'ㄾ' | 'ㅀ' => 'ㄹ',
+            'ㄻ' => 'ㅁ',
+            'ㅄ' | 'ㄿ' | 'ㅍ' => 'ㅂ',
+            'ㅅ' | 'ㅆ' | 'ㅈ' | 'ㅊ' | 'ㅌ' | 'ㅎ' => 'ㄷ',
+            _ => x,
+        }
+    }
+    fn aspirate(x: char) -> Option<char> {
+        match x {
+            'ㄱ' | 'ㅋ' => Some('ㅋ'),
+            'ㄷ' | 'ㅌ' => Some('ㅌ'),
+            'ㅂ' | 'ㅍ' => Some('ㅍ'),
+            'ㅈ' | 'ㅊ' => Some('ㅊ'),
+            _ => None,
+        }
+    }
+    fn palatal(x: char, v: usize) -> char {
+        if v == 20 {
+            match x {
+                'ㄷ' => 'ㅈ',
+                'ㅌ' => 'ㅊ',
+                _ => x,
             }
-            Some(format!(
-                "{}{}{}",
-                onset[n / 588],
-                vowel[n % 588 / 28],
-                tail[n % 28]
-            ))
+        } else {
+            x
+        }
+    }
+    fn split(x: char) -> (char, char) {
+        match x {
+            'ㄳ' => ('ㄱ', 'ㅅ'),
+            'ㄵ' => ('ㄴ', 'ㅈ'),
+            'ㄺ' => ('ㄹ', 'ㄱ'),
+            'ㄻ' => ('ㄹ', 'ㅁ'),
+            'ㄼ' => ('ㄹ', 'ㅂ'),
+            'ㄽ' => ('ㄹ', 'ㅅ'),
+            'ㄾ' => ('ㄹ', 'ㅌ'),
+            'ㄿ' => ('ㄹ', 'ㅍ'),
+            'ㅄ' => ('ㅂ', 'ㅅ'),
+            _ => (' ', x),
+        }
+    }
+    let mut chars = input.char_indices().peekable();
+    let mut syllables = Vec::new();
+    while let Some((start, c)) = chars.next() {
+        let cp = c as usize;
+        let mut end = start + c.len_utf8();
+        let n = if (0xac00..=0xd7a3).contains(&cp) {
+            cp - 0xac00
+        } else if (0x1100..=0x1112).contains(&cp)
+            && chars
+                .peek()
+                .is_some_and(|(_, v)| ('\u{1161}'..='\u{1175}').contains(v))
+        {
+            let (j, v) = chars.next().unwrap();
+            end = j + v.len_utf8();
+            let t = if chars
+                .peek()
+                .is_some_and(|(_, t)| ('\u{11a8}'..='\u{11c2}').contains(t))
+            {
+                let (j, t) = chars.next().unwrap();
+                end = j + t.len_utf8();
+                t as usize - 0x11a7
+            } else {
+                0
+            };
+            (cp - 0x1100) * 588 + (v as usize - 0x1161) * 28 + t
+        } else {
+            continue;
+        };
+        syllables.push(Syllable {
+            start,
+            end,
+            initial: L.chars().nth(n / 588).unwrap(),
+            vowel: n % 588 / 28,
+            tail: T.chars().nth(n % 28).unwrap(),
+        });
+    }
+    for j in 1..syllables.len() {
+        let (left, right) = syllables.split_at_mut(j);
+        let (a, b) = (&mut left[j - 1], &mut right[0]);
+        if a.end != b.start || a.tail == ' ' {
+            continue;
+        }
+        if matches!(a.tail, 'ㅎ' | 'ㄶ' | 'ㅀ') {
+            let residual = match a.tail {
+                'ㄶ' => 'ㄴ',
+                'ㅀ' => 'ㄹ',
+                _ => ' ',
+            };
+            if b.initial == 'ㅇ' {
+                a.tail = residual;
+            } else if let Some(x) = aspirate(b.initial) {
+                a.tail = residual;
+                b.initial = x;
+            }
+        }
+        if b.initial == 'ㅇ' {
+            if a.tail == 'ㅇ' {
+                continue;
+            }
+            let (residual, moved) = split(a.tail);
+            if moved != ' ' {
+                a.tail = residual;
+                b.initial = palatal(moved, b.vowel);
+            }
+            continue;
+        }
+        if b.initial == 'ㅎ' {
+            let (residual, moved) = split(a.tail);
+            if let Some(x) = aspirate(moved).or_else(|| aspirate(reduced(moved))) {
+                a.tail = residual;
+                b.initial = palatal(x, b.vowel);
+            }
+        }
+        a.tail = reduced(a.tail);
+        if b.initial == 'ㄹ' && "ㄱㄷㅂㅁㅇ".contains(a.tail) {
+            b.initial = 'ㄴ';
+        }
+        if "ㄴㅁ".contains(b.initial) {
+            a.tail = match a.tail {
+                'ㄱ' => 'ㅇ',
+                'ㄷ' => 'ㄴ',
+                'ㅂ' => 'ㅁ',
+                x => x,
+            };
+        }
+        if (a.tail == 'ㄴ' && b.initial == 'ㄹ') || (a.tail == 'ㄹ' && b.initial == 'ㄴ') {
+            a.tail = 'ㄹ';
+            b.initial = 'ㄹ';
+        }
+    }
+    syllables
+        .iter()
+        .enumerate()
+        .map(|(i, s)| {
+            let previous_l =
+                i > 0 && syllables[i - 1].end == s.start && syllables[i - 1].tail == 'ㄹ';
+            let initial = if s.initial == 'ㄹ' && previous_l {
+                "l"
+            } else {
+                ONSET[L.chars().position(|x| x == s.initial).unwrap()]
+            };
+            let tail = match reduced(s.tail) {
+                'ㄱ' => "k",
+                'ㄴ' => "n",
+                'ㄷ' => "t",
+                'ㄹ' => "l",
+                'ㅁ' => "m",
+                'ㅂ' => "p",
+                'ㅇ' => "ng",
+                _ => "",
+            };
+            format!("{initial}{}{tail}", VOWEL[s.vowel])
         })
         .collect::<Vec<_>>()
         .join(" ")
+}
+#[test]
+fn hangul_changes_only_across_adjacent_syllables() {
+    assert_eq!(hangul("같이"), "ga chi");
+    assert_eq!(hangul("같 이"), "gat i");
+    assert_eq!(hangul("같이"), "ga chi");
+    assert_eq!(hangul("국물"), "gung mul");
 }
 pub fn jyutping(input: &str) -> String {
     let map = CANTONESE.get_or_init(|| {

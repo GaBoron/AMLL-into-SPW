@@ -23,6 +23,7 @@ import java.lang.foreign.SymbolLookup;
 import java.lang.invoke.MethodHandle;
 import java.nio.file.Files;
 import java.util.List;
+import java.util.Arrays;
 import java.util.Map;
 import java.util.HashMap;
 import java.util.UUID;
@@ -45,13 +46,17 @@ public final class AmllPlugin extends SpwPlugin {
     private static volatile String localTrackId="";
     private static volatile PanelLease panel;
     private static long lastPanelDraw;
+    private static QueueBridge queue;
+    private static boolean queueOpen;
+    private static int queuePage;
+    private static long queueRefresh;
     private final List<ObjectName> endpoints = new ArrayList<>();
     @Override public synchronized void start() {
         if (session != 0) return;
         long ticket = send(1, 0, 0, null);
         if (ticket <= 0) throw new IllegalStateException("Rust 窗口启动失败：" + ticket);
         session = ticket;
-        lastExternalScan=0; external=null;externalLyricsRevision=-1;
+        lastExternalScan=0; external=null;externalLyricsRevision=-1; queue=null;queueOpen=false;
         try {
             prepareCoverDecoder(ticket);
             for (var kind : List.of("TtmlReceiver", "FooterReceiver", "CoverReceiver", "RebuiltPlayer")) {
@@ -86,7 +91,7 @@ public final class AmllPlugin extends SpwPlugin {
         long old = session;
         session = 0;
         external=null;
-        PanelLease prior=panel; panel=null;
+        PanelLease prior=panel; panel=null;queue=null;queueOpen=false;
         if(prior!=null)Thread.startVirtualThread(()->closePanel(prior));
         if (mailroom != null) { mailroom.shutdownNow(); mailroom = null; }
         for (var name : endpoints) {
@@ -121,9 +126,15 @@ public final class AmllPlugin extends SpwPlugin {
             }
             long order = send(9, ticket, 0, null);
             if(session!=ticket)return;
+            if(order==-12||(queueOpen&&order<=-1000)){
+                queueCommand(ticket,order);return;
+            }
+            if(order==-11){queueOpen=false;}
+            if(order==-10){queueOpen=false;}
             if(order==-10||order==-11||order<=-1000){
                 panelCommand(ticket,order);return;
             }
+            if(queueOpen&&queueRefresh!=0&&now>=queueRefresh){queueRefresh=0;renderQueue(ticket);}
             if(panel!=null&&now-lastPanelDraw>=400_000_000L){
                 lastPanelDraw=now;renderPanel(ticket);
             }
@@ -132,17 +143,254 @@ public final class AmllPlugin extends SpwPlugin {
             if(source!=null){
                 controlExternal(source, order); return;
             }
+            if(order<=-200&&order>=-300&&queue!=null){
+                queue.setVolume((int)(-200-order));
+                send(24,ticket,-200-order,null);return;
+            }
             var player = WorkshopApi.playback();
             if (order == -2) { if (player.isPlaying()) player.pause(); else player.play(); }
             else if (order == -3) player.previous();
             else if (order == -4) player.next();
             else if (order >= 0) player.seekTo(order);
-        } catch (RuntimeException e) { System.err.println("AMLL 宿主操作未交付：" + e.getMessage()); }
+        } catch (Exception e) { System.err.println("AMLL 宿主操作未交付：" + e.getMessage()); }
     }
 
     @Override public void update() { stop(); }
     @Override public void delete() { stop(); }
 
+    /** Only transport for the dev24 queue's JVM ABI; no queue UI or ordering logic drawn here. */
+    private static final class QueueBridge {
+        record Entry(String id,String title,String artist) {}
+        record View(List<Entry> original,List<Entry> shuffled,String current,boolean random){}
+        record Edit(int kind,String id,String before) {}
+        final Object controller;
+        final Object states;
+        final Class<?> continuation;
+        final Object emptyContext;
+        final java.lang.reflect.Method value,item,key,title,artist,select,remove,move,clear,service,changeMode;
+        final java.lang.reflect.Method getVolume,updateVolume,changeVolume;
+        final Object config;
+        private final List<String> modes=List.of("CircleEnd","Circle","RepeatOne","Random");
+        final List<java.lang.reflect.Method> getters;
+        View expected;
+        List<Edit> edits=List.of();
+        boolean actualOrder;
+        boolean active;
+        QueueBridge() throws Exception {
+            ClassLoader loader=WorkshopApi.class.getClassLoader();
+            Class<?> c=Class.forName("com.xuncorp.voxzen.service.PlaybackController",false,loader);
+            var flow=c.getMethod("getPlaybackQueueState");
+            controller=c.getField("INSTANCE").get(null);
+            states=flow.invoke(controller);
+            value=Class.forName("kotlinx.coroutines.flow.StateFlow",false,loader).getMethod("getValue");
+            Class<?> state=argument(flow.getGenericReturnType());
+            changeMode=only(Arrays.stream(c.getMethods()).filter(m->m.getName().equals("changePlaybackMode")&&m.getParameterCount()==1).toList());
+            Class<?> mode=changeMode.getParameterTypes()[0];
+            var configType=Class.forName("com.xuncorp.voxzen.util.AppConfig",false,loader);
+            config=configType.getField("INSTANCE").get(null);
+            getVolume=configType.getMethod("getVolume"); updateVolume=configType.getMethod("updateVolume",float.class);
+            changeVolume=c.getMethod("changeVolume",float.class);
+            if(!new java.util.HashSet<>(modes).equals(Arrays.stream(mode.getEnumConstants()).map(x->((Enum<?>)x).name())
+                .collect(java.util.stream.Collectors.toSet())))throw new IllegalStateException("宿主播放模式已变");
+            getters=queueGetters(state,mode);
+            Class<?> row=argument(getters.get(1).getGenericReturnType());
+            item=only(Arrays.stream(row.getMethods()).filter(m->m.getDeclaringClass()!=Object.class&&m.getParameterCount()==0&&m.getReturnType()==Object.class).toList());
+            key=Arrays.stream(Class.forName("com.xuncorp.voxzen.service.PlaybackCommand$MoveBefore",false,loader).getDeclaredMethods())
+                .filter(m->java.lang.reflect.Modifier.isStatic(m.getModifiers())&&Arrays.equals(m.getParameterTypes(),new Class<?>[]{row})&&m.getReturnType()==String.class)
+                .findFirst().orElseThrow();
+            if(!key.trySetAccessible())throw new IllegalStateException("queue entry key not accessible");
+            var media=Class.forName("com.xuncorp.pisces.PiscesMediaItem",false,loader);
+            var formatting=Class.forName("com.xuncorp.voxzen.util.PiscesUtilKt",false,loader);
+            title=mediaGetter(media,formatting,"getUiTitle");
+            artist=mediaGetter(media,formatting,"getUiArtist");
+            continuation=Class.forName("kotlin.coroutines.Continuation",false,loader);
+            emptyContext=Class.forName("kotlin.coroutines.EmptyCoroutineContext",true,loader).getField("INSTANCE").get(null);
+            service=c.getMethod("getService$Voxzen_composeApp");
+            select=c.getMethod("selectQueueEntry$Voxzen_composeApp",String.class,continuation);
+            move=c.getMethod("moveQueueEntryBefore$Voxzen_composeApp",String.class,String.class,continuation);
+            remove=service.getReturnType().getMethod("removeQueueEntries$Voxzen_composeApp",List.class,continuation);
+            clear=c.getMethod("clearPlaybackQueueAndAwait$Voxzen_composeApp",continuation);
+        }
+        @SuppressWarnings("unchecked")
+        View read() throws Exception{
+            var state=Objects.requireNonNull(value.invoke(states));
+            var original=new ArrayList<Entry>();var shuffled=new ArrayList<Entry>();
+            var order=(List<Object>)getters.get(1).invoke(state);
+            // Guard against feeding a movie-size queue through a single JMX/FFM snapshot.
+            if(order.size()>20000)throw new IllegalStateException("queue too large");
+            var ids=new HashMap<String,Entry>();
+            for(Object e:order){
+                String id=(String)key.invoke(null,e);Object m=item.invoke(e);
+                var entry=new Entry(id,(String)title.invoke(m),(String)artist.invoke(m));
+                original.add(entry);ids.put(id,entry);
+            }
+            boolean random=((Enum<?>)getters.get(0).invoke(state)).name().equals("Random");
+            if(random)for(Object e:(List<Object>)getters.get(3).invoke(state)){
+                var mapped=ids.get((String)key.invoke(null,e));if(mapped!=null)shuffled.add(mapped);
+            }
+            int index=(Integer)getters.get(2).invoke(state);
+            return new View(original,random?shuffled:original,index>=0&&index<original.size()?original.get(index).id():null,random);
+        }
+
+        String mode()throws Exception{return ((Enum<?>)getters.get(0).invoke(value.invoke(states))).name();}
+        int getVolume()throws Exception{return Math.round(((Float)getVolume.invoke(config))*100);}
+        void setVolume(int percent)throws Exception{
+            float amount=Math.max(0,Math.min(100,percent))/100f;
+            updateVolume.invoke(config,amount);changeVolume.invoke(controller,amount);
+        }
+        void rotateMode()throws Exception{
+            String target=modes.get((modes.indexOf(mode())+1)%modes.size());
+            for(Object candidate:changeMode.getParameterTypes()[0].getEnumConstants()){
+                if(((Enum<?>)candidate).name().equals(target)){changeMode.invoke(controller,candidate);return;}
+            }
+        }
+        void edit(int i) throws Exception {
+            if(expected==null||i<0||i>=edits.size())return;
+            View now=read();
+            if(!now.original().equals(expected.original())||now.random()!=expected.random())return;
+            Edit choice=edits.get(i);
+            switch(choice.kind()){
+                case 0 -> command(select,controller,choice.id());
+                case 1 -> command(remove,service.invoke(controller),List.of(choice.id()));
+                case 2 -> { if(!now.random())command(move,controller,choice.id(),choice.before()); }
+                case 3 -> command(clear,controller);
+                case 4 -> actualOrder=!actualOrder;
+                default -> {}
+            }
+        }
+        private void command(java.lang.reflect.Method method,Object receiver,Object... arguments) throws Exception{
+            var args=Arrays.copyOf(arguments,arguments.length+1);
+            args[arguments.length]=java.lang.reflect.Proxy.newProxyInstance(continuation.getClassLoader(),
+                new Class<?>[]{continuation},(proxy,m,a)->switch(m.getName()){
+                    case "getContext" -> emptyContext;
+                    case "resumeWith" -> {try{
+                        Class.forName("kotlin.ResultKt",false,continuation.getClassLoader())
+                            .getMethod("throwOnFailure",Object.class).invoke(null,a[0]);
+                    }catch(ReflectiveOperationException e){System.err.println("AMLL 宿主队列未完成："+e.getMessage());}
+                    yield null;}
+                    case "toString" -> "AMLL queue continuation";
+                    case "hashCode" -> System.identityHashCode(proxy);
+                    case "equals" -> proxy==a[0];
+                    default -> null;
+                });
+            method.invoke(receiver,args);
+        }
+        private static <T> T only(List<T> items){
+            if(items.size()!=1)throw new IllegalStateException("宿主队列入口不唯一");
+            return items.getFirst();
+        }
+        private static Class<?> argument(java.lang.reflect.Type type){
+            var first=((java.lang.reflect.ParameterizedType)type).getActualTypeArguments()[0];
+            if(first instanceof java.lang.reflect.WildcardType w)first=w.getUpperBounds()[0];
+            if(first instanceof java.lang.reflect.ParameterizedType p)first=p.getRawType();
+            return (Class<?>)first;
+        }
+        private static java.lang.classfile.ClassModel classModel(Class<?> c) throws IOException {
+            try(var in=Objects.requireNonNull(c.getResourceAsStream("/"+c.getName().replace('.','/')+".class"))){
+                return java.lang.classfile.ClassFile.of().parse(in.readAllBytes());
+            }
+        }
+        private static List<java.lang.reflect.Method> queueGetters(Class<?> state,Class<?> mode) throws Exception{
+            String owner=state.getName().replace('.','/');
+            String constructor="(L"+mode.getName().replace('.','/')+";Ljava/util/List;ILjava/util/List;IZ)V";
+            var slots=new ArrayList<String>();
+            var methods=new HashMap<String,String>();
+            for(var m:classModel(state).methods()){
+                if(m.code().isEmpty())continue;
+                String name=m.methodName().stringValue(),sig=m.methodType().stringValue();
+                for(var op:m.code().orElseThrow()){
+                    if(op instanceof java.lang.classfile.instruction.FieldInstruction f&&f.owner().asInternalName().equals(owner)){
+                        if(name.equals("<init>")&&sig.equals(constructor)&&f.opcode()==java.lang.classfile.Opcode.PUTFIELD)
+                            slots.add(f.name().stringValue());
+                        else if(sig.startsWith("()")&&!name.equals("toString")&&!name.equals("hashCode")&&f.opcode()==java.lang.classfile.Opcode.GETFIELD)
+                            methods.put(f.name().stringValue(),name);
+                    }
+                }
+            }
+            if(slots.size()!=6)throw new IllegalStateException("queue constructor shape changed");
+            var out=new ArrayList<java.lang.reflect.Method>();
+            for(String field:slots)out.add(state.getMethod(Objects.requireNonNull(methods.get(field))));
+            return out;
+        }
+        private static java.lang.reflect.Method mediaGetter(Class<?> media,Class<?> formatter,String label) throws Exception{
+            var names=new java.util.HashSet<String>();
+            for(var m:classModel(formatter).methods()){
+                if(!m.methodName().stringValue().equals(label)||m.code().isEmpty())continue;
+                for(var op:m.code().orElseThrow())if(op instanceof java.lang.classfile.instruction.InvokeInstruction i&&
+                     i.owner().asInternalName().equals(media.getName().replace('.','/'))&&i.type().stringValue().equals("()Ljava/lang/String;"))
+                    names.add(i.name().stringValue());
+            }
+            if(names.size()!=1)throw new IllegalStateException("media formatter changed");
+            return media.getMethod(names.iterator().next());
+        }
+    }
+
+    private static void queueCommand(long ticket,long action){
+        if(action==-12){
+            var old=panel;panel=null;closePanel(old);
+            queueOpen=true;queuePage=0;
+        }
+        if(external!=null){
+            sendPanel(ticket,"播放列表",List.of(new PanelFrame(0,-1,0,0,0,"外部音源没有提供本地 SPW 队列")));
+            return;
+        }
+        if(action==-12){
+            try {if(queue==null)queue=new QueueBridge();}
+            catch(Exception|LinkageError e){
+                sendPanel(ticket,"播放列表",List.of(new PanelFrame(0,-1,0,0,0,"无法确认当前宿主的 dev24 队列接口")));
+                return;
+            }
+        }else if(queue!=null){
+            int id=(int)((-1000-action)/4096);
+            try {
+                if(id==90)queuePage=Math.max(0,queuePage-1);
+                else if(id==91)queuePage++;
+                else if(id==92){queue.rotateMode();queueRefresh=System.nanoTime()+350_000_000L;}
+                else{queue.edit(id);queueRefresh=System.nanoTime()+350_000_000L;}
+            }catch(Exception e){System.err.println("AMLL 队列未改动："+e.getMessage());}
+        }
+        renderQueue(ticket);
+    }
+    private static void renderQueue(long ticket){
+        var rows=new ArrayList<PanelFrame>();
+        var q=queue;
+        if(q==null||external!=null)return;
+        try {
+            var view=q.read();
+            var order=q.actualOrder&&view.random()?view.shuffled():view.original();
+            int pageLength=12;
+            queuePage=Math.min(queuePage,Math.max(0,(order.size()-1)/pageLength));
+            var edits=new ArrayList<QueueBridge.Edit>();
+            rows.add(new PanelFrame(1,92,0,0,0,"播放模式："+q.mode()+"（点击切换）"));
+            rows.add(new PanelFrame(1,90,0,0,0,"上一页"));
+            rows.add(new PanelFrame(1,91,0,0,0,"下一页"));
+            if(view.random()){
+                rows.add(new PanelFrame(1,edits.size(),0,0,0,q.actualOrder?"查看原始顺序":"查看实际顺序"));
+                edits.add(new QueueBridge.Edit(4,null,null));
+            }
+            if(!order.isEmpty()){
+                rows.add(new PanelFrame(4,edits.size(),0,0,0,"清空播放列表…"));
+                edits.add(new QueueBridge.Edit(3,null,null));
+            }
+            for(int i=queuePage*pageLength; i<Math.min(order.size(),(queuePage+1)*pageLength);i++){
+                var row=order.get(i);
+                String prefix=row.id().equals(view.current())?"▶ ":"";
+                rows.add(new PanelFrame(1,edits.size(),0,0,0,prefix+row.title()+" · "+row.artist()));
+                edits.add(new QueueBridge.Edit(0,row.id(),null));
+                if(!view.random()&&i>0){
+                    rows.add(new PanelFrame(1,edits.size(),0,0,0,"    ↑ 上移"));
+                    edits.add(new QueueBridge.Edit(2,row.id(),order.get(i-1).id()));
+                }
+                rows.add(new PanelFrame(1,edits.size(),0,0,0,"    移除此项"));
+                edits.add(new QueueBridge.Edit(1,row.id(),null));
+            }
+            q.expected=view;q.edits=List.copyOf(edits);
+            sendPanel(ticket,"播放列表 / "+(queuePage+1),rows);
+            send(24,ticket,q.getVolume(),null);
+        }catch(Exception e){
+            sendPanel(ticket,"播放列表",List.of(new PanelFrame(0,-1,0,0,0,"无法读取宿主队列")));
+        }
+    }
     private record PanelFrame(int kind,int id,int min,int max,int value,String label) {}
     private record PanelAction(String action,boolean slider) {}
     private record PanelProvider(ObjectName name,String label,int order) {}

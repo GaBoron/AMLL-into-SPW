@@ -255,6 +255,7 @@ struct Surface {
     flags: u16,
     browsing: Option<(usize, Instant)>,
     panel: bool,
+    queue: bool,
     panel_scroll: usize,
     poem: usize,
     hits: Vec<(Rect, i64)>,
@@ -310,6 +311,7 @@ pub fn open(id: i64) -> Result<(), ()> {
                         flags: preference_bits(),
                         browsing: None,
                         panel: false,
+                        queue: false,
                         panel_scroll: 0,
                         poem: 0,
                         hits: Vec::new(),
@@ -417,7 +419,8 @@ fn route(w: Handle, msg: u32, wp: usize, lp: isize) -> isize {
                                 }
                                 ui.browsing = None;
                             }
-                            0x70 => toggle_panel(ui),
+                            0x70 => toggle_panel(ui, false),
+                            0x71 => toggle_panel(ui, true),
                             0x20 => {
                                 if mod_state::snapshot(ui.id).is_some_and(|s| s.lines().is_empty())
                                 {
@@ -441,23 +444,38 @@ fn route(w: Handle, msg: u32, wp: usize, lp: isize) -> isize {
             CLICK | DOUBLE => {
                 let x = lp as u16 as i16 as i32;
                 let y = (lp >> 16) as u16 as i16 as i32;
-                SURFACE.with(|s| {
-                    if let Some(ui) = s.borrow_mut().as_mut() {
-                        if msg == DOUBLE {
-                            ui.browsing = None;
-                            if mod_state::snapshot(ui.id).is_some_and(|f| f.lines().is_empty()) {
-                                ui.poem = ui.poem.wrapping_add(1);
-                            }
-                        } else if let Some((_, action)) =
-                            ui.hits.iter().rev().find(|(r, _)| {
-                                r.left <= x && x < r.right && r.top <= y && y < r.bottom
-                            })
-                        {
-                            mod_state::request(ui.id, *action);
-                            ui.browsing = None;
+                let hit = SURFACE.with(|s| {
+                    let mut state = s.borrow_mut();
+                    let ui = state.as_mut()?;
+                    if msg == DOUBLE {
+                        ui.browsing = None;
+                        if mod_state::snapshot(ui.id).is_some_and(|f| f.lines().is_empty()) {
+                            ui.poem = ui.poem.wrapping_add(1);
                         }
+                        return None;
                     }
+                    let (_, action) =
+                        ui.hits.iter().rev().find(|(r, _)| {
+                            r.left <= x && x < r.right && r.top <= y && y < r.bottom
+                        })?;
+                    ui.browsing = None;
+                    Some((ui.id, *action))
                 });
+                if let Some((id, action)) = hit {
+                    if action < -4_000_000 {
+                        let yes = MessageBoxW(
+                            w,
+                            wide("清空当前 SPW 播放列表？").as_ptr(),
+                            wide("AMLL 播放列表").as_ptr(),
+                            0x4 | 0x30 | 0x100,
+                        );
+                        if yes == 6 {
+                            mod_state::request(id, action + 4_000_000);
+                        }
+                    } else {
+                        mod_state::request(id, action);
+                    }
+                }
                 0
             }
             WHEEL => {
@@ -561,10 +579,21 @@ fn route(w: Handle, msg: u32, wp: usize, lp: isize) -> isize {
     }
 }
 
-fn toggle_panel(ui: &mut Surface) {
-    ui.panel = !ui.panel;
+fn toggle_panel(ui: &mut Surface, queue: bool) {
+    let close = ui.panel && ui.queue == queue;
+    ui.panel = !close;
+    ui.queue = queue && !close;
     ui.panel_scroll = 0;
-    mod_state::request(ui.id, if ui.panel { -10 } else { -11 });
+    mod_state::request(
+        ui.id,
+        if close {
+            -11
+        } else if queue {
+            -12
+        } else {
+            -10
+        },
+    );
 }
 fn language(ui: &Surface) -> &'static str {
     if ui.flags & ENGLISH != 0 {
@@ -626,6 +655,7 @@ fn preferences_menu(window: Handle) {
         AppendMenuW(menu, 0, 21, wide("复制歌词和译文").as_ptr());
         AppendMenuW(menu, 0, 22, wide("查看完整底栏").as_ptr());
         AppendMenuW(menu, 0, 23, wide("扩展面板  F1").as_ptr());
+        AppendMenuW(menu, 0, 24, wide("播放列表  F2").as_ptr());
         let mut point: Point = zeroed();
         GetCursorPos(&mut point);
         let action = TrackPopupMenu(menu, 0x102, point.x, point.y, 0, window, ptr::null());
@@ -655,8 +685,8 @@ fn preferences_menu(window: Handle) {
     }
     SURFACE.with(|s| {
         if let Some(ui) = s.borrow_mut().as_mut() {
-            if action == 23 {
-                toggle_panel(ui);
+            if action == 23 || action == 24 {
+                toggle_panel(ui, action == 24);
                 return;
             }
             if (1..=flags.len() as i32).contains(&action) {
@@ -1264,7 +1294,10 @@ fn draw_panel(ui: &mut Surface, frame: &Snapshot, dc: Handle, left: i32, width: 
         if row.kind == 1 && row.id >= 0 {
             ui.hits.push((r, action(row.id, 0)));
         }
-        if row.kind >= 2 {
+        if row.kind == 4 && row.id >= 0 {
+            ui.hits.push((r, action(row.id, 0) - 4_000_000));
+        }
+        if row.kind == 2 || row.kind == 3 {
             let start = left + (right - left) / 2;
             if start >= right {
                 continue;

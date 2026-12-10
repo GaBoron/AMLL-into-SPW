@@ -116,7 +116,7 @@ impl Panel {
             let max = r.u32()? as i32;
             let value = r.u32()? as i32;
             let label = r.text()?;
-            if kind > 3 || label.len() > 8192 || id > 300 || min > max {
+            if kind > 4 || label.len() > 8192 || id > 300 || min > max {
                 return None;
             }
             rows.push(PanelRow {
