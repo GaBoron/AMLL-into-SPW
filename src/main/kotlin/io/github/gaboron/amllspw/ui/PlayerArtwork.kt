@@ -61,10 +61,13 @@ internal fun PlayerArtwork(presentation: LyricsPresentation, modifier: Modifier,
         onClick = onToggleLyrics)
         .semantics { contentDescription = toggleLabel }, contentAlignment = Alignment.Center) {
         // Size the disc from the fitted sleeve width. A landscape sleeve can expose it above and below.
-        val recordAspect = frame?.image.sleeveAspect.coerceAtMost(1f)
-        if (mix == null && pause > .001f && coverSize > 100f) Canvas(Modifier.aspectRatio(recordAspect).graphicsLayer {
+        val aspect = frame?.image.sleeveAspect
+        if (mix == null && pause > .001f && coverSize > 100f) Canvas(Modifier.aspectRatio(aspect.coerceAtMost(1f)).graphicsLayer {
+            // Start fully tucked inside even a shallow sleeve. Its edge reveals the opaque disc.
+            val tucked = minOf(.58f, .84f / aspect)
+            scaleX = tucked + (1f - tucked) * pause
+            scaleY = scaleX
             translationX = size.width * .3f * pause
-            alpha = pause
             rotationZ = -12f * (1f - pause)
         }) {
             val radius = size.minDimension * .46f
