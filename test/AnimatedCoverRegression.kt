@@ -1,8 +1,6 @@
 package io.github.gaboron.amllspw.verify
 
-import androidx.compose.foundation.Image
 import androidx.compose.foundation.layout.size
-import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.ui.ExperimentalComposeUiApi
 import androidx.compose.ui.ImageComposeScene
@@ -34,7 +32,6 @@ import io.github.gaboron.amllspw.ui.PlayerArtwork
 import io.github.gaboron.amllspw.ui.PlayerPage
 import io.github.gaboron.amllspw.ui.RenderOptions
 import io.github.gaboron.amllspw.ui.resolveArtwork
-import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.runBlocking
 import org.jetbrains.skia.Bitmap
 import org.jetbrains.skia.Rect
@@ -88,7 +85,6 @@ internal fun verifyAnimatedCover() {
     println("Animated cover: PAM frame colors, immersive motion and stable seam, submission ownership and identity expiry passed")
 
     verifyCoverModes()
-    verifyCoverSpeed()
     verifyCoverHandoff()
     System.getenv("AMLL_COVER_FIXTURE_DIR")?.let(::verifyBundledCoverDecoder)
 }
@@ -143,51 +139,6 @@ private fun verifyCoverModes() {
         scene.close()
     }
     println("Animated cover modes: paused record, sleeve aspect, live frames, mix geometry and withdrawal passed")
-}
-
-@OptIn(ExperimentalComposeUiApi::class)
-private fun verifyCoverSpeed() {
-    val frames = Channel<ImageBitmap>(Channel.UNLIMITED)
-    // Encode each frame number in blue to check order and pacing independently of decoder throughput.
-    val black = 0xff000000.toInt()
-    repeat(160) { check(frames.trySend(coverFrame(black + it)).isSuccess) }
-    val video = CoverVideo(Path.of("motion.mp4"), "mov")
-    val cover = AnimatedPlayerCover(CoverPoster(video, coverFrame(black), black))
-    var playing = true
-    val scene = ImageComposeScene(width = 32, height = 20) {
-        LaunchedEffect(Unit) { cover.play(frames) { PlaybackClock.Sample(0, playing, 0, 1f) } }
-        Image(cover.frame, null)
-    }
-    try {
-        var now = 0L
-        var index = 0
-        fun second(): Int {
-            val start = index
-            repeat(50) {
-                val next = scene.render(now).use { image ->
-                    Bitmap.makeFromImage(image).use { it.getColor(16, 10) and 255 }
-                }
-                check(next in index..index + 1) { "Video skipped or restarted at $index -> $next" }
-                index = next
-                now += 20_000_000L
-            }
-            return index - start
-        }
-        val normal = second()
-        playing = false
-        val slowing = second()
-        val paused = second()
-        playing = true
-        val rising = second()
-        val resumed = second()
-        val counts = listOf(normal, slowing, paused, rising, resumed)
-        check(normal in 22..24 && paused in 5..7 && resumed in 23..25 &&
-            slowing in (paused + 1) until normal && rising in (paused + 1) until resumed) { "Frame counts: $counts" }
-        println("Animated cover playback: continuous frames per second across pause and resume $counts")
-    } finally {
-        scene.close()
-        frames.cancel()
-    }
 }
 
 @OptIn(ExperimentalComposeUiApi::class)

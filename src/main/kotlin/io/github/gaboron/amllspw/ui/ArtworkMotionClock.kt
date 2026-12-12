@@ -2,7 +2,7 @@ package io.github.gaboron.amllspw.ui
 
 import io.github.gaboron.amllspw.timeline.PlaybackClock
 
-/** Share the enhanced flow's pause curve while keeping video at its native rate during playback. */
+/** Ease the enhanced background's speed without resetting its flow phase. */
 internal class ArtworkMotionClock {
     private var previous = Long.MIN_VALUE
     private var nextSample = Long.MIN_VALUE

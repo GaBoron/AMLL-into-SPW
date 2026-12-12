@@ -89,7 +89,7 @@ internal fun PlayerPage(presentation: LyricsPresentation, options: RenderOptions
         rememberCoverMix(nativeMix, presentation.trackKey, selectedCover, incomingCoverPreview) else nativeMix
     val coverPending = selectedCover == CoverPreview.Loading
     val video = rememberAnimatedPlayerCover((selectedCover as? CoverPreview.Ready)?.cover,
-        options.reducedMotion || activeMix != null, readPlayback)
+        options.reducedMotion || activeMix != null)
     // A sleeve changes only the pixels inside the cover. Use its poster as a theme only if art is absent.
     val themeVideo = video?.takeUnless { it.inSleeve && (presentation.artwork != null || presentation.artworkLoading) }
     val immersive = if (options.immersiveCover)

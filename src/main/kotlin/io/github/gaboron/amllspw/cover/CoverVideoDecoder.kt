@@ -29,12 +29,11 @@ internal class CoverVideoDecoder : AutoCloseable {
         val command = buildList {
             add(executable.toString())
             addAll(listOf("-hide_banner", "-loglevel", "error", "-nostdin", "-filter_threads", "1"))
-            // The UI paces consumption through the rendezvous channel, including pause and resume.
-            if (!still) addAll(listOf("-stream_loop", "-1"))
+            if (!still) addAll(listOf("-stream_loop", "-1", "-readrate", "1"))
             addAll(listOf("-protocol_whitelist", "file,pipe", "-f", video.format, "-threads", "2",
                 "-max_pixels", "16777216", "-i", video.path.toString(), "-map", "0:V:0", "-an", "-sn", "-dn"))
             val scale = "scale=w='min($EDGE,iw)':h='min($EDGE,ih)':force_original_aspect_ratio=decrease:reset_sar=1"
-            addAll(listOf("-vf", if (still) scale else "fps=$FRAME_RATE,$scale"))
+            addAll(listOf("-vf", if (still) scale else "fps=24,$scale"))
             if (still) addAll(listOf("-frames:v", "1"))
             addAll(listOf("-threads", "1", "-c:v", "pam", "-pix_fmt", "rgba", "-f", "image2pipe", "pipe:1"))
         }
@@ -51,7 +50,6 @@ internal class CoverVideoDecoder : AutoCloseable {
     }
 
     companion object {
-        const val FRAME_RATE = 24
         private const val EDGE = 512
 
         /** PAM keeps aspect ratio and frame boundaries in the pipe without a second probe process. */
