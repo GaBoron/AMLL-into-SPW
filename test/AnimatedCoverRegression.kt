@@ -1,13 +1,16 @@
 package io.github.gaboron.amllspw.verify
 
+import androidx.compose.foundation.layout.size
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.ui.ExperimentalComposeUiApi
 import androidx.compose.ui.ImageComposeScene
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.asSkiaBitmap
+import androidx.compose.ui.unit.dp
 import io.github.gaboron.amllspw.cover.CoverFfmpeg
 import io.github.gaboron.amllspw.cover.AnimatedCoverSource
+import io.github.gaboron.amllspw.cover.CoverMode
 import io.github.gaboron.amllspw.cover.CoverPoster
 import io.github.gaboron.amllspw.cover.CoverVideo
 import io.github.gaboron.amllspw.cover.CoverVideoDecoder
@@ -21,10 +24,14 @@ import io.github.gaboron.amllspw.interop.PlaybackIdentity
 import io.github.gaboron.amllspw.interop.TrackIdentity
 import io.github.gaboron.amllspw.timeline.PlaybackClock
 import io.github.gaboron.amllspw.ui.AmllPlayerStyle
+import io.github.gaboron.amllspw.ui.AnimatedPlayerCover
 import io.github.gaboron.amllspw.ui.CoverPreview
 import io.github.gaboron.amllspw.ui.LyricsPresentation
+import io.github.gaboron.amllspw.ui.MixArtwork
+import io.github.gaboron.amllspw.ui.PlayerArtwork
 import io.github.gaboron.amllspw.ui.PlayerPage
 import io.github.gaboron.amllspw.ui.RenderOptions
+import io.github.gaboron.amllspw.ui.resolveArtwork
 import kotlinx.coroutines.runBlocking
 import org.jetbrains.skia.Bitmap
 import org.jetbrains.skia.Rect
@@ -77,8 +84,54 @@ internal fun verifyAnimatedCover() {
     }
     println("Animated cover: PAM frame colors, immersive motion and stable seam, submission ownership and identity expiry passed")
 
+    verifyCoverModes()
     verifyCoverHandoff()
     System.getenv("AMLL_COVER_FIXTURE_DIR")?.let(::verifyBundledCoverDecoder)
+}
+
+@OptIn(ExperimentalComposeUiApi::class)
+private fun verifyCoverModes() {
+    val red = 0xffdc1122.toInt()
+    val blue = 0xff1122df.toInt()
+    val green = 0xff11df22.toInt()
+    val album = coverFrame(red, height = 32)
+    val track = LyricsPresentation(trackKey = "album", artwork = album)
+    val video = CoverVideo(Path.of("animation.mp4"), "mov", CoverMode.SLEEVE)
+    val poster = CoverPoster(video, coverFrame(blue), blue)
+    val replacement = poster.copy(video = video.copy(mode = CoverMode.REPLACE))
+    val original = MixArtwork(album, red)
+    check(CoverPreview.Ready(poster).resolveArtwork(original)?.sleeveAspect == 1f)
+    check(CoverPreview.Ready(replacement).resolveArtwork(original)?.sleeveAspect == 1.6f)
+    val current = mutableStateOf<AnimatedPlayerCover?>(null)
+    val scene = ImageComposeScene(width = 220, height = 180) {
+        PlayerArtwork(track, Modifier.size(180.dp), 180f, 180f,
+            { PlaybackClock.Sample(0, false, 0, 1f) }, true, 1, "歌词", {}, video = current.value)
+    }
+    try {
+        var time = 0L
+        // Sample the sleeve center, exposed record, and the top of the square sleeve.
+        fun pixels() = scene.render(time.also { time += 16_666_667L }).use { image ->
+            Bitmap.makeFromImage(image).use { listOf(it.getColor(72, 90), it.getColor(170, 90), it.getColor(72, 25)) }
+        }
+        val resting = pixels()
+        val record = resting[1]
+        check(record ushr 24 == 255 && resting == listOf(red, record, red))
+        val animated = AnimatedPlayerCover(poster)
+        current.value = animated
+        check(pixels() == listOf(blue, record, 0xff000000.toInt()))
+        animated.frame = coverFrame(green)
+        check(pixels() == listOf(green, record, 0xff000000.toInt()))
+        current.value = AnimatedPlayerCover(replacement)
+        repeat(2) { pixels() } // Allow the pause scale to snap to its new target.
+        val replaced = pixels()
+        check(replaced.take(2) == listOf(blue, blue) && replaced[2] ushr 24 < 64) { "Replacement pixels: $replaced" }
+        current.value = null
+        repeat(2) { pixels() }
+        check(pixels() == resting)
+    } finally {
+        scene.close()
+    }
+    println("Animated cover modes: paused record, sleeve aspect, live frames, mix geometry and withdrawal passed")
 }
 
 @OptIn(ExperimentalComposeUiApi::class)
@@ -132,9 +185,8 @@ private fun verifyCoverHandoff() {
     println("Animated cover handoff: no original artwork on open or during track changes in either layout")
 }
 
-private fun coverFrame(argb: Int): ImageBitmap {
+private fun coverFrame(argb: Int, height: Int = 20): ImageBitmap {
     val width = 32
-    val height = 20
     val header = "P7\nWIDTH $width\nHEIGHT $height\nDEPTH 4\nMAXVAL 255\nTUPLTYPE RGB_ALPHA\nENDHDR\n".toByteArray()
     val rgba = byteArrayOf((argb shr 16).toByte(), (argb shr 8).toByte(), argb.toByte(), (argb ushr 24).toByte())
     val pixels = ByteArray(width * height * 4) { rgba[it % 4] }
@@ -154,16 +206,33 @@ private fun verifyBundledCoverDecoder(directory: String) {
     check(prepared?.video == cover && prepared.image.isRed())
     val track = PlaybackIdentity.Host(TrackIdentity("fixture", audio.toString()))
     val server = ManagementFactory.getPlatformMBeanServer()
-    CoverInbox { track }.use { inbox ->
+    var playing: PlaybackIdentity = track
+    CoverInbox { playing }.use { inbox ->
         var updates = 0
         CoverBridge(CoverReceiver(inbox, { true }, { updates++ })).use {
             check(server.getAttribute(CoverBridge.NAME, "ProtocolVersion") == 1)
-            fun invoke(operation: String, vararg args: String): Boolean =
-                server.invoke(CoverBridge.NAME, operation, args, Array(args.size) { String::class.java.name }) == true
+            fun invoke(operation: String, vararg args: Any): Boolean =
+                server.invoke(CoverBridge.NAME, operation, args,
+                    args.map { if (it is Long) "long" else "java.lang.String" }.toTypedArray()) == true
             check(!invoke("submitCover", "fixture", "other", audio.toString(), cover.path.toString()))
             check(invoke("submitCover", "fixture", "fixture", audio.toString(), cover.path.toUri().toString()))
-            check(inbox.current(track)?.video == cover)
-            check(invoke("clearCover", "fixture", "fixture", audio.toString()) && updates == 2)
+            val submitted = checkNotNull(inbox.current(track))
+            check(submitted.video == cover.copy(mode = CoverMode.SLEEVE))
+            val source = AnimatedCoverSource(audio, submitted.video, submitted.revision)
+            check(runBlocking { findCoverPoster(source) }?.video == cover)
+            check(runBlocking { findCoverPoster(source.copy(audio = null)) }?.video == submitted.video)
+            val args = arrayOf("fixture", "fixture", audio.toString(), cover.path.toString())
+            check(!invoke("submitCoverWithMode", *args, "unknown") && inbox.current(track) == submitted)
+            check(invoke("submitCoverWithMode", *args, "replace") && inbox.current(track)?.video == cover)
+            check(invoke("clearCover", "fixture", "fixture", audio.toString()) && updates == 3)
+
+            val endpoint = ObjectName("example:type=Player")
+            playing = PlaybackIdentity.External(endpoint, "player", "s", 3, "example:song")
+            val external = arrayOf<Any>("art", endpoint.toString(), "player", "s", 3L, "example:song")
+            check(invoke("submitExternalCover", *external, cover.path.toString()))
+            check(inbox.current(playing)?.video == submitted.video)
+            check(invoke("submitExternalCoverWithMode", *external, cover.path.toString(), "replace"))
+            check(inbox.current(playing)?.video == cover && invoke("clearExternalCover", *external))
         }
         check(!server.isRegistered(CoverBridge.NAME))
     }

@@ -3,6 +3,7 @@ package io.github.gaboron.amllspw.ui
 import androidx.compose.runtime.*
 import androidx.compose.ui.graphics.ImageBitmap
 import io.github.gaboron.amllspw.cover.AnimatedCoverSource
+import io.github.gaboron.amllspw.cover.CoverMode
 import io.github.gaboron.amllspw.cover.CoverPoster
 import io.github.gaboron.amllspw.cover.findCoverPoster
 import io.github.gaboron.amllspw.cover.readCoverFrames
@@ -15,7 +16,11 @@ internal sealed interface CoverPreview {
     data class Ready(val cover: CoverPoster) : CoverPreview
 }
 
-internal class AnimatedPlayerCover(val poster: ImageBitmap, val accent: Int) {
+internal class AnimatedPlayerCover(cover: CoverPoster) {
+    val poster = cover.image
+    val accent = cover.accent
+    val inSleeve = cover.video.mode == CoverMode.SLEEVE
+
     // Read the moving frame only in the cover. The other layers use its stable poster.
     var frame by mutableStateOf(poster)
 }
@@ -44,7 +49,10 @@ internal fun rememberCoverPreview(trackKey: String, source: AnimatedCoverSource?
 internal fun CoverPreview.resolveArtwork(fallback: MixArtwork?): MixArtwork? = when (this) {
     CoverPreview.Loading -> null
     CoverPreview.Unavailable -> fallback
-    is CoverPreview.Ready -> MixArtwork(cover.image, cover.accent, moving = true)
+    is CoverPreview.Ready -> {
+        val sleeve = fallback?.image?.takeIf { cover.video.mode == CoverMode.SLEEVE } ?: cover.image
+        MixArtwork(cover.image, cover.accent, moving = true, sleeveAspect = sleeve.sleeveAspect)
+    }
 }
 
 @Composable
@@ -63,7 +71,7 @@ internal fun rememberCoverMix(mix: PlayerMix, trackKey: String, current: CoverPr
 @Composable
 internal fun rememberAnimatedPlayerCover(poster: CoverPoster?, still: Boolean): AnimatedPlayerCover? {
     if (poster == null) return null
-    val cover = remember(poster, still) { AnimatedPlayerCover(poster.image, poster.accent) }
+    val cover = remember(poster, still) { AnimatedPlayerCover(poster) }
     LaunchedEffect(poster, still) {
         if (!still) readCoverFrames(poster.video, still = false) { frames ->
             while (true) cover.frame = frames.receiveCoverFrame() ?: break

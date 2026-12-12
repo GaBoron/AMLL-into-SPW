@@ -11,7 +11,8 @@ import androidx.compose.ui.graphics.ImageBitmap
 
 internal enum class MixPhase { Started, Handoff, Finished }
 
-internal data class MixArtwork(val image: ImageBitmap?, val accent: Int?, val moving: Boolean = false)
+internal data class MixArtwork(val image: ImageBitmap?, val accent: Int?, val moving: Boolean = false,
+    val sleeveAspect: Float = image.sleeveAspect)
 
 internal data class PlayerMix(
     val sequence: Long,

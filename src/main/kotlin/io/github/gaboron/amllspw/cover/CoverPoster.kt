@@ -19,7 +19,9 @@ internal data class CoverPoster(val video: CoverVideo, val image: ImageBitmap, v
 /** Resolve sidecars and decode one frame without keeping a video process alive offscreen. */
 internal suspend fun findCoverPoster(source: AnimatedCoverSource, previous: CoverPoster? = null): CoverPoster? {
     val candidates = withContext(Dispatchers.IO) {
-        (source.audio?.let(CoverVideo::sidecars).orEmpty() + listOfNotNull(source.submitted)).distinct().mapNotNull { video ->
+        // A provider can submit the sidecar itself. Keep the local mode and probe that file just once.
+        val local = source.audio?.let(CoverVideo::sidecars).orEmpty()
+        (local + listOfNotNull(source.submitted)).distinctBy { it.path }.mapNotNull { video ->
             runCatching { video to Files.getLastModifiedTime(video.path) }.getOrNull()
         }
     }

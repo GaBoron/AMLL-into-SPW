@@ -4,7 +4,12 @@ import java.nio.file.Files
 import java.nio.file.Path
 import java.util.Locale
 
-internal data class CoverVideo(val path: Path, val format: String) {
+internal enum class CoverMode(val wireName: String) {
+    SLEEVE("sleeve"),
+    REPLACE("replace"),
+}
+
+internal data class CoverVideo(val path: Path, val format: String, val mode: CoverMode = CoverMode.REPLACE) {
     companion object {
         // The order is the sidecar priority. Select the demuxer explicitly for local video input.
         private val formats = linkedMapOf(
@@ -13,10 +18,10 @@ internal data class CoverVideo(val path: Path, val format: String) {
             "ts" to "mpegts", "m2ts" to "mpegts",
         )
 
-        fun from(path: Path): CoverVideo? {
+        fun from(path: Path, mode: CoverMode = CoverMode.REPLACE): CoverVideo? {
             val format = formats[path.extension] ?: return null
             return if (path.isAbsolute && Files.isRegularFile(path) && Files.isReadable(path))
-                CoverVideo(path.normalize(), format) else null
+                CoverVideo(path.normalize(), format, mode) else null
         }
 
         fun sidecars(audio: Path): List<CoverVideo> = runCatching {

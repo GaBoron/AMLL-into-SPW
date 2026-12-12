@@ -27,7 +27,9 @@ import androidx.compose.ui.unit.dp
 import io.github.gaboron.amllspw.timeline.PlaybackClock
 import kotlinx.coroutines.delay
 
-private data class ArtworkFrame(val track: String, val image: ImageBitmap?, val video: AnimatedPlayerCover?)
+private data class ArtworkFrame(val track: String, val image: ImageBitmap?, val video: AnimatedPlayerCover?) {
+    val showsRecord get() = video == null || video.inSleeve
+}
 
 @Composable
 internal fun PlayerArtwork(presentation: LyricsPresentation, modifier: Modifier, viewportHeight: Float, coverSize: Float,
@@ -38,14 +40,18 @@ internal fun PlayerArtwork(presentation: LyricsPresentation, modifier: Modifier,
     var paused by remember { mutableStateOf(read().playing == false) }
     LaunchedEffect(Unit) { while (true) { paused = read().playing == false; delay(100) } }
     val incoming = when {
-        video != null -> ArtworkFrame(presentation.trackKey, video.poster, video)
+        video?.inSleeve == true && presentation.artworkLoading -> null
+        video != null -> {
+            val sleeve = presentation.artwork?.takeIf { video.inSleeve } ?: video.poster
+            ArtworkFrame(presentation.trackKey, sleeve, video)
+        }
         coverPending || presentation.artworkLoading -> null
         else -> ArtworkFrame(presentation.trackKey, presentation.artwork, null)
     }
     var previous by remember { mutableStateOf(incoming) }
     if (incoming != null) SideEffect { previous = incoming }
     val frame = incoming ?: previous
-    val pause by animateFloatAsState(if (mix == null && paused && frame != null && frame.video == null) 1f else 0f,
+    val pause by animateFloatAsState(if (mix == null && paused && frame?.showsRecord == true) 1f else 0f,
         if (reducedMotion) snap() else tween(650, easing = CubicBezierEasing(.22f, .8f, .2f, 1f)))
     val shape = RoundedCornerShape(maxOf(viewportHeight * .007f, coverSize * .02f).dp)
     val tint = LocalPlayerColor.current
@@ -76,14 +82,16 @@ internal fun PlayerArtwork(presentation: LyricsPresentation, modifier: Modifier,
             val incoming = mix.incomingArtwork
             val progress = rememberMixSleeveProgress(mix, incoming != null)
             Box(Modifier.fillMaxSize()) {
-                ArtworkSleeve(mix.outgoingArtwork.image, shape, paused = false, null, Modifier.graphicsLayer {
+                ArtworkSleeve(mix.outgoingArtwork.image, shape, paused = false, null,
+                    mix.outgoingArtwork.sleeveAspect, Modifier.graphicsLayer {
                     val pair = mixingSleeves(size.width, mixOverflow.dp.toPx(), progress.value)
                     scaleX = pair.outgoing / size.width.coerceAtLeast(1f)
                     scaleY = scaleX
                     transformOrigin = TransformOrigin(0f, .5f)
                     alpha = if (pair.outgoing > 0f) 1f else 0f
                 })
-                if (incoming != null) ArtworkSleeve(incoming.image, shape, paused = false, null, Modifier.graphicsLayer {
+                if (incoming != null) ArtworkSleeve(incoming.image, shape, paused = false, null,
+                    incoming.sleeveAspect, Modifier.graphicsLayer {
                     val pair = mixingSleeves(size.width, mixOverflow.dp.toPx(), progress.value)
                     translationX = pair.outgoing + pair.gap
                     translationY = -pair.incomingLift
@@ -102,7 +110,7 @@ internal fun PlayerArtwork(presentation: LyricsPresentation, modifier: Modifier,
                 SizeTransform(clip = false)
         }, label = "album sleeves") { sleeve ->
             if (sleeve != null) ArtworkSleeve(sleeve.video?.frame ?: sleeve.image,
-                shape, paused && sleeve.video == null, "歌曲封面")
+                shape, paused && sleeve.showsRecord, "歌曲封面", sleeve.image.sleeveAspect)
         }
     }
 }
@@ -132,10 +140,10 @@ internal fun mixingSleeves(width: Float, overflow: Float, progress: Float): Mixi
 
 @Composable
 private fun ArtworkSleeve(image: ImageBitmap?, shape: RoundedCornerShape, paused: Boolean, label: String?,
-    modifier: Modifier = Modifier) {
+    aspect: Float, modifier: Modifier = Modifier) {
     // Mix transforms apply to the stable slot. Only the fitted sleeve receives a shadow and clipping.
     Box(Modifier.fillMaxSize().then(modifier), contentAlignment = Alignment.Center) {
-        val sleeve = Modifier.aspectRatio(image.sleeveAspect).shadow(if (paused) 13.dp else 19.dp, shape,
+        val sleeve = Modifier.aspectRatio(aspect).shadow(if (paused) 13.dp else 19.dp, shape,
             ambientColor = Color.Black.copy(alpha = .19f), spotColor = Color.Black.copy(alpha = .19f))
             .clip(shape).background(Color.Black)
         if (image != null) Image(image, label, sleeve, contentScale = ContentScale.Fit)
@@ -143,4 +151,4 @@ private fun ArtworkSleeve(image: ImageBitmap?, shape: RoundedCornerShape, paused
     }
 }
 
-private val ImageBitmap?.sleeveAspect: Float get() = this?.let { it.width.toFloat() / it.height } ?: 1f
+internal val ImageBitmap?.sleeveAspect: Float get() = this?.let { it.width.toFloat() / it.height } ?: 1f

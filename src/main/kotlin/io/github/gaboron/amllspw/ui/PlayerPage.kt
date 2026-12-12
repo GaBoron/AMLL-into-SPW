@@ -90,6 +90,8 @@ internal fun PlayerPage(presentation: LyricsPresentation, options: RenderOptions
     val coverPending = selectedCover == CoverPreview.Loading
     val video = rememberAnimatedPlayerCover((selectedCover as? CoverPreview.Ready)?.cover,
         options.reducedMotion || activeMix != null)
+    // A sleeve changes only the pixels inside the cover. Use its poster as a theme only if art is absent.
+    val themeVideo = video?.takeUnless { it.inSleeve && (presentation.artwork != null || presentation.artworkLoading) }
     val immersive = if (options.immersiveCover)
         rememberPlayerImmersiveArtwork(presentation, activeMix, options.reducedMotion, video, coverPending)
         else PlayerImmersiveArtwork()
@@ -143,7 +145,7 @@ internal fun PlayerPage(presentation: LyricsPresentation, options: RenderOptions
                         reveal = immersive.reveal, lyricsHidden = hiddenLyrics,
                         centeredInstrumental = centeredInstrumental)
                 } else null
-                val ink = palette?.ink ?: rememberFlowInk(presentation, options.coloredLyrics, video?.accent)
+                val ink = palette?.ink ?: rememberFlowInk(presentation, options.coloredLyrics, themeVideo?.accent)
                 if (onBackgroundDarkChanged != null) {
                     val darkBackground = inkLuminance(ink.primary) >= .5
                     SideEffect { onBackgroundDarkChanged(darkBackground) }
@@ -153,7 +155,7 @@ internal fun PlayerPage(presentation: LyricsPresentation, options: RenderOptions
                     .background(Color.Black)) {
                     if (showsFlow)
                         PlayerBackground(presentation, options.reducedMotion, options.enhancedFlow, flowPointer,
-                            spectrum.takeIf { flowBass }, video?.poster, coverPending, readPlayback)
+                            spectrum.takeIf { flowBass }, themeVideo?.poster, coverPending, readPlayback)
                     if (palette != null) {
                         if (immersive.reveal != null) ImmersivePlayerReveal(immersive.reveal, cover, settledCover, style,
                             lyricVisibility <= .001f || lyricVisibility >= .999f, palette, lyricVisibility)
