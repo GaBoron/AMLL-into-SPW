@@ -5,9 +5,12 @@ import androidx.compose.ui.graphics.ImageBitmap
 import io.github.gaboron.amllspw.cover.AnimatedCoverSource
 import io.github.gaboron.amllspw.cover.CoverMode
 import io.github.gaboron.amllspw.cover.CoverPoster
+import io.github.gaboron.amllspw.cover.CoverVideoDecoder
 import io.github.gaboron.amllspw.cover.findCoverPoster
 import io.github.gaboron.amllspw.cover.readCoverFrames
 import io.github.gaboron.amllspw.cover.receiveCoverFrame
+import io.github.gaboron.amllspw.timeline.PlaybackClock
+import kotlinx.coroutines.channels.ReceiveChannel
 import kotlinx.coroutines.flow.first
 
 internal sealed interface CoverPreview {
@@ -23,6 +26,20 @@ internal class AnimatedPlayerCover(cover: CoverPoster) {
 
     // Read the moving frame only in the cover. The other layers use its stable poster.
     var frame by mutableStateOf(poster)
+
+    suspend fun play(frames: ReceiveChannel<ImageBitmap>, playback: () -> PlaybackClock.Sample) {
+        val clock = ArtworkMotionClock()
+        var progress = 0.0
+        frame = frames.receiveCoverFrame() ?: return
+        while (true) {
+            val delta = withFrameNanos { clock.advance(it, playback) }
+            progress += delta * CoverVideoDecoder.FRAME_RATE
+            if (progress < 1.0) continue
+            // Keep fractional timing, but never race through the backlog after a stalled window.
+            progress %= 1.0
+            frame = frames.receiveCoverFrame() ?: return
+        }
+    }
 }
 
 @Composable
@@ -69,12 +86,14 @@ internal fun rememberCoverMix(mix: PlayerMix, trackKey: String, current: CoverPr
 }
 
 @Composable
-internal fun rememberAnimatedPlayerCover(poster: CoverPoster?, still: Boolean): AnimatedPlayerCover? {
+internal fun rememberAnimatedPlayerCover(poster: CoverPoster?, still: Boolean,
+    onPlayback: () -> PlaybackClock.Sample): AnimatedPlayerCover? {
     if (poster == null) return null
+    val playback by rememberUpdatedState(onPlayback)
     val cover = remember(poster, still) { AnimatedPlayerCover(poster) }
     LaunchedEffect(poster, still) {
         if (!still) readCoverFrames(poster.video, still = false) { frames ->
-            while (true) cover.frame = frames.receiveCoverFrame() ?: break
+            cover.play(frames) { playback() }
         }
     }
     return cover

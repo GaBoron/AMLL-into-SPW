@@ -1,6 +1,8 @@
 package io.github.gaboron.amllspw.verify
 
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.layout.size
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.ui.ExperimentalComposeUiApi
 import androidx.compose.ui.ImageComposeScene
@@ -32,6 +34,7 @@ import io.github.gaboron.amllspw.ui.PlayerArtwork
 import io.github.gaboron.amllspw.ui.PlayerPage
 import io.github.gaboron.amllspw.ui.RenderOptions
 import io.github.gaboron.amllspw.ui.resolveArtwork
+import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.runBlocking
 import org.jetbrains.skia.Bitmap
 import org.jetbrains.skia.Rect
@@ -85,6 +88,7 @@ internal fun verifyAnimatedCover() {
     println("Animated cover: PAM frame colors, immersive motion and stable seam, submission ownership and identity expiry passed")
 
     verifyCoverModes()
+    verifyCoverSpeed()
     verifyCoverHandoff()
     System.getenv("AMLL_COVER_FIXTURE_DIR")?.let(::verifyBundledCoverDecoder)
 }
@@ -95,7 +99,7 @@ private fun verifyCoverModes() {
     val blue = 0xff1122df.toInt()
     val green = 0xff11df22.toInt()
     val album = coverFrame(red, height = 32)
-    val track = LyricsPresentation(trackKey = "album", artwork = album)
+    val track = mutableStateOf(LyricsPresentation(trackKey = "album", artwork = album))
     val video = CoverVideo(Path.of("animation.mp4"), "mov", CoverMode.SLEEVE)
     val poster = CoverPoster(video, coverFrame(blue), blue)
     val replacement = poster.copy(video = video.copy(mode = CoverMode.REPLACE))
@@ -104,34 +108,86 @@ private fun verifyCoverModes() {
     check(CoverPreview.Ready(replacement).resolveArtwork(original)?.sleeveAspect == 1.6f)
     val current = mutableStateOf<AnimatedPlayerCover?>(null)
     val scene = ImageComposeScene(width = 220, height = 180) {
-        PlayerArtwork(track, Modifier.size(180.dp), 180f, 180f,
+        PlayerArtwork(track.value, Modifier.size(180.dp), 180f, 180f,
             { PlaybackClock.Sample(0, false, 0, 1f) }, true, 1, "歌词", {}, video = current.value)
     }
     try {
         var time = 0L
-        // Sample the sleeve center, exposed record, and the top of the square sleeve.
+        // The last two points lie above and below the wide sleeve, inside the full-size disc.
         fun pixels() = scene.render(time.also { time += 16_666_667L }).use { image ->
-            Bitmap.makeFromImage(image).use { listOf(it.getColor(72, 90), it.getColor(170, 90), it.getColor(72, 25)) }
+            Bitmap.makeFromImage(image).use {
+                listOf(it.getColor(72, 90), it.getColor(178, 90), it.getColor(72, 25),
+                    it.getColor(118, 32), it.getColor(118, 148))
+            }
         }
         val resting = pixels()
         val record = resting[1]
-        check(record ushr 24 == 255 && resting == listOf(red, record, red))
+        check(record ushr 24 == 255 && resting == listOf(red, record, red, red, red))
+        val black = 0xff000000.toInt()
         val animated = AnimatedPlayerCover(poster)
         current.value = animated
-        check(pixels() == listOf(blue, record, 0xff000000.toInt()))
+        check(pixels() == listOf(blue, record, black, black, black))
         animated.frame = coverFrame(green)
-        check(pixels() == listOf(green, record, 0xff000000.toInt()))
+        check(pixels() == listOf(green, record, black, black, black))
         current.value = AnimatedPlayerCover(replacement)
-        repeat(2) { pixels() } // Allow the pause scale to snap to its new target.
         val replaced = pixels()
-        check(replaced.take(2) == listOf(blue, blue) && replaced[2] ushr 24 < 64) { "Replacement pixels: $replaced" }
+        check(replaced.take(2) == listOf(blue, record) && replaced[2] ushr 24 < 64 &&
+            replaced.takeLast(2).all { it ushr 24 == 255 && it != blue }) {
+            "The disc must extend past the landscape sleeve at its original size: $replaced"
+        }
         current.value = null
-        repeat(2) { pixels() }
         check(pixels() == resting)
+        track.value = track.value.copy(artwork = poster.image)
+        check(pixels() == replaced) { "Static and animated landscape sleeves must expose the same disc" }
     } finally {
         scene.close()
     }
     println("Animated cover modes: paused record, sleeve aspect, live frames, mix geometry and withdrawal passed")
+}
+
+@OptIn(ExperimentalComposeUiApi::class)
+private fun verifyCoverSpeed() {
+    val frames = Channel<ImageBitmap>(Channel.UNLIMITED)
+    // Encode each frame number in blue to check order and pacing independently of decoder throughput.
+    val black = 0xff000000.toInt()
+    repeat(160) { check(frames.trySend(coverFrame(black + it)).isSuccess) }
+    val video = CoverVideo(Path.of("motion.mp4"), "mov")
+    val cover = AnimatedPlayerCover(CoverPoster(video, coverFrame(black), black))
+    var playing = true
+    val scene = ImageComposeScene(width = 32, height = 20) {
+        LaunchedEffect(Unit) { cover.play(frames) { PlaybackClock.Sample(0, playing, 0, 1f) } }
+        Image(cover.frame, null)
+    }
+    try {
+        var now = 0L
+        var index = 0
+        fun second(): Int {
+            val start = index
+            repeat(50) {
+                val next = scene.render(now).use { image ->
+                    Bitmap.makeFromImage(image).use { it.getColor(16, 10) and 255 }
+                }
+                check(next in index..index + 1) { "Video skipped or restarted at $index -> $next" }
+                index = next
+                now += 20_000_000L
+            }
+            return index - start
+        }
+        val normal = second()
+        playing = false
+        val slowing = second()
+        val paused = second()
+        playing = true
+        val rising = second()
+        val resumed = second()
+        val counts = listOf(normal, slowing, paused, rising, resumed)
+        check(normal in 22..24 && paused in 5..7 && resumed in 23..25 &&
+            slowing in (paused + 1) until normal && rising in (paused + 1) until resumed) { "Frame counts: $counts" }
+        println("Animated cover playback: continuous frames per second across pause and resume $counts")
+    } finally {
+        scene.close()
+        frames.cancel()
+    }
 }
 
 @OptIn(ExperimentalComposeUiApi::class)

@@ -20,9 +20,6 @@ import io.github.gaboron.amllspw.timeline.PlaybackClock
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 
-private const val ENHANCED_PLAYING_SPEED = 1.45
-private const val ENHANCED_PAUSED_SPEED = 0.36
-private const val PLAYBACK_SAMPLE_INTERVAL_NANOS = 100_000_000L
 internal const val FLOW_LUMINANCE_LIMIT = 0.13
 // Include room for sRGB quantization and the shader's inexpensive luminance approximation.
 private val flowBackdropBounds = listOf(intArrayOf(0xff000000.toInt(), 0xff686868.toInt()))
@@ -84,27 +81,13 @@ internal fun PlayerBackground(
     LaunchedEffect(reducedMotion, enhancedFlow) {
         if (reducedMotion) return@LaunchedEffect
         var start = Long.MIN_VALUE
-        var previousFrame = Long.MIN_VALUE
-        var nextPlaybackSample = Long.MIN_VALUE
         val initial = seconds
-        var speed = 1.0
-        var targetSpeed = speed
+        val motion = ArtworkMotionClock()
         while (true) withFrameNanos { now ->
-            if (enhancedFlow && now >= nextPlaybackSample) {
-                targetSpeed = if (readPlayback().playing == false) ENHANCED_PAUSED_SPEED else ENHANCED_PLAYING_SPEED
-                nextPlaybackSample = now + PLAYBACK_SAMPLE_INTERVAL_NANOS
-            }
-            if (start == Long.MIN_VALUE) {
-                start = now
-                previousFrame = now
-                speed = targetSpeed
-            }
-            val elapsed = (now - previousFrame) / 1_000_000_000.0
-            previousFrame = now
-            // Ease transport changes while integrating the phase, so colors keep their positions.
-            speed += (targetSpeed - speed) * (elapsed / .25).coerceAtMost(1.0)
-            activePointer?.advance(elapsed.toFloat())
-            flowSeconds += elapsed * speed
+            if (start == Long.MIN_VALUE) start = now
+            val delta = motion.advance(now, if (enhancedFlow) readPlayback else null)
+            activePointer?.advance(motion.elapsed.toFloat())
+            flowSeconds += if (enhancedFlow) delta * ArtworkMotionClock.FLOW_PLAYING else delta
             seconds = initial + (now - start) / 1_000_000_000f
         }
     }

@@ -27,9 +27,7 @@ import androidx.compose.ui.unit.dp
 import io.github.gaboron.amllspw.timeline.PlaybackClock
 import kotlinx.coroutines.delay
 
-private data class ArtworkFrame(val track: String, val image: ImageBitmap?, val video: AnimatedPlayerCover?) {
-    val showsRecord get() = video == null || video.inSleeve
-}
+private data class ArtworkFrame(val track: String, val image: ImageBitmap?, val video: AnimatedPlayerCover?)
 
 @Composable
 internal fun PlayerArtwork(presentation: LyricsPresentation, modifier: Modifier, viewportHeight: Float, coverSize: Float,
@@ -51,7 +49,7 @@ internal fun PlayerArtwork(presentation: LyricsPresentation, modifier: Modifier,
     var previous by remember { mutableStateOf(incoming) }
     if (incoming != null) SideEffect { previous = incoming }
     val frame = incoming ?: previous
-    val pause by animateFloatAsState(if (mix == null && paused && frame?.showsRecord == true) 1f else 0f,
+    val pause by animateFloatAsState(if (mix == null && paused && frame != null) 1f else 0f,
         if (reducedMotion) snap() else tween(650, easing = CubicBezierEasing(.22f, .8f, .2f, 1f)))
     val shape = RoundedCornerShape(maxOf(viewportHeight * .007f, coverSize * .02f).dp)
     val tint = LocalPlayerColor.current
@@ -62,7 +60,9 @@ internal fun PlayerArtwork(presentation: LyricsPresentation, modifier: Modifier,
     }.clickable(interactionSource = null, indication = null, role = Role.Button, onClickLabel = toggleLabel,
         onClick = onToggleLyrics)
         .semantics { contentDescription = toggleLabel }, contentAlignment = Alignment.Center) {
-        if (mix == null && pause > .001f && coverSize > 100f) Canvas(Modifier.aspectRatio(frame?.image.sleeveAspect).graphicsLayer {
+        // Size the disc from the fitted sleeve width. A landscape sleeve can expose it above and below.
+        val recordAspect = frame?.image.sleeveAspect.coerceAtMost(1f)
+        if (mix == null && pause > .001f && coverSize > 100f) Canvas(Modifier.aspectRatio(recordAspect).graphicsLayer {
             translationX = size.width * .3f * pause
             alpha = pause
             rotationZ = -12f * (1f - pause)
@@ -110,7 +110,7 @@ internal fun PlayerArtwork(presentation: LyricsPresentation, modifier: Modifier,
                 SizeTransform(clip = false)
         }, label = "album sleeves") { sleeve ->
             if (sleeve != null) ArtworkSleeve(sleeve.video?.frame ?: sleeve.image,
-                shape, paused && sleeve.showsRecord, "歌曲封面", sleeve.image.sleeveAspect)
+                shape, paused, "歌曲封面", sleeve.image.sleeveAspect)
         }
     }
 }
