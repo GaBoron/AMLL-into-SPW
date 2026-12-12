@@ -54,8 +54,15 @@ internal class ImmersiveCoverRenderer(effect: RuntimeEffect, private val cover: 
         val crop = cover.crop
         builder.uniform("crop", crop.left, crop.top, crop.width, crop.height)
         builder.uniform("profile", cover.profile.groundWeight, cover.profile.textureGain, cover.profile.perimeterContrast)
-        val ground = cover.profile.ground
-        builder.uniform("ground", component(ground, 16) / 255f, component(ground, 8) / 255f, component(ground, 0) / 255f)
+        fun color(name: String, rgb: Int) {
+            builder.uniform(name, component(rgb, 16) / 255f, component(rgb, 8) / 255f, component(rgb, 0) / 255f)
+        }
+        color("ground", cover.profile.ground)
+        val corners = cover.compactCorners
+        color("upperLeft", corners.topLeft)
+        color("upperRight", corners.topRight)
+        color("lowerLeft", corners.bottomLeft)
+        color("lowerRight", corners.bottomRight)
     }
 
     private fun installTexture(name: String, bitmap: ImageBitmap) {
@@ -94,6 +101,12 @@ internal class ImmersiveCoverRenderer(effect: RuntimeEffect, private val cover: 
             fit.width, fit.height)
         builder.uniform("fullWidth", fit.fullWidth)
         builder.uniform("sourceHeight", fit.sourceHeight)
+        // The header uses about 16% of the short side. Fade out its page field
+        // before reaching the normal two-column sleeve, even on a mid-animation resize.
+        val fraction = anchor.width / minOf(width, height).coerceAtLeast(1f)
+        val compact = ((.36f - fraction) / .18f).coerceIn(0f, 1f)
+        builder.uniform("compactPage", 1f / width.coerceAtLeast(1f), 1f / height.coerceAtLeast(1f),
+            compact * compact * (3f - 2f * compact))
         builder.setImmersiveTone(tone, regionBlend?.regions ?: textRegions, height,
             regionBlend?.next.orEmpty(), regionBlend?.fraction ?: 0f)
         return builder.makeShader()
@@ -120,6 +133,11 @@ internal class ImmersiveCoverRenderer(effect: RuntimeEffect, private val cover: 
             uniform float fullWidth;
             uniform float3 profile;
             uniform float3 ground;
+            uniform float3 compactPage;
+            uniform float3 upperLeft;
+            uniform float3 upperRight;
+            uniform float3 lowerLeft;
+            uniform float3 lowerRight;
             uniform float hasAdaptiveEdges;
             uniform float motionCover;
 
@@ -162,6 +180,22 @@ internal class ImmersiveCoverRenderer(effect: RuntimeEffect, private val cover: 
                 float deviation = max(difference.r, max(difference.g, difference.b));
                 float suppression = profile.x * (1.0 - smoothstep(0.035, 0.13, deviation));
                 return mix(field, half3(ground), suppression);
+            }
+
+            half3 backdrop(float2 pixel, float2 p) {
+                // Only the immediate seam follows the small sleeve. Further out,
+                // page coordinates prevent any edge from projecting a long wedge.
+                float blend = compactPage.z * smoothstep(0.36, 1.12, length(p));
+                if (blend <= 0.0) return broadColor(p);
+                float2 uv = pixel * compactPage.xy;
+                float across = smoothstep(-0.1, 1.1, uv.x);
+                float3 upper = mix(upperLeft, upperRight, across);
+                float3 lower = mix(lowerLeft, lowerRight, across);
+                // Let the lower edge colors fill the lyric area below the header.
+                float up = 1.0 - uv.y;
+                half3 field = half3(mix(lower, upper, up * up * up));
+                if (blend >= 1.0) return field;
+                return mix(broadColor(p), field, blend);
             }
 
             half3 sampleAmbient(float2 p, float distance) {
@@ -242,7 +276,7 @@ internal class ImmersiveCoverRenderer(effect: RuntimeEffect, private val cover: 
                 float joinTexture = mix(0.22, 1.0, matte.g);
                 textureEnvelope *= mix(joinTexture, 1.0, smoothstep(0.50, 0.76, radius));
                 float distance = length(max(abs(p) - 0.5, 0.0));
-                half3 background = broadColor(p);
+                half3 background = backdrop(pixel, p);
                 float2 localGrain = float2(0.0);
                 if (radius > 0.34 && distance < 0.74) {
                     float seam = smoothstep(0.34, 0.47, radius);

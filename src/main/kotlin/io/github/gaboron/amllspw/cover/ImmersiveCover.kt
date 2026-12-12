@@ -20,6 +20,7 @@ internal class ImmersiveCover(
     val adaptiveEdges: ImageBitmap?,
     val material: ImageBitmap,
     val surroundings: List<Int>,
+    val compactCorners: CoverCorners,
     val profile: CoverBackdropProfile,
     val moving: Boolean = false,
 )
@@ -59,7 +60,7 @@ internal fun prepareImmersiveCover(artwork: ImageBitmap, moving: Boolean = false
     val surroundings = listOf(surroundColor(middle, near), surroundColor(far, middle),
         surroundColor(middle, far), surroundColor(near, middle))
     return ImmersiveCover(artwork, crop, colors, coverBitmap(COVER_SAMPLE_SIZE, COVER_SAMPLE_SIZE, matte.mask),
-        ambient, adaptiveEdges, material, surroundings, profile, moving)
+        ambient, adaptiveEdges, material, surroundings, field.compactCorners(profile), profile, moving)
 }
 
 private fun coverBitmap(width: Int, height: Int, pixels: IntArray): ImageBitmap =

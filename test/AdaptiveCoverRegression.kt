@@ -28,6 +28,7 @@ internal fun verifyAdaptiveCoverExtension() {
     verifyLocalEvidence()
     verifyNoStretchedContours()
     verifyNoDistantAxisBands()
+    verifyCompactCoverDiffusion()
 
     val sky = 0x343953
     val colorStudy = renderExtension(coverTop = 164) { x, y ->
@@ -147,6 +148,57 @@ private fun verifyNoDistantAxisBands() {
     val vertical = (COVER_LEFT + 45..COVER_RIGHT - 20).maxOf { column -> ridge({ cover[it, y] }, column) }
     check(horizontal <= 5 && vertical <= 5) {
         "A narrow color change survived far from the cover: horizontal=$horizontal, vertical=$vertical"
+    }
+}
+
+private fun verifyCompactCoverDiffusion() {
+    val sky = 0xbde6e9
+    val sea = 0x10243a
+    val image = BufferedImage(128, 128, BufferedImage.TYPE_INT_RGB).apply {
+        for (y in 0 until height) for (x in 0 until width) {
+            setRGB(x, y, when {
+                y < 48 -> sky
+                x in 18..38 && y > 92 -> 0xfbe5bb
+                else -> sea
+            })
+        }
+    }
+    val cover = prepareImmersiveCover(image.toComposeImageBitmap()) {}
+    ImmersiveCoverRenderer.makeEffect().use { effect ->
+        ImmersiveCoverRenderer(effect, cover).use { renderer ->
+            Surface.makeRasterN32Premul(320, 560).use { surface ->
+                fun render(left: Float, side: Float): List<Int> {
+                    renderer.draw(surface.canvas, 320f, 560f, Rect.makeXYWH(left, 40f, side, side))
+                    return surface.makeImageSnapshot().use { image ->
+                        Bitmap.makeFromImage(image).use { bitmap ->
+                            if (side == 48f) {
+                                val x = left.toInt() + 24
+                                check(colorDifference(bitmap.getColor(x, 40), sky) < 18)
+                                check(colorDifference(bitmap.getColor(x, 88), sea) < 18)
+                                check(colorDifference(bitmap.getColor(160, 10), bitmap.getColor(160, 500)) > 55) {
+                                    "The small cover lost the contrast between sky and water"
+                                }
+                            }
+                            (16..304 step 32).map { x -> bitmap.getColor(x, 270) }
+                        }
+                    }
+                }
+                // A projected ray would move across the lyrics with the thumbnail.
+                val left = render(24f, 48f)
+                val right = render(248f, 48f)
+                check(left.zip(right).all { (a, b) -> colorDifference(a, b) <= 3 }) {
+                    "Moving the header cover dragged a band of color through the lyrics"
+                }
+                var previous = left
+                for (side in 50..122 step 2) {
+                    val next = render(24f, side.toFloat())
+                    check(previous.zip(next).all { (a, b) -> colorDifference(a, b) < 18 }) {
+                        "The background jumped while expanding the cover to $side pixels"
+                    }
+                    previous = next
+                }
+            }
+        }
     }
 }
 

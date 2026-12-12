@@ -13,6 +13,8 @@ private const val GRID = COVER_PLATE_SIZE / CELL
 private const val FIRST = COVER_SAMPLE_SIZE / CELL
 private const val LAST = FIRST * 2
 
+internal data class CoverCorners(val topLeft: Int, val topRight: Int, val bottomLeft: Int, val bottomRight: Int)
+
 /** Harmonic continuation carries broad color in two dimensions beyond local contour support. */
 internal class CoverColorField(source: IntArray, edgeBackground: BooleanArray? = null) {
     private val red = FloatArray(GRID * GRID)
@@ -66,13 +68,8 @@ internal class CoverColorField(source: IntArray, edgeBackground: BooleanArray? =
         pack(red[index].toInt(), green[index].toInt(), blue[index].toInt())
     }
 
-    /**
-     * Spread the robust perimeter samples in two dimensions. The kernel widens
-     * with distance so nearby colors join smoothly across the corners and fine
-     * edge markings cannot keep the same width across the background.
-     */
-    fun surroundPixels(checkCancellation: () -> Unit): IntArray {
-        val perimeter = buildList {
+    private val perimeter by lazy(LazyThreadSafetyMode.NONE) {
+        buildList {
             for (y in FIRST until LAST) for (x in FIRST until LAST) {
                 if (x != FIRST && x != LAST - 1 && y != FIRST && y != LAST - 1) continue
                 val at = y * GRID + x
@@ -80,6 +77,37 @@ internal class CoverColorField(source: IntArray, edgeBackground: BooleanArray? =
                 add(EdgeColor(coverCoordinate(x, GRID), coverCoordinate(y, GRID), red[at], green[at], blue[at], support))
             }
         }
+    }
+
+    /** Overlapping neighborhoods keep small edge markings from coloring an entire corner of the page. */
+    fun compactCorners(profile: CoverBackdropProfile): CoverCorners {
+        fun average(x: Float, y: Float): Int {
+            var sum = 0f
+            var r = 0f
+            var g = 0f
+            var b = 0f
+            for (sample in perimeter) {
+                val dx = sample.x - x
+                val dy = sample.y - y
+                val weight = exp(-5f * (dx * dx + dy * dy)) * (.15f + sample.support)
+                sum += weight
+                r += sample.red * weight
+                g += sample.green * weight
+                b += sample.blue * weight
+            }
+            val color = pack((r / sum).roundToInt(), (g / sum).roundToInt(), (b / sum).roundToInt())
+            return profile.blendGround(color)
+        }
+        return CoverCorners(average(-.5f, -.4f), average(.5f, -.4f), average(-.5f, .4f), average(.5f, .4f))
+    }
+
+    /**
+     * Spread the robust perimeter samples in two dimensions. The kernel widens
+     * with distance so nearby colors join smoothly across the corners and fine
+     * edge markings cannot keep the same width across the background.
+     */
+    fun surroundPixels(checkCancellation: () -> Unit): IntArray {
+        val perimeter = this.perimeter
         val size = COVER_SURROUND_SIZE
         val result = IntArray(size * size)
         val cellWidth = COVER_PLATE_SIZE / size.toFloat()
