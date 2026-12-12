@@ -30,6 +30,7 @@ import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.zIndex
+import androidx.compose.ui.util.lerp
 import io.github.gaboron.amllspw.timeline.PlaybackClock
 import kotlinx.coroutines.delay
 import kotlin.math.roundToInt
@@ -41,6 +42,7 @@ internal fun PlayerControls(presentation: LyricsPresentation, style: AmllPlayerS
     onTransport: (String) -> Unit, readVolume: () -> Float?, onVolume: (Float) -> Unit,
     readMode: () -> String?, onMode: (String) -> Unit, queue: @Composable (Float, Float) -> Unit = { _, _ -> },
     spectrum: PlayerSpectrumMotion? = null,
+    portrait: Float = if (style.vertical) 1f else 0f,
     info: @Composable () -> Unit) {
     val readPlayback by rememberUpdatedState(onPlayback)
     val volumeReader by rememberUpdatedState(readVolume)
@@ -77,7 +79,9 @@ internal fun PlayerControls(presentation: LyricsPresentation, style: AmllPlayerS
     val enabled = presentation.trackKey.isNotBlank()
     val transportEnabled = enabled && presentation.transportAvailable
     BoxWithConstraints(modifier) {
-        val buttonSize = minOf(maxWidth.value / 5f, if (style.vertical) style.height * .1f else maxWidth.value * .18f).dp
+        val buttonSize = minOf(maxWidth.value / 5f, lerp(style.coverSize * .18f, style.portraitButton, portrait)).dp
+        val skipIcon = lerp(32f * style.mediaScale, if (style.width <= 480) 64f else 80f, portrait)
+        val playIcon = lerp(38f * style.playScale, if (style.width <= 480) 47.5f else 66.5f, portrait)
         val sideIconSize = (buttonSize.value * .66f).coerceIn(32f, 56f)
         Column(Modifier.fillMaxSize(), verticalArrangement = Arrangement.SpaceBetween) {
             info()
@@ -119,19 +123,10 @@ internal fun PlayerControls(presentation: LyricsPresentation, style: AmllPlayerS
                     pendingMode = next to (System.nanoTime() + 2_500_000_000L)
                     onMode(next)
                 }
-                PlayerMediaButton("上一首", "icon_rewind", buttonSize.value,
-                    if (style.vertical) 32f * (if (style.width <= 480) 2f else 2.5f) else 32f * style.mediaScale,
+                PlayerMediaButton("上一首", "icon_rewind", buttonSize.value, skipIcon,
                     transportEnabled, options.reducedMotion, rollDirection = -1) { onTransport("previous") }
-                val playing = playback.playing == true
-                PlayerMediaButton(if (playing) "暂停" else "播放", if (playing) "icon_pause" else "icon_play", buttonSize.value,
-                    if (style.vertical) 38f * (if (style.width <= 480) 1.25f else 1.75f) else 38f * style.playScale,
-                    transportEnabled, options.reducedMotion) {
-                    playback = playback.copy(playing = !playing)
-                    onTransport(if (playing) "pause" else "play")
-                }
-                PlayerMediaButton("下一首", "icon_forward", buttonSize.value,
-                    if (style.vertical) 32f * (if (style.width <= 480) 2f else 2.5f) else 32f * style.mediaScale,
-                    transportEnabled, options.reducedMotion, rollDirection = 1) { onTransport("next") }
+                PlayerForwardControls(playback.playing == true, transportEnabled, options.reducedMotion,
+                    buttonSize.value, playIcon, skipIcon, onTransport) { playback = playback.copy(playing = it) }
                 queue(buttonSize.value, sideIconSize)
             }
             volume?.let { reportedVolume ->
@@ -160,6 +155,34 @@ internal fun PlayerControls(presentation: LyricsPresentation, style: AmllPlayerS
                 }
             }
         }
+    }
+}
+
+@Composable
+internal fun PlayerHeaderTransport(presentation: LyricsPresentation, side: Float, reducedMotion: Boolean,
+    onPlayback: () -> PlaybackClock.Sample, onTransport: (String) -> Unit) {
+    val read by rememberUpdatedState(onPlayback)
+    var playing by remember(presentation.trackKey) { mutableStateOf(read().playing == true) }
+    LaunchedEffect(presentation.trackKey) {
+        while (true) {
+            playing = read().playing == true
+            delay(100)
+        }
+    }
+    PlayerForwardControls(playing, presentation.trackKey.isNotBlank() && presentation.transportAvailable,
+        reducedMotion, side, side * .60f, side, onTransport) { playing = it }
+}
+
+@Composable
+private fun PlayerForwardControls(playing: Boolean, enabled: Boolean, reducedMotion: Boolean,
+    side: Float, playIcon: Float, skipIcon: Float, onTransport: (String) -> Unit, setPlaying: (Boolean) -> Unit) {
+    PlayerMediaButton(if (playing) "暂停" else "播放", if (playing) "icon_pause" else "icon_play",
+        side, playIcon, enabled, reducedMotion) {
+        setPlaying(!playing)
+        onTransport(if (playing) "pause" else "play")
+    }
+    PlayerMediaButton("下一首", "icon_forward", side, skipIcon, enabled, reducedMotion, rollDirection = 1) {
+        onTransport("next")
     }
 }
 

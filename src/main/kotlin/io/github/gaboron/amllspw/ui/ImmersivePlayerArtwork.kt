@@ -116,26 +116,25 @@ internal fun rememberImmersivePlayerPalette(layers: List<ImmersiveArtworkLayer>,
     val layouts = remember(style, lyricTop, density, hasCornerControls, centeredInstrumental) {
         fun bounds(left: Float, top: Float, right: Float, bottom: Float) =
             Rect(left * density, top * density, right * density, bottom * density)
-        val lyricBottom = style.height - if (style.vertical) 0f else 48f
+        val lyricBottom = style.lyricBottom
         val lyricHeight = lyricBottom - lyricTop
         val lyricWidth = style.lyricContentRight - style.lyricContentLeft
         val lyrics = if (centeredInstrumental) bounds(style.lyricContentLeft + lyricWidth * .21f,
             lyricTop + lyricHeight * .36f, style.lyricContentRight - lyricWidth * .21f, lyricBottom - lyricHeight * .36f)
         else bounds(style.lyricContentLeft, lyricTop, style.lyricContentRight, lyricBottom)
-        val cornerRight = style.width - style.em * 2
+        val cornerRight = style.width - style.cornerInset
+        val cornerBottom = style.height - style.cornerBottom
         listOf(false, true).map { hidden ->
             val cover = style.cover(hidden)
-            val controlsTop = if (style.vertical) cover.bottom + style.em else style.controlsTop
-            val controls = when {
-                !style.vertical -> bounds(cover.left, controlsTop, cover.right, controlsTop + style.controlsHeight)
-                hidden -> bounds(style.edge, controlsTop, style.width - style.edge, style.height - 24f)
-                else -> bounds(style.edge + style.smallCover + style.em, style.smallHeaderTop,
+            val controls = if (style.vertical && !hidden) {
+                bounds(style.edge + style.smallCover + style.headerGap, style.smallHeaderTop,
                     style.width - style.edge, style.smallHeaderTop + style.smallCover)
-            }
+            } else style.controls(cover).let { bounds(it.left, it.top, it.right, it.bottom) }
             val regions = buildList {
                 if (!hidden) add(lyrics)
                 add(controls)
-                if (hasCornerControls) add(bounds(cornerRight - 40, style.height - 56, cornerRight, style.height - 16))
+                if (hasCornerControls) add(bounds(cornerRight - style.cornerSize, cornerBottom - style.cornerSize,
+                    cornerRight, cornerBottom))
             }
             val rails = if (!style.vertical || hidden)
                 Rect(controls.left, controls.top + controls.height * .27f, controls.right, controls.bottom) else null

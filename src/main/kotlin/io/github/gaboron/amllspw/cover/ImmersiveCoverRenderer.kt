@@ -13,10 +13,27 @@ import org.jetbrains.skia.RuntimeShaderBuilder
 import org.jetbrains.skia.SamplingMode
 import org.jetbrains.skia.Shader
 
+internal data class ImmersiveCoverFit(val width: Float, val height: Float, val sourceHeight: Float, val fullWidth: Float)
+
+/** Geometry shared by the live shader and the cached video's redraw region. */
+internal fun immersiveCoverFit(anchor: Rect, viewportWidth: Float, crop: Rect): ImmersiveCoverFit {
+    // Reduce side blending continuously over the last 8% of the inset on either side.
+    val inset = maxOf(anchor.left, viewportWidth - anchor.right)
+    val fullWidth = (1f - inset / (viewportWidth * .08f).coerceAtLeast(1f)).coerceIn(0f, 1f)
+    val side = anchor.width.coerceAtLeast(1f)
+    val longest = maxOf(crop.width, crop.height)
+    val fit = crop.width / longest
+    val width = side * (fit + (1f - fit) * fullWidth)
+    val height = minOf(side * crop.height / longest, anchor.height.coerceAtLeast(1f))
+    // Scale tall images uniformly to reach the sides and sample the middle of the source.
+    val sourceHeight = (height / width * crop.width / crop.height).coerceAtMost(1f)
+    return ImmersiveCoverFit(width, height, sourceHeight, fullWidth)
+}
+
 /** Draws the cover and its extension in one coordinate system as the layout moves or resizes. */
 internal class ImmersiveCoverRenderer(effect: RuntimeEffect, private val cover: ImmersiveCover) : AutoCloseable {
     private data class Frame(val anchor: Rect, val tone: ImmersiveBackdropTone?, val textRegions: List<PageRect>?,
-        val height: Float, val regionBlend: ImmersiveToneMask?)
+        val width: Float, val height: Float, val regionBlend: ImmersiveToneMask?)
 
     private val builder = RuntimeShaderBuilder(effect)
     private val paint = Paint()
@@ -52,7 +69,7 @@ internal class ImmersiveCoverRenderer(effect: RuntimeEffect, private val cover: 
     fun draw(canvas: Canvas, width: Float, height: Float, anchor: Rect, tone: ImmersiveBackdropTone? = null,
         opacity: Float = 1f, textRegions: List<PageRect>? = null, regionBlend: ImmersiveToneMask? = null,
         video: ImageBitmap? = null, drawBounds: Rect = Rect.makeWH(width, height)) {
-        val next = Frame(anchor, tone, textRegions, height, regionBlend)
+        val next = Frame(anchor, tone, textRegions, width, height, regionBlend)
         val image = video?.takeIf { cover.moving && it.width == cover.original.width && it.height == cover.original.height }
             ?: cover.original
         if (frame != next || videoFrame !== image) {
@@ -71,10 +88,12 @@ internal class ImmersiveCoverRenderer(effect: RuntimeEffect, private val cover: 
     }
 
     private fun makeShader(frame: Frame): Shader {
-        val (anchor, tone, textRegions, height, regionBlend) = frame
-        // A narrow viewport can collapse the layout slot. Keep the background defined in that case.
+        val (anchor, tone, textRegions, width, height, regionBlend) = frame
+        val fit = immersiveCoverFit(anchor, width, cover.crop)
         builder.uniform("anchor", (anchor.left + anchor.right) / 2f, (anchor.top + anchor.bottom) / 2f,
-            minOf(anchor.width, anchor.height).coerceAtLeast(1f))
+            fit.width, fit.height)
+        builder.uniform("fullWidth", fit.fullWidth)
+        builder.uniform("sourceHeight", fit.sourceHeight)
         builder.setImmersiveTone(tone, regionBlend?.regions ?: textRegions, height,
             regionBlend?.next.orEmpty(), regionBlend?.fraction ?: 0f)
         return builder.makeShader()
@@ -96,7 +115,9 @@ internal class ImmersiveCoverRenderer(effect: RuntimeEffect, private val cover: 
             uniform shader adaptiveEdges;
             uniform shader material;
             uniform float4 crop;
-            uniform float3 anchor;
+            uniform float4 anchor;
+            uniform float sourceHeight;
+            uniform float fullWidth;
             uniform float3 profile;
             uniform float3 ground;
             uniform float hasAdaptiveEdges;
@@ -180,7 +201,7 @@ internal class ImmersiveCoverRenderer(effect: RuntimeEffect, private val cover: 
             half3 surfaceDetail(float2 pixel, float sector) {
                 // Each tile spans two cells. Overlap neighbors at a fixed aspect to hide the grid.
                 float roughness = smoothstep(0.42, 0.90, profile.y);
-                float cellSize = clamp(anchor.z * (${MATERIAL_SWATCH}.0 / (2.0 * ${COVER_SAMPLE_SIZE}.0)),
+                float cellSize = clamp(max(anchor.z, anchor.w) * (${MATERIAL_SWATCH}.0 / (2.0 * ${COVER_SAMPLE_SIZE}.0)),
                     2.5, mix(4.5, 7.0, roughness));
                 float2 grid = pixel / cellSize;
                 float2 cell = floor(grid);
@@ -195,23 +216,22 @@ internal class ImmersiveCoverRenderer(effect: RuntimeEffect, private val cover: 
             $immersiveToneShader
 
             half4 main(float2 pixel) {
-                float2 cropRatio = crop.zw / max(crop.z, crop.w);
-                float2 p = (pixel - anchor.xy) / (anchor.z * cropRatio);
+                float2 p = (pixel - anchor.xy) / anchor.zw;
                 float radius = max(abs(p.x), abs(p.y));
-                float2 uv = p + 0.5;
+                float2 uv = float2(p.x, p.y * sourceHeight) + 0.5;
                 half2 matte = detailMask.eval(clamp(uv, 0.0, 1.0) * ${COVER_SAMPLE_SIZE}.0).rg;
                 half weight = 0.0;
                 half3 coverColor = half3(0.0);
                 if (radius < 0.5) {
-                    // Let each edge merge into the same color field that surrounds
-                    // it. The product also rounds the join where two edges meet.
-                    float2 feather = smoothstep(float2(0.0), float2(0.13), 0.5 - abs(p));
-                    weight = mix(matte.r, 1.0, motionCover) * feather.x * feather.y;
+                    float featherY = smoothstep(0.0, 0.13, 0.5 - abs(p.y));
+                    float featherX = smoothstep(0.0, max(0.00001, 0.13 * (1.0 - fullWidth)), 0.5 - abs(p.x));
+                    weight = mix(matte.r, 1.0, max(motionCover, fullWidth)) * featherX * featherY;
                     float2 source = crop.xy + uv * crop.zw;
                     half4 cover = original.eval(source);
                     if (motionCover > 0.0) {
                         // Keep the first frame at the seam while motion plays in the center.
-                        cover = mix(cover, movingArt.eval(source), 1.0 - smoothstep(0.37, 0.49, radius));
+                        float seam = max(abs(p.y), abs(p.x) * (1.0 - fullWidth));
+                        cover = mix(cover, movingArt.eval(source), 1.0 - smoothstep(0.37, 0.49, seam));
                     }
                     coverColor = cover.rgb + half3(9.0 / 255.0) * (1.0 - cover.a);
                     if (weight >= 1.0) return half4(coverColor, 1.0);

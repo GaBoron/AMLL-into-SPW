@@ -96,6 +96,7 @@ internal fun verifyImmersiveCover() {
     verifyImmersiveRendering()
     verifyCachedImmersiveBackdrop()
     verifyRectangularImmersiveCovers()
+    verifyFullWidthImmersiveCover()
     verifyAdaptiveCoverExtension()
     verifyImmersiveInk()
     verifyImmersiveTransition()
@@ -104,6 +105,36 @@ internal fun verifyImmersiveCover() {
     verifyImmersiveMixReveal()
     verifyImmersiveMixTiming()
     println("Immersive cover: edge matting, contrast, cached backdrop, spatial mix reveal and loading handoff passed")
+}
+
+private fun verifyFullWidthImmersiveCover() {
+    val stripe = 0xffec5925.toInt()
+    val image = BufferedImage(128, 128, BufferedImage.TYPE_INT_RGB).apply {
+        for (y in 0 until height) for (x in 0 until width) {
+            setRGB(x, y, if (y in 60..68) stripe else 0xff184568.toInt())
+        }
+    }.toComposeImageBitmap()
+    val cover = prepareImmersiveCover(image) {}
+    val style = AmllPlayerStyle(420f, 550f, immersive = true, hasCornerControls = true)
+    val anchor = style.cover(true)
+    check(anchor.left == 0f && anchor.right == style.width && style.cover(false).left > 0f)
+    check(anchor.top >= 0f && anchor.height < anchor.width && anchor.bottom < style.controls(anchor).top)
+    ImmersiveCoverRenderer.makeEffect().use { effect ->
+        ImmersiveCoverRenderer(effect, cover).use { renderer ->
+            Surface.makeRasterN32Premul(420, 550).use { surface ->
+                renderer.draw(surface.canvas, style.width, style.height,
+                    Rect.makeLTRB(anchor.left, anchor.top, anchor.right, anchor.bottom))
+                surface.makeImageSnapshot().use { frame ->
+                    Bitmap.makeFromImage(frame).use { bitmap ->
+                        val y = anchor.center.y.roundToInt()
+                        check(bitmap.getColor(0, y) == stripe && bitmap.getColor(419, y) == stripe) {
+                            "The immersive image faded into the background before the window edge"
+                        }
+                    }
+                }
+            }
+        }
+    }
 }
 
 private fun verifyCachedImmersiveBackdrop() {
@@ -116,11 +147,10 @@ private fun verifyCachedImmersiveBackdrop() {
     }.toComposeImageBitmap()
     val width = 192
     val height = 137
-    val anchor = Rect.makeXYWH(15.25f, 28.5f, 78f, 78f)
     val tone = ImmersiveBackdropTone(darken = false, knee = .10, compression = .86)
     val mask = ImmersiveToneMask(listOf(ComposeRect(101f, 11f, 172f, 109f)))
     val cover = prepareImmersiveCover(poster, moving = true) {}
-    ImmersiveCoverRenderer.makeEffect().use { effect ->
+    fun compare(anchor: Rect, fullWidth: Boolean) = ImmersiveCoverRenderer.makeEffect().use { effect ->
         checkNotNull(ImmersiveBackdropPlate.rasterize(effect, cover, width, height, anchor, tone, mask) {}).use { plate ->
             ImmersiveCoverRenderer(effect, cover).use { renderer ->
                 for (frame in listOf(null, video)) for (opacity in listOf(1f, .53f)) {
@@ -132,8 +162,9 @@ private fun verifyCachedImmersiveBackdrop() {
                             actual.canvas.clear(underlay)
                             expected.canvas.clear(underlay)
                             plate.draw(actual.canvas, opacity, moving = frame != null) { patch ->
-                                check(frame != null && patch.width < anchor.width && patch.height < height) {
-                                    "Only the fitted portrait cover should need a live draw"
+                                check(frame != null && patch.height < height &&
+                                    (if (fullWidth) patch.width == width.toFloat() else patch.width < anchor.width)) {
+                                    "The live patch must match the visible video area"
                                 }
                                 renderer.draw(actual.canvas, width.toFloat(), height.toFloat(), anchor, tone,
                                     opacity = opacity, regionBlend = mask, video = frame, drawBounds = patch)
@@ -161,6 +192,8 @@ private fun verifyCachedImmersiveBackdrop() {
             }
         }
     }
+    compare(Rect.makeXYWH(15.25f, 28.5f, 78f, 78f), fullWidth = false)
+    compare(Rect.makeWH(width.toFloat(), 90f), fullWidth = true)
 }
 
 @OptIn(ExperimentalComposeUiApi::class)

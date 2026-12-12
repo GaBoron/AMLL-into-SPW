@@ -33,7 +33,7 @@ private data class ArtworkFrame(val track: String, val image: ImageBitmap?, val 
 internal fun PlayerArtwork(presentation: LyricsPresentation, modifier: Modifier, viewportHeight: Float, coverSize: Float,
     onPlayback: () -> PlaybackClock.Sample, reducedMotion: Boolean, direction: Int,
     toggleLabel: String, onToggleLyrics: () -> Unit, mix: PlayerMix? = null, mixOverflow: Float = 0f,
-    video: AnimatedPlayerCover? = null, coverPending: Boolean = false) {
+    video: AnimatedPlayerCover? = null, coverPending: Boolean = false, sleeveExpansion: Float = 1f) {
     val read by rememberUpdatedState(onPlayback)
     var paused by remember { mutableStateOf(read().playing == false) }
     LaunchedEffect(Unit) { while (true) { paused = read().playing == false; delay(100) } }
@@ -51,10 +51,13 @@ internal fun PlayerArtwork(presentation: LyricsPresentation, modifier: Modifier,
     val frame = incoming ?: previous
     val pause by animateFloatAsState(if (mix == null && paused && frame != null) 1f else 0f,
         if (reducedMotion) snap() else tween(650, easing = CubicBezierEasing(.22f, .8f, .2f, 1f)))
+    // A compact lyric header has no room for the record. Retract it as the sleeve
+    // shrinks, including when the layout animation reverses partway through.
+    val exposure = pause * sleeveExpansion
     val shape = RoundedCornerShape(maxOf(viewportHeight * .007f, coverSize * .02f).dp)
     val tint = LocalPlayerColor.current
     Box(modifier.graphicsLayer {
-        scaleX = if (mix == null) 1f - .18f * pause else 1f
+        scaleX = if (mix == null) 1f - .18f * exposure else 1f
         scaleY = scaleX
         transformOrigin = TransformOrigin(0f, .5f)
     }.clickable(interactionSource = null, indication = null, role = Role.Button, onClickLabel = toggleLabel,
@@ -62,13 +65,13 @@ internal fun PlayerArtwork(presentation: LyricsPresentation, modifier: Modifier,
         .semantics { contentDescription = toggleLabel }, contentAlignment = Alignment.Center) {
         // Size the disc from the fitted sleeve width. A landscape sleeve can expose it above and below.
         val aspect = frame?.image.sleeveAspect
-        if (mix == null && pause > .001f && coverSize > 100f) Canvas(Modifier.aspectRatio(aspect.coerceAtMost(1f)).graphicsLayer {
+        if (mix == null && exposure > .001f) Canvas(Modifier.aspectRatio(aspect.coerceAtMost(1f)).graphicsLayer {
             // Start fully tucked inside even a shallow sleeve. Its edge reveals the opaque disc.
             val tucked = minOf(.58f, .84f / aspect)
-            scaleX = tucked + (1f - tucked) * pause
+            scaleX = tucked + (1f - tucked) * exposure
             scaleY = scaleX
-            translationX = size.width * .3f * pause
-            rotationZ = -12f * (1f - pause)
+            translationX = size.width * .3f * exposure
+            rotationZ = -12f * (1f - exposure)
         }) {
             val radius = size.minDimension * .46f
             drawCircle(Brush.radialGradient(listOf(Color(0xff232326), Color(0xff09090b), Color(0xff303034), Color(0xff0c0c0e)), radius = radius), radius)

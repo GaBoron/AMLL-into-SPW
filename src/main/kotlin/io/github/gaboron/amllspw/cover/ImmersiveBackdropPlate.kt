@@ -79,12 +79,9 @@ internal class ImmersiveBackdropPlate private constructor(
 
         private fun motionBounds(cover: ImmersiveCover, anchor: Rect, width: Int, height: Int): Rect? {
             if (!cover.moving) return null
-            val side = minOf(anchor.width, anchor.height).coerceAtLeast(1f)
-            val crop = cover.crop
-            val longest = maxOf(crop.width, crop.height)
-            // The moving image only contributes inside the fitted cover in the procedural shader.
-            val halfWidth = side * (crop.width / longest) / 2f
-            val halfHeight = side * (crop.height / longest) / 2f
+            val fit = immersiveCoverFit(anchor, width.toFloat(), cover.crop)
+            val halfWidth = fit.width / 2f
+            val halfHeight = fit.height / 2f
             val x = (anchor.left + anchor.right) / 2f
             val y = (anchor.top + anchor.bottom) / 2f
             val left = floor(x - halfWidth).coerceAtLeast(0f)

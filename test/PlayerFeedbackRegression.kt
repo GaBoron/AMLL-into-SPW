@@ -29,6 +29,8 @@ import androidx.compose.ui.input.pointer.PointerType
 import androidx.compose.ui.input.pointer.pointerHoverIcon
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.semantics.SemanticsProperties
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.getAllSemanticsNodes
 import androidx.compose.ui.semantics.getOrNull
 import androidx.compose.ui.text.rememberTextMeasurer
@@ -78,6 +80,7 @@ internal fun verifyPlayerFeedback() {
     verifySeekSecondaryCancellation()
     verifyLiveVolumeDrag()
     verifyRapidPlayerSkips()
+    verifyPortraitPlayer()
     verifyPlayerCaptionPolarity()
     verifyNativeFullscreenTint()
     verifyWindowPlayerPage()
@@ -292,6 +295,71 @@ private fun verifyPointerHideAndRestore() {
         idle.expire(since)
         check(!idle.hidden && idle.idleSince != since) { "The first motion should reveal and restart the pointer timer" }
     } finally { scene.close() }
+}
+
+@OptIn(ExperimentalComposeUiApi::class)
+private fun verifyPortraitPlayer() {
+    val width = mutableStateOf(640)
+    val reduced = mutableStateOf(false)
+    val commands = mutableListOf<String>()
+    val track = LyricsPresentation(trackKey = "portrait", title = "Title", artist = "Artist", durationMs = 60_000L)
+    val scene = ImageComposeScene(width = 640, height = 620) {
+        Box(Modifier.size(width.value.dp, 620.dp)) {
+            PlayerPage(track, RenderOptions(reducedMotion = reduced.value), Modifier,
+                onPlayback = { PlaybackClock.Sample(0L, false, 0L, 1f) }, onSeek = {},
+                onTransport = { commands += it }, readVolume = { .65f },
+                cornerControls = { side ->
+                    Box(Modifier.size(side.dp).semantics { contentDescription = "extension" })
+                }, lyrics = {})
+        }
+    }
+    try {
+        var time = 0L
+        fun render(ms: Long = 16L) {
+            time += ms * 1_000_000L
+            scene.render(time).close()
+        }
+        fun bounds(label: String) = scene.semanticsOwners.single().getAllSemanticsNodes(mergingEnabled = false)
+            .single { it.config.getOrNull(SemanticsProperties.ContentDescription) == listOf(label) }.boundsInRoot
+        fun tap(label: String) {
+            val point = bounds(label).center
+            scene.sendPointerEvent(PointerEventType.Press, point, type = PointerType.Touch)
+            scene.sendPointerEvent(PointerEventType.Release, point, type = PointerType.Touch)
+            render()
+        }
+        render()
+        val large = bounds("隐藏歌词").width
+        width.value = 610
+        repeat(3) { render() }
+        render(140)
+        val moving = bounds("隐藏歌词").width
+        render(500)
+        val compact = bounds("隐藏歌词").width
+        check(large > moving && moving > compact) { "The cover jumped at the portrait breakpoint" }
+        check(abs(compact - AmllPlayerStyle(610f, 620f).smallCover) <= 1f) {
+            "A paused header sleeve still leaves room for the record"
+        }
+        width.value = 360
+        render()
+        check(abs(bounds("更多").center.x - bounds("extension").center.x) <= 1f)
+        check(bounds("播放").right <= bounds("下一首").left && bounds("下一首").right <= bounds("更多").left)
+        tap("播放")
+        tap("暂停")
+        tap("下一首")
+        check(commands == listOf("play", "pause", "next"))
+        tap("隐藏歌词")
+        repeat(3) { render() }
+        render(650)
+        check(bounds("音量").bottom + 8f <= bounds("extension").top) {
+            "Extension controls must not enter the volume hit area"
+        }
+        reduced.value = true
+        width.value = 640
+        repeat(3) { render() }
+        check(abs(bounds("音量").center.x - 320f) <= 1f) { "Reduced motion should switch layouts immediately" }
+    } finally {
+        scene.close()
+    }
 }
 
 @OptIn(ExperimentalComposeUiApi::class)

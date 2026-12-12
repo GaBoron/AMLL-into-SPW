@@ -8,16 +8,24 @@ import kotlin.math.ceil
 
 /** CSS viewport units, grid fractions and media queries shared by the native player components. */
 internal data class AmllPlayerStyle(val width: Float, val height: Float,
-    val infoTextHeight: Float? = null, val timeTextHeight: Float? = null) {
-    val vertical = width < height
+    val infoTextHeight: Float? = null, val timeTextHeight: Float? = null,
+    val vertical: Boolean = width < height, val immersive: Boolean = false,
+    val hasCornerControls: Boolean = false) {
     val em = if (!vertical && height <= 768f) 12.8f else 16f
     val gap = if (height <= 768f) 2f else 8f
     val infoSize = maxOf(height * .02f, em)
     val smallInfoSize = maxOf(height * .02f, 16f).coerceAtMost(20f)
     val timeSize = maxOf(height * .012f, em * .8f)
-    val edge = if (width <= 480f) 20f else 3f * em
-    val smallCover = if (width <= 480f) 4.5f * em else 6f * em
-    val menuSize = if (width <= 1000f) maxOf(2f * em, minOf(width * .05f, height * .04f)) else height * .035f
+    val edge = if (vertical) (width * .09f).coerceIn(16f, 96f) else if (width <= 480f) 20f else 3f * em
+    val smallCover = (width * .16f).coerceIn(52f, 96f)
+    val menuSize = when {
+        vertical -> (width * .067f).coerceIn(32f, 44f)
+        width <= 1000f -> maxOf(2f * em, minOf(width * .05f, height * .04f))
+        else -> height * .035f
+    }
+    val cornerSize = if (vertical) menuSize else 40f
+    val cornerInset = if (vertical) edge else em * 2f
+    val cornerBottom = if (vertical) (height * .023f).coerceIn(12f, 32f) else 16f
     private val thumbRow = height * .04f
     private val bottomRow = 48f
     private val controlsMargin = -8f + em * 1.75f
@@ -34,12 +42,17 @@ internal data class AmllPlayerStyle(val width: Float, val height: Float,
     val coverCenter = coverTop + coverSize * .5f
     val controlsTop = coverTop + coverSize + gap + controlsMargin
     val controlsHeight = horizontal.controls
-    val bottomTop = controlsTop + controlsHeight + gap
-    val smallHeaderTop = 64f + em
-    val lyricTop = smallHeaderTop + smallCover + 2f
-    val verticalControlsHeight = maxOf(menuSize, infoTextHeight ?: infoSize * 2.5f) +
-        24f + (timeTextHeight ?: timeSize * 1.25f) + (if (height > 768f) 4f else 0f) +
-        ceil(height * .1f) + PLAYER_SPECTRUM_HEIGHT_DP
+    val smallHeaderTop = (height * .08f).coerceIn(48f, 80f)
+    val headerGap = (width * .024f).coerceIn(8f, 16f)
+    val lyricTop = if (vertical) smallHeaderTop + smallCover + headerGap else maxOf(30f, coverTop - height * .04f)
+    // Keep the entire spectrum hit area clear of the extension row, even with multiple panels.
+    private val bottomInset = if (hasCornerControls) cornerBottom + cornerSize + 12f else cornerBottom + 8f
+    val lyricBottom = height - if (!vertical) 48f else if (hasCornerControls) bottomInset else 0f
+    val portraitButton = minOf((width - edge * 2f) / 5f, height * .1f, 96f).coerceAtLeast(0f)
+    // A near-square window needs more of the available height for the artwork.
+    private val rowGap = (height * .014f + (height - width) * .03f).coerceIn(6f, 42f)
+    private val portraitControlsHeight = minimumControlsForButton(portraitButton) + 3f * rowGap
+    private val portraitControlsTop = height - bottomInset - portraitControlsHeight
     val mediaScale = when {
         width <= 480f -> .5f
         height <= 512f -> 1f
@@ -57,9 +70,11 @@ internal data class AmllPlayerStyle(val width: Float, val height: Float,
 
     private data class HorizontalGrid(val cover: Float, val drag: Float, val controls: Float)
 
-    private fun minimumControls(cover: Float): Float =
+    private fun minimumControlsForButton(button: Float): Float =
         maxOf(menuSize, infoTextHeight ?: infoSize * 2.5f) + 24f + (timeTextHeight ?: timeSize * 1.25f) +
-            (if (height > 768f) 4f else 0f) + ceil(cover * .18f) + PLAYER_SPECTRUM_HEIGHT_DP
+            (if (height > 768f) 4f else 0f) + ceil(button) + PLAYER_SPECTRUM_HEIGHT_DP
+
+    private fun minimumControls(cover: Float) = minimumControlsForButton(cover * .18f)
 
     private fun horizontalGrid(): HorizontalGrid {
         val preferred = minOf(height * (if (height <= 1000f) .45f else .5f), width * .38f)
@@ -94,9 +109,20 @@ internal data class AmllPlayerStyle(val width: Float, val height: Float,
             val left = if (hiddenLyrics) (width - coverSize) / 2f else outerGutter
             return Rect(left, coverTop, left + coverSize, coverTop + coverSize)
         }
-        val size = if (hiddenLyrics) minOf(width - edge * 2,
-            (height - smallHeaderTop - em - verticalControlsHeight - 24f).coerceAtLeast(0f)) else smallCover
-        val x = if (hiddenLyrics) (width - size) / 2 else edge
-        return Rect(x, smallHeaderTop, x + size, smallHeaderTop + size)
+        if (!hiddenLyrics) return Rect(edge, smallHeaderTop, edge + smallCover, smallHeaderTop + smallCover)
+        val bottom = portraitControlsTop - (height * .035f).coerceIn(12f, 48f)
+        if (immersive) {
+            // Center-crop within the visible area on short windows, keeping the title clear.
+            val top = ((bottom - width) * .5f).coerceAtLeast(0f)
+            return Rect(0f, top, width, minOf(top + width, bottom).coerceAtLeast(top))
+        }
+        val size = minOf(width - edge * 2f, bottom - smallHeaderTop).coerceAtLeast(0f)
+        val top = (smallHeaderTop + bottom - size) * .5f
+        val x = (width - size) * .5f
+        return Rect(x, top, x + size, top + size)
     }
+
+    fun controls(cover: Rect): Rect = if (vertical)
+        Rect(edge, portraitControlsTop, width - edge, height - bottomInset)
+    else Rect(cover.left, controlsTop, cover.right, controlsTop + controlsHeight)
 }
