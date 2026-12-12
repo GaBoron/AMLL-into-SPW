@@ -15,6 +15,13 @@ import org.jetbrains.skia.Shader
 
 internal data class ImmersiveCoverFit(val width: Float, val height: Float, val sourceHeight: Float, val fullWidth: Float)
 
+/** Resting layouts, palette samples and cached plates must agree on the same background. */
+internal fun compactBackdropWeight(coverWidth: Float, width: Float, height: Float): Float {
+    val fraction = coverWidth / minOf(width, height).coerceAtLeast(1f)
+    val compact = ((.36f - fraction) / .18f).coerceIn(0f, 1f)
+    return compact * compact * (3f - 2f * compact)
+}
+
 /** Geometry shared by the live shader and the cached video's redraw region. */
 internal fun immersiveCoverFit(anchor: Rect, viewportWidth: Float, crop: Rect): ImmersiveCoverFit {
     // Reduce side blending continuously over the last 8% of the inset on either side.
@@ -33,7 +40,7 @@ internal fun immersiveCoverFit(anchor: Rect, viewportWidth: Float, crop: Rect): 
 /** Draws the cover and its extension in one coordinate system as the layout moves or resizes. */
 internal class ImmersiveCoverRenderer(effect: RuntimeEffect, private val cover: ImmersiveCover) : AutoCloseable {
     private data class Frame(val anchor: Rect, val tone: ImmersiveBackdropTone?, val textRegions: List<PageRect>?,
-        val width: Float, val height: Float, val regionBlend: ImmersiveToneMask?)
+        val width: Float, val height: Float, val regionBlend: ImmersiveToneMask?, val compactWeight: Float)
 
     private val builder = RuntimeShaderBuilder(effect)
     private val paint = Paint()
@@ -75,8 +82,9 @@ internal class ImmersiveCoverRenderer(effect: RuntimeEffect, private val cover: 
 
     fun draw(canvas: Canvas, width: Float, height: Float, anchor: Rect, tone: ImmersiveBackdropTone? = null,
         opacity: Float = 1f, textRegions: List<PageRect>? = null, regionBlend: ImmersiveToneMask? = null,
-        video: ImageBitmap? = null, drawBounds: Rect = Rect.makeWH(width, height)) {
-        val next = Frame(anchor, tone, textRegions, width, height, regionBlend)
+        video: ImageBitmap? = null, drawBounds: Rect = Rect.makeWH(width, height), compactWeight: Float? = null) {
+        val next = Frame(anchor, tone, textRegions, width, height, regionBlend,
+            compactWeight ?: compactBackdropWeight(anchor.width, width, height))
         val image = video?.takeIf { cover.moving && it.width == cover.original.width && it.height == cover.original.height }
             ?: cover.original
         if (frame != next || videoFrame !== image) {
@@ -101,12 +109,7 @@ internal class ImmersiveCoverRenderer(effect: RuntimeEffect, private val cover: 
             fit.width, fit.height)
         builder.uniform("fullWidth", fit.fullWidth)
         builder.uniform("sourceHeight", fit.sourceHeight)
-        // The header uses about 16% of the short side. Fade out its page field
-        // before reaching the normal two-column sleeve, even on a mid-animation resize.
-        val fraction = anchor.width / minOf(width, height).coerceAtLeast(1f)
-        val compact = ((.36f - fraction) / .18f).coerceIn(0f, 1f)
-        builder.uniform("compactPage", 1f / width.coerceAtLeast(1f), 1f / height.coerceAtLeast(1f),
-            compact * compact * (3f - 2f * compact))
+        builder.uniform("compactPage", 1f / width.coerceAtLeast(1f), 1f / height.coerceAtLeast(1f), frame.compactWeight)
         builder.setImmersiveTone(tone, regionBlend?.regions ?: textRegions, height,
             regionBlend?.next.orEmpty(), regionBlend?.fraction ?: 0f)
         return builder.makeShader()

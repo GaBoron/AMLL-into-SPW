@@ -268,7 +268,8 @@ internal fun rememberPlayerImmersiveArtwork(presentation: LyricsPresentation, mi
 
 @Composable
 internal fun ImmersivePlayerReveal(reveal: ImmersiveArtworkReveal, anchor: Rect, settledAnchor: Rect,
-    style: AmllPlayerStyle, layoutSettled: Boolean, palette: ImmersivePlayerPalette, lyricVisibility: Float) {
+    style: AmllPlayerStyle, layoutSettled: Boolean, palette: ImmersivePlayerPalette, lyricVisibility: Float,
+    compactWeight: Float? = null) {
     val density = LocalDensity.current.density
     val width = style.width * density
     val height = style.height * density
@@ -326,7 +327,8 @@ internal fun ImmersivePlayerReveal(reveal: ImmersiveArtworkReveal, anchor: Rect,
         )
         if (visible.isNotEmpty()) ImmersivePlayerBackground(visible.map { it.first }, anchor,
             visible.map { it.second }, palette.toneMask(lyricVisibility),
-            coverage = visible.sumOf { it.first.weight.toDouble() }.toFloat(), layoutSettled = layoutSettled)
+            coverage = visible.sumOf { it.first.weight.toDouble() }.toFloat(), layoutSettled = layoutSettled,
+            compactWeight = compactWeight)
         return
     }
     SideEffect { reveal.textures.prepared() }
@@ -412,7 +414,7 @@ internal fun rememberImmersiveArtworkLayers(artwork: ImmersiveArtwork, reducedMo
 @Composable
 internal fun ImmersivePlayerBackground(layers: List<ImmersiveArtworkLayer>, anchor: Rect,
     tones: List<ImmersiveBackdropTone?>, toneMask: ImmersiveToneMask, coverage: Float = 1f,
-    video: AnimatedPlayerCover? = null, layoutSettled: Boolean = true) {
+    video: AnimatedPlayerCover? = null, layoutSettled: Boolean = true, compactWeight: Float? = null) {
     val density = LocalDensity.current.density
     val bounds = remember(anchor, density) {
         SkiaRect.makeLTRB(anchor.left * density, anchor.top * density, anchor.right * density, anchor.bottom * density)
@@ -453,7 +455,7 @@ internal fun ImmersivePlayerBackground(layers: List<ImmersiveArtworkLayer>, anch
                 } else null
                 if (plate == null) {
                     renderer.draw(canvas.skiaCanvas, size.width, size.height, bounds, tones[index], opacity = opacity,
-                        regionBlend = toneMask, video = frame)
+                        regionBlend = toneMask, video = frame, compactWeight = compactWeight)
                 } else {
                     plate.draw(canvas.skiaCanvas, opacity, moving = frame != null) { patch ->
                         renderer.draw(canvas.skiaCanvas, size.width, size.height, bounds, tones[index], opacity = opacity,

@@ -30,6 +30,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.zIndex
+import io.github.gaboron.amllspw.cover.compactBackdropWeight
 import io.github.gaboron.amllspw.cover.inkLuminance
 import io.github.gaboron.amllspw.timeline.PlaybackClock
 import io.github.gaboron.amllspw.spectrum.SpectrumFrame
@@ -141,7 +142,9 @@ internal fun PlayerPage(presentation: LyricsPresentation, options: RenderOptions
                 val tall = if (!style.vertical && portrait > 0f) style.copy(vertical = true) else style
                 fun blend(a: Float, b: Float) = lerp(a, b, portrait)
                 val wideCover = lerpRect(wide.cover(true), wide.cover(false), lyricVisibility)
-                val tallCover = lerpRect(tall.cover(true), tall.cover(false), lyricVisibility)
+                val expandedCover = tall.cover(true)
+                val headerCover = tall.cover(false)
+                val tallCover = lerpRect(expandedCover, headerCover, lyricVisibility)
                 val cover = lerpRect(wideCover, tallCover, portrait)
                 val compact = portrait * lyricVisibility
                 val settled = portrait == target && (lyricVisibility == 0f || lyricVisibility == 1f)
@@ -168,10 +171,15 @@ internal fun PlayerPage(presentation: LyricsPresentation, options: RenderOptions
                         PlayerBackground(presentation, options.reducedMotion, options.enhancedFlow, flowPointer,
                             spectrum.takeIf { flowBass }, themeVideo?.poster, coverPending, readPlayback)
                     if (palette != null) {
+                        // Interpolate the endpoint weights with the same eased progress as the
+                        // rectangles. Sampling the moving width would finish the fade too early.
+                        fun weight(side: Float) = compactBackdropWeight(side, style.width, style.height)
+                        val compactWeight = if (settled) null else blend(weight(wideCover.width),
+                            lerp(weight(expandedCover.width), weight(headerCover.width), lyricVisibility))
                         if (immersive.reveal != null) ImmersivePlayerReveal(immersive.reveal, cover, style.cover(hiddenLyrics),
-                            style, settled, palette, lyricVisibility)
+                            style, settled, palette, lyricVisibility, compactWeight)
                         else ImmersivePlayerBackground(immersiveLayers, cover, palette.tones, palette.toneMask(lyricVisibility),
-                            video = video, layoutSettled = settled)
+                            video = video, layoutSettled = settled, compactWeight = compactWeight)
                     }
                 }
                 val menuSize = blend(wide.menuSize, tall.menuSize)
@@ -181,7 +189,7 @@ internal fun PlayerPage(presentation: LyricsPresentation, options: RenderOptions
                 }
                 val coverSlot = Modifier.offset(cover.left.dp, cover.top.dp).size(cover.width.dp, cover.height.dp).zIndex(1f)
                 val mixRight = lerp(style.width - blend(wide.edge, tall.edge),
-                    blend(wide.lyricContentLeft - wide.em * 2.5f, tall.cover(false).right), lyricVisibility)
+                    blend(wide.lyricContentLeft - wide.em * 2.5f, headerCover.right), lyricVisibility)
                 val toggleLabel = if (hiddenLyrics) "显示歌词" else "隐藏歌词"
                 val toggleLyrics = { hiddenLyrics = !hiddenLyrics }
                 if (immersiveLayers.isNotEmpty()) ImmersiveCoverButton(coverSlot, toggleLabel, toggleLyrics)
