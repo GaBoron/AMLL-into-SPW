@@ -16,6 +16,7 @@ import androidx.compose.ui.geometry.boundingRect
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.isFinite
+import androidx.compose.ui.geometry.isSpecified
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.GraphicsLayerScope
@@ -41,6 +42,8 @@ import com.kyant.backdrop.backdrops.LayerBackdrop
 import com.kyant.backdrop.backdrops.layerBackdrop
 import com.kyant.backdrop.drawBackdrop
 import com.kyant.backdrop.effects.blur
+import com.kyant.backdrop.effects.lens
+import com.kyant.backdrop.effects.vibrancy
 import com.kyant.backdrop.highlight.Highlight
 import com.kyant.backdrop.highlight.HighlightStyle
 import com.kyant.backdrop.shadow.Shadow
@@ -262,15 +265,23 @@ internal fun Modifier.playerGlassSurface(backdrop: Backdrop, dark: Boolean, shap
     optics: () -> Float, frost: () -> Float, opacity: () -> Float,
     shadowAlpha: () -> Float = { 1f }, clipResult: () -> Boolean = { false }, layer: GraphicsLayerScope.() -> Unit = {}): Modifier =
     drawBackdrop(backdrop = backdrop, shape = shape, effects = {
-        // Lens refraction and saturation each add a full-card image filter on desktop.
         blur(frost().dp.toPx())
-    }, highlight = { Highlight(1.3.dp, alpha = opacity(),
-        style = HighlightStyle.Plain(color = Color.White.copy(alpha = .27f))) },
+        vibrancy()
+        // The droplet bridge is a freeform path. The lens needs a measured rounded rectangle.
+        if (this.shape is RoundedCornerShape && size.isSpecified) {
+            val half = size.minDimension / 2f
+            lens(minOf(20.dp.toPx(), half), minOf(60.dp.toPx(), half) * optics())
+        }
+    }, highlight = {
+        val rim = Color.White.copy(alpha = .27f)
+        Highlight(1.3.dp, alpha = opacity(), style = if (shape() is RoundedCornerShape)
+            HighlightStyle.Default(color = rim) else HighlightStyle.Plain(color = rim))
+    },
         shadow = { Shadow(12.dp, DpOffset(0.dp, 4.dp),
             Color.Black.copy(alpha = (if (dark) .177f else .118f) * shadowAlpha())) },
         layerBlock = {
             layer()
-            // Clip the final filtered output, including the shadow and blur buffers,
+            // Clip the final filtered output, including the shadow and lens buffers,
             // while the card is shrinking back into the source button.
             if (clipResult()) {
                 this.shape = shape()
@@ -278,8 +289,8 @@ internal fun Modifier.playerGlassSurface(backdrop: Backdrop, dark: Boolean, shap
             }
         }, onDrawSurface = {
             drawOutline(shape().createOutline(size, layoutDirection, this),
-                if (dark) Color(0xff3e3e43).copy(alpha = .78f + .08f * optics())
-                else Color(0xfff9f9f9).copy(alpha = .73f + .08f * optics()))
+                if (dark) Color(0xff242429).copy(alpha = .62f)
+                else Color(0xfff9f9f9).copy(alpha = .55f))
         })
 
 internal class GlassPopupPosition(private val entry: PlayerGlassPopupEntry, private val margin: Int,

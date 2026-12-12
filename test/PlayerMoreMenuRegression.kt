@@ -13,8 +13,10 @@ import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.ui.ImageComposeScene
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.pointer.PointerButton
 import androidx.compose.ui.input.pointer.PointerButtons
@@ -28,6 +30,7 @@ import androidx.compose.ui.unit.IntRect
 import com.kyant.backdrop.backdrops.rememberLayerBackdrop
 import io.github.gaboron.amllspw.host.NativeGlassMenu
 import io.github.gaboron.amllspw.host.NativePlayerPopup
+import io.github.gaboron.amllspw.ui.LocalPlayerGlassDark
 import io.github.gaboron.amllspw.ui.LocalPlayerGlassPopups
 import io.github.gaboron.amllspw.ui.LocalPlayerColor
 import io.github.gaboron.amllspw.ui.PlayerGlassMenu
@@ -149,6 +152,7 @@ internal fun verifyPlayerMoreMenu() {
     } finally {
         scene.close()
     }
+    verifyGlassBackdrop()
     verifyClosingGlassOutline()
     verifyPlaylistOpeningGlyph()
     verifyElasticGlassPress()
@@ -322,6 +326,57 @@ private fun verifyPlaylistOpeningGlyph() {
     } finally {
         scene.close()
     }
+}
+
+private fun verifyGlassBackdrop() {
+    val popups = PlayerGlassPopups()
+    val dark = mutableStateOf(true)
+    val swapped = mutableStateOf(false)
+    popups.show(PlayerGlassPopupEntry("Glass") {}.apply {
+        atPointer = true
+        anchor = IntRect(80, 60, 81, 61)
+        width = 200.dp
+        expanded = true
+        content = { Box(Modifier.size(100.dp)) }
+    })
+    val scene = ImageComposeScene(width = 360, height = 240) {
+        val backdrop = rememberLayerBackdrop()
+        Box(Modifier.fillMaxSize().playerGlassBackdrop(backdrop).drawBehind {
+            drawRect(if (swapped.value) Color.Red else Color.Blue)
+            drawRect(if (swapped.value) Color.Blue else Color.Red, Offset(98f, 0f), Size(82f, size.height))
+        })
+        CompositionLocalProvider(LocalPlayerGlassDark provides dark.value) {
+            PlayerGlassPopupHost(popups, backdrop, reducedMotion = true)
+        }
+    }
+    try {
+        var time = 0L
+        fun render() = scene.render(time.also { time += 16_666_667L })
+        repeat(4) { render().close() }
+        for (night in listOf(true, false)) {
+            dark.value = night
+            for (reverse in listOf(false, true)) {
+                swapped.value = reverse
+                render().close()
+                render().use { image ->
+                    Bitmap.makeFromImage(image).use { pixels ->
+                        fun tint(x: Int): Int {
+                            val rgb = pixels.getColor(x, 118)
+                            val redMinusBlue = (rgb ushr 16 and 255) - (rgb and 255)
+                            return if (reverse) -redMinusBlue else redMinusBlue
+                        }
+                        val left = tint(140)
+                        val right = tint(230)
+                        check(left in 60..160 && right in -160..-60) {
+                            "Glass must tint and preserve the live backdrop: dark=$night reversed=$reverse tints=$left,$right"
+                        }
+                        // The left rim lies over blue but bends the inset red stripe towards the edge.
+                        check(tint(83) > 20) { "Missing rim refraction: tint=${tint(83)}" }
+                    }
+                }
+            }
+        }
+    } finally { scene.close() }
 }
 
 private fun verifyClosingGlassOutline() {
