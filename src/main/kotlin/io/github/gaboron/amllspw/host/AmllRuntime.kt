@@ -6,6 +6,8 @@ import com.xuncorp.spw.workshop.api.PluginPermission
 import io.github.gaboron.amllspw.cover.AnimatedCoverSource
 import io.github.gaboron.amllspw.lyrics.*
 import io.github.gaboron.amllspw.timeline.PlaybackClock
+import io.github.gaboron.amllspw.timeline.LyricLoop
+import io.github.gaboron.amllspw.timeline.LyricLoopPlayback
 import io.github.gaboron.amllspw.interop.TrackIdentity
 import io.github.gaboron.amllspw.interop.localMediaPath
 import io.github.gaboron.amllspw.interop.TtmlInbox
@@ -28,6 +30,7 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import java.util.concurrent.Executors
 import java.util.concurrent.RejectedExecutionException
+import java.util.concurrent.ScheduledFuture
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicLong
 import java.util.concurrent.atomic.AtomicReference
@@ -37,10 +40,13 @@ import kotlin.math.roundToInt
 internal class AmllRuntime(val pluginId: String) : AutoCloseable {
     val preferences = AmllPreferences()
     private val worker = Executors.newSingleThreadScheduledExecutor { r -> Thread(r, "amll-lyrics-io").apply { isDaemon = true } }
-    private val seekWorker = Executors.newSingleThreadExecutor { task ->
+    private val seekWorker = Executors.newSingleThreadScheduledExecutor { task ->
         Thread(task, "amll-playback-seek").apply { isDaemon = true }
     }
     private val seekRequest = AtomicLong()
+    private val mutableLoop = MutableStateFlow<LyricLoop?>(null)
+    val lyricLoop = mutableLoop.asStateFlow()
+    private var loopTask: ScheduledFuture<*>? = null
     private val nativeEndSeek = NativeEndSeek()
     private data class VolumeRequest(val trackKey: String, val value: Float, val local: (Float) -> Unit)
     private val pendingVolume = AtomicReference<VolumeRequest?>()
@@ -186,6 +192,49 @@ internal class AmllRuntime(val pluginId: String) : AutoCloseable {
         if (externalTrack == null && external.snapshot() == null)
             currentIdentity()?.let { clock.playing("${it.id}|${it.path}", playing) }
     }
+
+    // Publish the new document under the same lock as selection so a departing canvas
+    // cannot install its indices between cancellation and the track change.
+    @Synchronized
+    private fun publishLyrics(next: LyricsPresentation) {
+        if (closed) return
+        val current = presentation.value
+        if (current.trackKey != next.trackKey || current.document != next.document) clearLoop()
+        mutablePresentation.value = next
+    }
+
+    @Synchronized
+    fun selectLoop(scene: LyricsPresentation, index: Int?) {
+        val current = presentation.value
+        if (closed || scene.trackKey != current.trackKey || scene.document != current.document) return
+        val previous = mutableLoop.value
+        clearLoop()
+        if (index == null) return
+        val loop = previous?.pick(index, scene.document) ?: LyricLoop(index)
+        mutableLoop.value = loop
+        if (loop.b == null) return
+
+        // Keep looping while the lyrics canvas is hidden. Only a complete pair needs a timer.
+        val playback = LyricLoopPlayback(loop, scene.document)
+        val track = scene.trackKey
+        loopTask = seekWorker.scheduleWithFixedDelay({
+            val latest = presentation.value
+            if (!closed && latest.trackKey == track && mutableLoop.value === loop) {
+                val target = playback.target(clock.sample(track), latest.offsetMs, latest.durationMs)
+                if (target != null && !performSeek(track, target, loop)) {
+                    synchronized(this) { if (mutableLoop.value === loop) clearLoop() }
+                }
+            }
+        }, 0, 16, TimeUnit.MILLISECONDS)
+    }
+
+    @Synchronized
+    private fun clearLoop() {
+        mutableLoop.value = null
+        loopTask?.cancel(false)
+        loopTask = null
+    }
+
     fun seekTo(trackKey: String, position: Long) {
         if (closed || trackKey.isEmpty() || presentation.value.trackKey != trackKey) return
         val request = seekRequest.incrementAndGet()
@@ -194,11 +243,7 @@ internal class AmllRuntime(val pluginId: String) : AutoCloseable {
                 // A native seek can wait for the audio engine. Keep it off the UI thread
                 // and skip queued clicks superseded by a newer target.
                 if (!closed && request == seekRequest.get()) {
-                    runCatching { seekCurrent(trackKey, position) }.onFailure { error ->
-                        runCatching {
-                            WorkshopApi.ui.toast("播放跳转失败：${error.message}", WorkshopApi.Ui.ToastType.Warning)
-                        }
-                    }
+                    performSeek(trackKey, position)
                 }
             }
         } catch (_: RejectedExecutionException) {
@@ -206,13 +251,21 @@ internal class AmllRuntime(val pluginId: String) : AutoCloseable {
         }
     }
 
-    private fun seekCurrent(trackKey: String, position: Long) {
+    private fun performSeek(trackKey: String, position: Long, loop: LyricLoop? = null): Boolean =
+        runCatching { seekCurrent(trackKey, position, loop) }.onFailure { error ->
+            runCatching {
+                WorkshopApi.ui.toast("播放跳转失败：${error.message}", WorkshopApi.Ui.ToastType.Warning)
+            }
+        }.isSuccess
+
+    private fun seekCurrent(trackKey: String, position: Long, loop: LyricLoop?) {
         val current = currentIdentity() ?: return
         if (trackKey != "${current.id}|${current.path}" || presentation.value.trackKey != trackKey) return
         val scene = presentation.value
         val track = externalTrack
         if (scene.trackKey != trackKey || scene.externalPlayback != (track != null)) return
         if (track == null && external.snapshot() != null) return
+        if (loop != null && mutableLoop.value !== loop) return
         val target = if (track == null) nativeEndSeek.target(trackKey, position, scene.durationMs) ?: return
             else position.coerceAtLeast(0L)
         clock.expectSeek(trackKey, target)
@@ -379,7 +432,7 @@ internal class AmllRuntime(val pluginId: String) : AutoCloseable {
             hostLyricsAvailability.reset()
             LyricsPresentation(trackKey = next, loading = true)
         }
-        mutablePresentation.value = base.copy(
+        publishLyrics(base.copy(
             title = media.title, artist = media.artist, album = media.album, albumArtist = media.albumArtist,
             durationMs = media.duration.coerceAtLeast(0),
             artwork = colors?.artwork, backgroundArtwork = colors?.backgroundArtwork,
@@ -390,7 +443,7 @@ internal class AmllRuntime(val pluginId: String) : AutoCloseable {
             palette = colors?.palette ?: previous.palette,
             lyricColor = colors?.lyric ?: if (ready) 0xffffffff.toInt() else previous.lyricColor,
             lyricGlowColor = colors?.glow ?: if (ready) 0xffffffff.toInt() else previous.lyricGlowColor,
-            footer = footerInbox.current(playbackIdentityFor(media)))
+            footer = footerInbox.current(playbackIdentityFor(media))))
         artwork.thenAccept { loaded -> enqueue { applyCover(media, next, artworkKey, loaded) } }
         localDocument = audio?.let { runCatching { local.readTtml(it) }.getOrNull() }
         if (closed) return
@@ -441,7 +494,7 @@ internal class AmllRuntime(val pluginId: String) : AutoCloseable {
             val next = current.copy(document = document, offsetMs = offset,
                 footer = footerInbox.current(playbackIdentityFor(media)),
                 loading = !followsHost && document.lines.isEmpty() && current.loading && !hostUpdated)
-            mutablePresentation.value = next.copy(poem = if (next.isInstrumental) poems.forTrack(key) else null)
+            publishLyrics(next.copy(poem = if (next.isInstrumental) poems.forTrack(key) else null))
         }
     }
     private fun currentMediaItem(): PlaybackExtensionPoint.MediaItem? = externalTrack?.let {
@@ -485,7 +538,7 @@ internal class AmllRuntime(val pluginId: String) : AutoCloseable {
         footerInbox.current(null)
         coverInbox.current(null)
         if (currentIdentity() == null) clock.clear()
-        if (!closed) mutablePresentation.value = LyricsPresentation()
+        publishLyrics(LyricsPresentation())
     }
     private fun clearMix() {
         mixToken = null
@@ -500,6 +553,7 @@ internal class AmllRuntime(val pluginId: String) : AutoCloseable {
     override fun close() {
         if (closed) return
         closed = true
+        clearLoop()
         preferences.onAnnotationChange = null
         mutableMix.value = null
         mutablePresentation.value = LyricsPresentation()

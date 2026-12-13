@@ -16,7 +16,7 @@ internal class ViewportMotion {
     data class RowMotion(val y: SpringMotion, val voices: List<VoiceMotion>, val scale: SpringMotion = SpringMotion(.97f, 90f, 18f),
         val backgroundSlide: SpringMotion = SpringMotion(-80f), var expanded: Boolean = false,
         var overflowOpacity: Float = 1f, var overflowScale: Float = 1f)
-    data class Hit(val bounds: Rect, val positionMs: Long)
+    data class Hit(val bounds: Rect, val positionMs: Long, val documentIndex: Int, val marker: Rect? = null)
     var hits: List<Hit> = emptyList()
     var height = 0f
     var interludeY: Float? = null; private set

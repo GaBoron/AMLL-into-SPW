@@ -12,6 +12,7 @@ import io.github.gaboron.amllspw.timeline.PlaybackClock
 @Composable
 internal fun NativeLyricsContent(runtime: AmllRuntime, modifier: Modifier, showSecondary: Boolean) {
     val presentation by runtime.presentation.collectAsState()
+    val loop by runtime.lyricLoop.collectAsState()
     val mix by runtime.mix.collectAsState()
     val options by runtime.preferences.options.collectAsState()
     val framing = LocalPlayerLyricFraming.current
@@ -33,7 +34,9 @@ internal fun NativeLyricsContent(runtime: AmllRuntime, modifier: Modifier, showS
                 { readPlayback().positionMs }, { runtime.seekTo(scene.trackKey, it) }, showSecondary,
                 onPlaybackSample = readPlayback, alignPosition = framing.position, alignAnchor = framing.anchor,
                 foregroundColor = framing.color, horizontalPaddingDp = framing.horizontalPaddingDp,
-                adaptiveInk = framing.adaptiveInk)
+                adaptiveInk = framing.adaptiveInk,
+                loop = loop.takeIf { scene.trackKey == presentation.trackKey && scene.document == presentation.document },
+                onLoopPoint = { runtime.selectLoop(scene, it) })
         }
     }
 }

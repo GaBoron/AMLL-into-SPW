@@ -25,6 +25,7 @@ internal data class LyricAuxiliaryLayer(val layout: TextLayoutResult, val top: F
 internal data class LyricRowContent(val baseline: Float, val auxiliary: List<LyricAuxiliaryLayer>)
 internal data class LineLayout(
     val line: LyricLine,
+    val documentIndex: Int,
     val main: TextLayoutResult,
     val words: List<WordRegion>,
     val auxiliary: List<LyricAuxiliaryText>,
@@ -65,9 +66,10 @@ internal fun layoutLyrics(document: LyricDocument, measurer: TextMeasurer, width
     var top = 0f
     val hasDuet = document.lines.any { it.duet }
     val rowWidth = (width * if (hasDuet) .85f else 1f).roundToInt().coerceAtLeast(1)
-    return document.lines.groupBy { it.group }.values.sortedBy { rows -> rows.minOf { it.startMs } }.map { rows ->
+    val groups = document.lines.withIndex().groupBy { it.value.group }.values
+    return groups.sortedBy { rows -> rows.minOf { it.value.startMs } }.map { rows ->
         checkActive()
-        val layouts = rows.sortedBy { it.background }.map { line ->
+        val layouts = rows.sortedBy { it.value.background }.map { (index, line) ->
             val size = fontSize * if (line.background) .7f else 1f
             val annotations = if (romanization) line.rubyAnnotations() else emptyList()
             val style = typography.textStyle(size).copy(lineHeight = (size * 1.24f).sp,
@@ -120,7 +122,7 @@ internal fun layoutLyrics(document: LyricDocument, measurer: TextMeasurer, width
             ).filter { it.first.isNotBlank() }.map { (text, isTranslation) ->
                 LyricAuxiliaryText(measurer.measure(AnnotatedString(text), auxiliaryStyle, constraints = constraints), isTranslation)
             } else emptyList()
-            LineLayout(line, main, regions, secondary, main.size.height + rubyHeight + secondary.sumOf { it.layout.size.height + 5 } + 10f, rubyHeight,
+            LineLayout(line, index, main, regions, secondary, main.size.height + rubyHeight + secondary.sumOf { it.layout.size.height + 5 } + 10f, rubyHeight,
                 ruby?.emPx ?: ((main.getLineBottom(0) - main.getLineTop(0)) / 1.24f),
                 if (line.duet) (width - rowWidth).toFloat() else 0f, ruby?.runs.orEmpty(), upper)
         }

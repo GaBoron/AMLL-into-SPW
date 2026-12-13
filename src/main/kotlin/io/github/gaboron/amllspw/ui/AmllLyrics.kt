@@ -19,7 +19,10 @@ import androidx.compose.ui.platform.LocalLocaleList
 import androidx.compose.ui.semantics.*
 import androidx.compose.ui.text.*
 import androidx.compose.ui.text.font.createFontFamilyResolver
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.IntSize
+import androidx.compose.ui.unit.sp
+import io.github.gaboron.amllspw.timeline.LyricLoop
 import io.github.gaboron.amllspw.timeline.LyricTimeline
 import io.github.gaboron.amllspw.timeline.FramePlaybackClock
 import io.github.gaboron.amllspw.timeline.PlaybackClock
@@ -39,7 +42,8 @@ internal fun NativeLyricsSurface(presentation: LyricsPresentation, options: Rend
     bottomContent: LyricFooterContent? = null, onPlaybackRate: () -> Float? = { null },
     onPlaybackSample: (() -> PlaybackClock.Sample)? = null,
     alignPosition: Float = .35f, alignAnchor: Float = .35f, foregroundColor: Color? = null,
-    horizontalPaddingDp: Float? = null, adaptiveInk: Boolean = false) {
+    horizontalPaddingDp: Float? = null, adaptiveInk: Boolean = false,
+    loop: LyricLoop? = null, onLoopPoint: (Int?) -> Unit = {}) {
     val measurer = rememberTextMeasurer(cacheSize = 1_024)
     val painter = remember(measurer) { LyricLinePainter(measurer) }
     DisposableEffect(painter) { onDispose { painter.close() } }
@@ -59,6 +63,10 @@ internal fun NativeLyricsSurface(presentation: LyricsPresentation, options: Rend
         PlaybackClock.Sample(onTime(), onPlaying(), onSeekGeneration(), onPlaybackRate())
     })
     val seekTo by rememberUpdatedState(onSeek)
+    val selectLoop by rememberUpdatedState(onLoopPoint)
+    val markerLabels = remember(measurer) {
+        listOf("A", "B").map { measurer.measure(it, TextStyle(fontSize = 16.sp, fontWeight = FontWeight.Bold)) }
+    }
     val offsetMs by rememberUpdatedState(presentation.offsetMs)
     val clock = remember(presentation.trackKey, presentation.document, presentation.offsetMs) { FramePlaybackClock() }
     val density = LocalDensity.current
@@ -101,9 +109,12 @@ internal fun NativeLyricsSurface(presentation: LyricsPresentation, options: Rend
         }
     }
     val scroll = rememberScrollableState { delta -> viewport.scroll(delta); delta }
-    val hovering = pointer.position?.let { point -> viewport.hits.any { it.bounds.contains(point) } } == true
+    val hovering = pointer.position?.let { point ->
+        viewport.hits.any { it.bounds.contains(point) || it.marker?.contains(point) == true }
+    } == true
     Canvas(modifier.fillMaxSize().onSizeChanged { canvasSize = it }.clipToBounds().lyricHover(pointer)
         .pointerHoverIcon(LocalPlayerIdlePointerIcon.current ?: if (hovering) PointerIcon.Hand else PointerIcon.Default)
+        .lyricLoopClicks(viewport) { selectLoop(it) }
         .scrollable(scroll, Orientation.Vertical)
         .lyricPointerScroll(scroll)
         .pointerInput(viewport) {
@@ -125,7 +136,7 @@ internal fun NativeLyricsSurface(presentation: LyricsPresentation, options: Rend
                 else -> false
             }
         }.focusable().semantics {
-            contentDescription = "动态歌词，点击歌词跳转，双击回到当前歌词"
+            contentDescription = "动态歌词，点击歌词跳转，双击回到当前歌词，中键选择循环起止句，左键点击标记取消循环"
             if (!options.hideFooter && footerContent.text.isNotBlank()) text = AnnotatedString(footerContent.text)
             customActions = listOf(CustomAccessibilityAction("回到当前歌词") { viewport.follow(); true })
         }) {
@@ -262,7 +273,10 @@ internal fun NativeLyricsSurface(presentation: LyricsPresentation, options: Rend
                             }
                         }
                     }
-                    hits += ViewportMotion.Hit(bounds, row.line.startMs)
+                    val marker = loop?.let {
+                        paintLoopMarker(it, row, bounds, margin, lyricColor, visibility, markerLabels, pointer.position)
+                    }
+                    hits += ViewportMotion.Hit(bounds, row.line.startMs, row.documentIndex, marker)
                     rowY += rowHeight
                 }
             }
