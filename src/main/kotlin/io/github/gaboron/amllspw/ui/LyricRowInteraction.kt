@@ -8,6 +8,7 @@ import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.input.pointer.*
 
 private const val HOVER_IDLE_TIMEOUT_NANOS = 3_000_000_000L
+private const val TIME_HINT_DELAY_NANOS = 1_000_000_000L
 
 internal class LyricPointerState {
     var position by mutableStateOf<Offset?>(null)
@@ -17,18 +18,35 @@ internal class LyricPointerState {
 
     private var lastPosition: Offset? = null
     private var lastActivityNanos = 0L
+    private var mouse = false
+    private var hoveredRow: Int? = null
+    private var rowSince = 0L
 
     fun onPointerInput(position: Offset, pressed: Boolean, scrolled: Boolean = false,
-        nowNanos: Long = System.nanoTime()) {
+        nowNanos: Long = System.nanoTime(), mouse: Boolean = true) {
         // Keep the physical position after expiry so repeated stationary events cannot
         // reactivate the highlight as lyrics move beneath the pointer.
-        val active = position != lastPosition || pressed != this.pressed || scrolled
+        val active = position != lastPosition || pressed != this.pressed || scrolled || this.mouse != mouse
         lastPosition = position
         this.pressed = pressed
+        this.mouse = mouse
         if (active) {
+            hoveredRow = null
             this.position = position
             lastActivityNanos = nowNanos
         }
+    }
+
+    /** Track the same row across frames, including when playback moves lyrics under a still mouse. */
+    fun timeHint(hits: List<ViewportMotion.Hit>, frameNanos: Long): ViewportMotion.Hit? {
+        val point = position ?: return null
+        if (!mouse || pressed) return null
+        val hit = hits.firstOrNull { it.bounds.contains(point) && it.marker?.contains(point) != true }
+        if (hit?.documentIndex != hoveredRow) {
+            hoveredRow = hit?.documentIndex
+            rowSince = frameNanos
+        }
+        return hit?.takeIf { frameNanos - rowSince >= TIME_HINT_DELAY_NANOS }
     }
 
     fun expireHover(nowNanos: Long = System.nanoTime()) {
@@ -41,6 +59,7 @@ internal class LyricPointerState {
         position = null
         pressed = false
         lastPosition = null
+        hoveredRow = null
     }
 }
 
@@ -54,7 +73,8 @@ internal fun Modifier.lyricHover(state: LyricPointerState): Modifier = pointerIn
                 } else {
                     event.changes.firstOrNull()?.let {
                         if (it.type == PointerType.Touch && !it.pressed) state.reset()
-                        else state.onPointerInput(it.position, it.pressed, event.type == PointerEventType.Scroll)
+                        else state.onPointerInput(it.position, it.pressed, event.type == PointerEventType.Scroll,
+                            mouse = it.type == PointerType.Mouse)
                     }
                 }
             }

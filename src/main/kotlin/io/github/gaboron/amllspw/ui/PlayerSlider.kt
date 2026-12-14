@@ -47,6 +47,13 @@ import kotlin.math.tanh
 internal const val PLAYER_SPECTRUM_HEIGHT_DP = 60f
 internal const val PLAYER_SPECTRUM_PEAK_DP = 47.4f
 
+internal object PlayerBubbleStyle {
+    val height = 34.dp
+    val radius = 10.dp
+    val padding = 12.dp
+    val text = TextStyle(fontSize = 14.sp)
+}
+
 /** Eight-pixel resting rail, twenty-pixel hover rail, no separate thumb, and a soft twelve-pixel edge bounce. */
 @Composable
 internal fun PlayerSlider(value: Float, enabled: Boolean, label: String, reducedMotion: Boolean,
@@ -165,7 +172,7 @@ internal fun PlayerSlider(value: Float, enabled: Boolean, label: String, reduced
                     size = Size(size.width * railProgress.coerceIn(0f, 1f), size.height))
             }
         }
-        AnimatedVisibility(dragging, modifier = Modifier.align(Alignment.TopStart).requiredHeight(34.dp).offset(y = (-40).dp),
+        AnimatedVisibility(dragging, modifier = Modifier.align(Alignment.TopStart).requiredHeight(PlayerBubbleStyle.height).offset(y = (-40).dp),
             enter = fadeIn(tween(if (reducedMotion) 0 else 100)), exit = fadeOut(tween(if (reducedMotion) 0 else 180))) {
             if (returnFrom == null) {
                 SliderBubble(displayedValue, formatValue(displayedValue), previewText, reducedMotion)
@@ -177,7 +184,7 @@ internal fun PlayerSlider(value: Float, enabled: Boolean, label: String, reduced
 @Composable
 private fun SliderBubble(progress: Float, value: String, text: String?, reducedMotion: Boolean) {
     val ink = LocalImmersiveControlInk.current
-    val style = TextStyle(color = ink?.let { Color(it.bubbleText) } ?: Color.White, fontSize = 14.sp)
+    val style = PlayerBubbleStyle.text.copy(color = ink?.let { Color(it.bubbleText) } ?: Color.White)
     Row(Modifier.layout { measurable, constraints ->
         // Position with this frame's animated width so the bubble stays inside both rail edges.
         val bubble = measurable.measure(constraints.copy(minWidth = 0))
@@ -187,8 +194,8 @@ private fun SliderBubble(progress: Float, value: String, text: String?, reducedM
             bubble.place(x.coerceIn(0, width - bubble.width), 0)
         }
     }.fillMaxHeight()
-        .background(ink?.let { Color(it.bubble) } ?: Color(0xff252525), RoundedCornerShape(10.dp))
-        .padding(horizontal = 12.dp), verticalAlignment = Alignment.CenterVertically) {
+        .background(ink?.let { Color(it.bubble) } ?: Color(0xff252525), RoundedCornerShape(PlayerBubbleStyle.radius))
+        .padding(horizontal = PlayerBubbleStyle.padding), verticalAlignment = Alignment.CenterVertically) {
         BasicText(value, style = style, maxLines = 1, softWrap = false)
         val motion = if (reducedMotion) Modifier else Modifier.animateContentSize(tween(160, easing = FastOutSlowInEasing))
         Box(Modifier.fillMaxHeight().then(motion), contentAlignment = Alignment.CenterStart) {

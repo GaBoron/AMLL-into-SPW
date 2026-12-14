@@ -55,6 +55,8 @@ internal fun NativeLyricsSurface(presentation: LyricsPresentation, options: Rend
     }
     val viewport = remember(presentation.trackKey, presentation.document) { ViewportMotion() }
     val pointer = remember(viewport) { LyricPointerState() }
+    val timeHint = remember(measurer) { LyricTimeHintPainter(measurer) }
+    val idleIcon = LocalPlayerIdlePointerIcon.current
     val timeline = remember(presentation.document) { LyricTimeline(presentation.document) }
     val interlude = remember(presentation.trackKey, presentation.document, presentation.offsetMs) { InterludeAnimation() }
     // The host supplies position/state/rate/generation from one synchronized read.
@@ -113,7 +115,7 @@ internal fun NativeLyricsSurface(presentation: LyricsPresentation, options: Rend
         viewport.hits.any { it.bounds.contains(point) || it.marker?.contains(point) == true }
     } == true
     Canvas(modifier.fillMaxSize().onSizeChanged { canvasSize = it }.clipToBounds().lyricHover(pointer)
-        .pointerHoverIcon(LocalPlayerIdlePointerIcon.current ?: if (hovering) PointerIcon.Hand else PointerIcon.Default)
+        .pointerHoverIcon(idleIcon ?: if (hovering) PointerIcon.Hand else PointerIcon.Default)
         .lyricLoopClicks(viewport) { selectLoop(it) }
         .scrollable(scroll, Orientation.Vertical)
         .lyricPointerScroll(scroll)
@@ -286,6 +288,13 @@ internal fun NativeLyricsSurface(presentation: LyricsPresentation, options: Rend
                 val duet = interval?.beforeGroup?.let { cache.groups.getOrNull(it)?.rows?.firstOrNull()?.line?.duet } == true
                 val x = if (duet) size.width - margin - interludeWidth(fontSize * density.density) else margin
                 paintInterlude(interlude.snapshot, y, x, fontSize * density.density, hits.map { it.bounds }, options.reducedMotion, lyricColor)
+            }
+        }
+        if (idleIcon == null) {
+            val point = pointer.position
+            val hit = pointer.timeHint(hits, nanos)
+            if (point != null && hit != null) with(timeHint) {
+                paint(point, (hit.positionMs + offsetMs).coerceAtLeast(0), lyricColor)
             }
         }
     }
