@@ -273,7 +273,7 @@ private fun ExtensionSlider(control: Control, modifier: Modifier, color: Color, 
             displayedValue = displayed, onPreview = { draft ->
                 preview = draft
                 if (draft != null && control.flag("continuous")) send(draft)
-            }, onCommit = send)
+            }, onCommit = { fraction, _ -> send(fraction) })
         val width = control.number("valueWidth")
         if (width > 0) ExtensionText(format(displayed), color, 12, Modifier.width(width.dp), muted = true)
     }

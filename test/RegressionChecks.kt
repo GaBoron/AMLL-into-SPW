@@ -13,6 +13,7 @@ object RegressionChecks {
         verifyPlayerQueue()
         verifyPlayerFirstRender()
         verifyLyricLoop()
+        verifyPlayerSeekPreview()
         verifyArtworkFlow()
         verifyAnimatedCover()
         verifyImmersiveCover()

@@ -22,7 +22,9 @@ import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.PointerType
 import androidx.compose.ui.input.pointer.isPrimaryPressed
+import androidx.compose.ui.input.pointer.isShiftPressed
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
@@ -69,7 +71,13 @@ internal fun PlayerControls(presentation: LyricsPresentation, style: AmllPlayerS
     }
     val sourcePosition = playback.positionMs.coerceIn(0L, duration)
     val sourceProgress = if (duration > 0) (sourcePosition.toDouble() / duration).toFloat() else 0f
-    val progress = seekValue.value(sourceProgress)
+    val resolver = remember(presentation.document, presentation.offsetMs, duration) {
+        PlayerSeekPreviewResolver(presentation.document, presentation.offsetMs, duration)
+    }
+    val window = LocalWindowInfo.current
+    // Window modifiers also change while the mouse is stationary.
+    val draft = seekValue.preview?.let { resolver.resolve(it, window.keyboardModifiers.isShiftPressed) }
+    val progress = draft?.progress ?: seekValue.committedValue(sourceProgress)
     var progressInterrupted by remember(presentation.trackKey) { mutableStateOf(false) }
     val displayedProgress = rememberDisplayedTrackProgress(presentation.trackKey, progress,
         options.reducedMotion || progressInterrupted)
@@ -86,19 +94,21 @@ internal fun PlayerControls(presentation: LyricsPresentation, style: AmllPlayerS
         Column(Modifier.fillMaxSize(), verticalArrangement = Arrangement.SpaceBetween) {
             info()
             Column {
-                key(presentation.trackKey) {
+                key(presentation.trackKey, duration) {
                     PlayerSlider(progress, enabled && duration > 0, "播放进度", options.reducedMotion,
                         gestureKey = presentation.trackKey,
                         cancelOnSecondaryPress = true,
-                        formatValue = { playerTime((it.toDouble() * duration).toLong()) },
+                        formatValue = { playerTime(draft?.positionMs ?: (it.toDouble() * duration).roundToLong()) },
+                        previewText = draft?.lyric,
                         displayedValue = displayedProgress,
                         onPreview = {
                             if (it != null) progressInterrupted = true
                             seekValue.preview = it
-                        }, onCommit = {
+                        }, onCommit = { fraction, shift ->
+                            val target = resolver.resolve(fraction, shift)
                             progressInterrupted = true
-                            seekValue.submit(it, sourceProgress)
-                            onSeek((it.toDouble() * duration).toLong().coerceIn(0, duration))
+                            seekValue.submit(target.progress, sourceProgress)
+                            onSeek(target.positionMs)
                         })
                 }
                 Row(Modifier.fillMaxWidth().padding(top = if (style.height > 768) 4.dp else 0.dp),
@@ -144,10 +154,10 @@ internal fun PlayerControls(presentation: LyricsPresentation, style: AmllPlayerS
                                     volumeValue.submit(value, reportedVolume)
                                     onVolume(value)
                                 }
-                            }, onCommit = {
-                                if (it != volumeValue.preview) {
-                                    volumeValue.submit(it, reportedVolume)
-                                    onVolume(it)
+                            }, onCommit = { value, _ ->
+                                if (value != volumeValue.preview) {
+                                    volumeValue.submit(value, reportedVolume)
+                                    onVolume(value)
                                 }
                             })
                     }
