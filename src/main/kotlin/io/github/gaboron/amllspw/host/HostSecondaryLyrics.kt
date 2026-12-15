@@ -21,7 +21,36 @@ internal class HostSecondaryLyrics(
         // Track-wide kana evidence also covers Kanji-only rows, without loading a Japanese
         // dictionary for Chinese tracks that happen to contain an English translation.
         val japanese = lines.any { hasKana(Normalizer.normalize(it.text, Normalizer.Form.NFKC)) }
-        return lines.map { split(it, japanese, cantonese) }
+        val result = lines.map { split(it, japanese, cantonese) }
+        if (!japanese) return result
+
+        // Infer the order from distinct, already classified bilingual rows.
+        // Repeated choruses and conflicting orders must not establish a column.
+        val evidence = lines.indices.mapNotNull { index ->
+            val line = lines[index]
+            val classified = result[index]
+            if (line === classified || line.romanization.isNotBlank() || !hasKana(line.text)) return@mapNotNull null
+            val column = secondaryPair(line)?.indexOf(classified.romanization) ?: return@mapNotNull null
+            if (column < 0) null else line.text to column
+        }.distinct()
+        val column = evidence.map { it.second }.distinct().singleOrNull() ?: return result
+        if (evidence.size < 3) return result
+        return result.map { line ->
+            if (line.romanization.isNotBlank() || !hasKana(line.text) || line.text.length > 512) return@map line
+            val pair = secondaryPair(line) ?: return@map line
+            val candidate = pair[column]
+            if (!latinReading(candidate) || latinReading(pair[1 - column])) return@map line
+            val spans = runCatching { readings.analyze(line.text) }.getOrNull() ?: return@map line
+            if (HostRomanization.matchesPhoneticSpelling(spans, candidate, establishedColumn = true))
+                line.copy(romanization = candidate, translation = pair[1 - column])
+            else line
+        }
+    }
+
+    private fun secondaryPair(line: LyricLine): List<String>? {
+        if (line.translation.length !in 1..16_384) return null
+        return line.translation.lines().flatMap { inlineSeparator.split(it) }.map(String::trim)
+            .takeIf { it.size == 2 && it.none(String::isEmpty) }
     }
 
     fun split(line: LyricLine, japanese: Boolean = false, cantonese: Boolean = false): LyricLine {

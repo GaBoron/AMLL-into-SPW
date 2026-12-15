@@ -99,14 +99,23 @@ private fun verifyInlineHostRomanization() {
     val inverted = line("戻らない幸せがあることを", "mo do ra na i shi a wa se ga a ru ko to wo • 有些幸福再也无法重来")
     check(splitter.split(inverted).translation == "有些幸福再也无法重来")
 
-    for ((original, phonetic) in listOf(
+    val examples = listOf(
         "ゆらゆらゆらと揺れていた温もり" to "yu la yu la yu la to yu le te yi ta nukumo li",
         "ひらひらひらと舞い落ちる幸せ" to "hi la hi la hi la to ma yi o qi lu xiawa se",
         "どう足掻いたって" to "do wu a ga yi ta te",
-    )) {
-        val mixed = line(original, "$phonetic\n$translated")
-        val result = splitter.split(mixed)
-        check(result.translation == translated && result.romanization == phonetic) { "Misclassified $phonetic" }
+        "僕だけの幻" to "boku da ke no maboloxi ",
+        "「君をいつか幸せにする」" to "「kimi o yi cu ka xiawa se ni su lu 」",
+        "他の誰かではなく" to "hoka no dale ka de wa na ku ",
+        "ポケットティッシュを二個もらって帰る" to "po ke  to te i  xi yu wo ni ko mo la  te kae lu ",
+    )
+    val mixed = examples.map { (original, phonetic) -> line(original, "$phonetic\n$translated") }
+    check(splitter.split(mixed.last()) == mixed.last())
+    val classified = splitter.split(mixed + line("いまここにいる", "Here I am today\n我在这里"))
+    check(classified.last().translation == "Here I am today\n我在这里")
+    for ((index, example) in examples.withIndex()) {
+        val phonetic = example.second
+        val result = classified[index]
+        check(result.translation == translated && result.romanization == phonetic.trim()) { "Misclassified $phonetic" }
         val document = LyricDocument(listOf(result), LyricDocument.Origin.HOST)
         val displayed = annotations.apply(document, enabled = true).lines.single()
         check(displayed.romanizationAbove && displayed.annotations.isNotEmpty())

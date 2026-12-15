@@ -4,8 +4,9 @@ import io.github.gaboron.amllspw.lyrics.*
 
 /** Load-time enrichment only. Originals, source words and all base timestamps remain intact. */
 internal class JapaneseAnnotations(private val readings: JapaneseReadings = JapaneseReadings()) {
-    private val cache = object : LinkedHashMap<LyricLine, List<LyricAnnotation>>(128, .75f, true) {
-        override fun removeEldestEntry(eldest: MutableMap.MutableEntry<LyricLine, List<LyricAnnotation>>): Boolean = size > 128
+    private data class CacheKey(val line: LyricLine, val fromHost: Boolean)
+    private val cache = object : LinkedHashMap<CacheKey, List<LyricAnnotation>>(128, .75f, true) {
+        override fun removeEldestEntry(eldest: MutableMap.MutableEntry<CacheKey, List<LyricAnnotation>>): Boolean = size > 128
     }
     private var failureReported = false
 
@@ -29,7 +30,8 @@ internal class JapaneseAnnotations(private val readings: JapaneseReadings = Japa
                 existing.any { index >= it.start && index < it.end }
             }) return@map display
             remaining -= line.text.length
-            val generated = cache.getOrPut(line) { runCatching { annotate(line) }.getOrElse {
+            val key = CacheKey(line, document.origin == LyricDocument.Origin.HOST)
+            val generated = cache.getOrPut(key) { runCatching { annotate(line, key.fromHost) }.getOrElse {
                 if (!failureReported) { System.err.println("AMLL: 日语注音分析失败: ${it.message}"); failureReported = true }
                 emptyList()
             } }
@@ -40,13 +42,13 @@ internal class JapaneseAnnotations(private val readings: JapaneseReadings = Japa
 
     private fun isKana(char: Char): Boolean = char in '\u3041'..'\u3096' || char in '\u30a1'..'\u30fa' || char in '\uff66'..'\uff9d'
 
-    private fun annotate(line: LyricLine): List<LyricAnnotation> {
+    private fun annotate(line: LyricLine, fromHost: Boolean): List<LyricAnnotation> {
         val spans = readings.analyze(line.text)
         val supplied = line.romanization.takeIf(String::isNotBlank)?.let { RomanizationAlignment.match(spans, it) }
         val existing = line.rubyAnnotations()
         // Phonetic spellings identify the line, but lack reliable per-character boundaries.
         if (line.romanization.isNotBlank() && supplied == null &&
-            !HostRomanization.matchesPhoneticSpelling(spans, line.romanization)
+            !(fromHost && HostRomanization.matchesPhoneticSpelling(spans, line.romanization, establishedColumn = true))
         ) return PartialRomanizationAlignment
             .align(line.text, spans, line.romanization).filter { span -> existing.none { it.start < span.end && span.start < it.end } }
         return (supplied ?: spans.map { RomanizationAlignment.Match(it, it.roman) }).mapNotNull { (span, roman) ->
