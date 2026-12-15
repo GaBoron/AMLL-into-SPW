@@ -28,6 +28,10 @@ internal fun verifyLyricScrolling() {
     val document = LyricDocument(lines, LyricDocument.Origin.TTML)
     for (fps in listOf(30, 60, 120)) {
         val viewport = ViewportMotion().apply { height = 360f }
+        val ordinary = ViewportMotion().apply { height = 360f }
+        val reference = document.copy(lines = lines.mapIndexed { index, line ->
+            if (index == 1) line.copy(words = listOf(LyricWord("Short", 1500, 4000))) else line
+        })
         val clock = mutableStateOf(0L)
         var previous = 0f
         var initial = 0f
@@ -35,10 +39,29 @@ internal fun verifyLyricScrolling() {
         val scene = ImageComposeScene(width = 360, height = 360) {
             val measurer = rememberTextMeasurer()
             val groups = remember { layoutLyrics(document, measurer, 360, 32f, false, false, false) }
+            val short = remember { layoutLyrics(reference, measurer, 360, 32f, false, false, false) }
+            val origins = FloatArray(2)
             Canvas(Modifier.fillMaxSize()) {
                 val ms = clock.value
                 val focus = times.indexOfLast { it <= ms }
                 val rows = viewport.update(groups, focus, ms, 1f / fps, ms * 1_000_000, false)
+                val baseline = ordinary.update(short, focus, ms, 1f / fps, ms * 1_000_000, false)
+                if (ms in 3900L..4600L) {
+                    val lead = 2
+                    val rest = size.height * .35f - groups[lead].height * .35f
+                    fun progress(index: Int, top: Float, following: Float): Pair<Float, Float> {
+                        if (ms < 4000L) origins[index] = top
+                        val travel = origins[index] - rest
+                        return (origins[index] - top) / travel to (following - top - groups[lead].height) / travel
+                    }
+                    val (position, gap) = progress(0, rows[2].y.value, rows[3].y.value)
+                    val (normal, normalGap) = progress(1, baseline[2].y.value, baseline[3].y.value)
+                    check(abs(position - normal) < .08f && abs(gap - normalGap) < .06f) {
+                        "Different exit curves at $ms ($fps fps): $position/$gap vs $normal/$normalGap"
+                    }
+                    if (ms == 4100L) check(gap > .06f) { "Following row moved in lockstep" }
+                    if (ms == 4500L) check(position > 1f) { "Missing rebound" }
+                }
                 val y = rows[focus].y.value
                 val paragraph = rows[1].y.value
                 if (ms == 0L) initial = paragraph

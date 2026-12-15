@@ -11,28 +11,26 @@ internal class LyricStaggerSpacing {
     private var destinations = floatArrayOf()
     private var waiting = booleanArrayOf()
     private var lastElapsed = 0f
-    var requiresCoupling = false; private set
 
     fun update(positions: List<SpringMotion>, targets: FloatArray, extents: List<LyricRowExtent?>,
         nextFocus: Int, elapsed: Float, dt: Float, height: Float, free: BooleanArray, enabled: Boolean,
-        layoutShifts: FloatArray, staggerSeconds: Float): FloatArray {
+        layoutShifts: FloatArray, newStep: Boolean): FloatArray {
         if (destinations.size != positions.size) {
             destinations = targets.copyOf()
             waiting = BooleanArray(positions.size)
         } else {
             destinations.indices.forEach { destinations[it] += layoutShifts[it] }
         }
-        if (focus != nextFocus || delays.size != positions.size) {
+        if (newStep || focus != nextFocus || delays.size != positions.size) {
             val previous = delays
             focus = nextFocus
             delays = FloatArray(positions.size) { index ->
-                val delay = abs(index - focus).coerceAtMost(6) * staggerSeconds
+                val delay = abs(index - focus).coerceAtMost(6) * .045f
                 // A fast sequence must not keep postponing a row's first retarget forever.
                 if (waiting[index]) minOf(delay, (previous[index] - lastElapsed - dt).coerceAtLeast(0f)) else delay
             }
         }
         lastElapsed = elapsed
-        requiresCoupling = false
         if (!enabled) { destinations = targets.copyOf(); waiting.fill(false) }
         if (!enabled || dt <= 0f || height <= 0f) return delays
         val step = dt.coerceIn(1f / 240f, .064f)
@@ -75,7 +73,6 @@ internal class LyricStaggerSpacing {
         repeat(candidates.size) {
             val (upper, lower) = collision() ?: return delays
             if (upper >= focus || free[upper] || delays[upper] <= elapsed || pairOverlaps(upper, lower, 0f)) {
-                requiresCoupling = true
                 return delays
             }
             var low = 0f
@@ -87,7 +84,6 @@ internal class LyricStaggerSpacing {
             // Do not increase the delay again mid-flight: that would pause an exiting row.
             delays[upper] = low
         }
-        requiresCoupling = collision() != null
         return delays
     }
 

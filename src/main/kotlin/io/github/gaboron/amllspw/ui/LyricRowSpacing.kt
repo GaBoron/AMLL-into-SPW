@@ -1,5 +1,7 @@
 package io.github.gaboron.amllspw.ui
 
+internal const val LYRIC_INK_GAP = 4f
+
 internal data class LyricRowExtent(val top: Float, val bottom: Float)
 
 /** Measure the text being painted, rather than treating all reserved spacing as occupied. */
@@ -31,7 +33,7 @@ internal class LyricRowConstraints(extents: List<LyricRowExtent?>, focus: Int) {
             val upper = extents[indices[i - 1]]!!
             val lower = extents[indices[i]]!!
             // Leave a small ink gap while allowing the larger paragraph spacing to breathe.
-            separation[i] = separation[i - 1] + maxOf(0f, upper.bottom - lower.top + 4f)
+            separation[i] = separation[i - 1] + maxOf(0f, upper.bottom - lower.top + LYRIC_INK_GAP)
         }
     }
 

@@ -32,7 +32,7 @@ internal class ViewportMotion {
     private var seekUntil = 0L
     private val seekFollow = LyricSeekFollow()
     private val overflow = LyricOverflowCollapse()
-    private val scrollSpring = LyricScrollSpring()
+    private var readingStep = 0
     private val staggerSpacing = LyricStaggerSpacing()
 
     fun scroll(delta: Float, now: Long = lastNow) {
@@ -95,9 +95,6 @@ internal class ViewportMotion {
         val footerFocused = footerPresent && (if (manual) footer.focused else endOfLyrics)
         val motionFocus = if (footerFocused) groups.size else focusIndex
         if (seek) seekUntil = now + 650_000_000
-        if (motionFocus != focus) {
-            focus = motionFocus; focusStamp = now
-        }
         val focal = if (footerFocused) geometry.footerTop + footerHeight * .5f else
             geometry.interludeTop?.let { it + slotHeight / 2 } ?: (geometry.tops[focusIndex] + geometry.mainHeights[focusIndex] * alignAnchor)
         val aligned = focal - height * alignPosition
@@ -105,9 +102,16 @@ internal class ViewportMotion {
         val solo = !immediate && !manual && !footerFocused && interludeBefore == null && active.indices.none { it != focusIndex && active[it] }
         val anchor = if (overflow.latestOnly && !solo) aligned else lyricScrollAnchor(groups, geometry, timeMs, height, aligned,
             focus = focusIndex.takeIf { !footerFocused && interludeBefore == null })
-        val followOffset = if (solo)
+        val lead = if (solo)
             lyricScrollLead(groups, geometry, focusIndex, timeMs, height, anchor, playbackRate)
-        else anchor
+        else LyricScrollLead(anchor)
+        val followOffset = lead.offset
+        val newStep = readingStep != lead.step
+        if (motionFocus != focus || newStep) {
+            focus = motionFocus
+            readingStep = lead.step
+            focusStamp = now
+        }
         val offset = if (manual) manualOffset.coerceIn(-height * .65f, maxOffset) else followOffset
         // Lyric reveal/collapse already animates its height and carries its displacement.
         // Interlude insertion/removal is a new scroll target: keep screen positions and
@@ -138,7 +142,7 @@ internal class ViewportMotion {
         // Retained voices may rebound through the viewport margin; only the actual edge
         // is a stop, rather than the voice's final resting position.
         val minimumY = FloatArray(groups.size) { index ->
-            if (active[index] && index < focusIndex && !overflow.latestOnly && !seeking && !manual)
+            if (rows[index].y.value >= -.01f && active[index] && index < focusIndex && !overflow.latestOnly && !seeking && !manual)
                 0f.takeIf { geometry.tops[index] - followOffset >= 0f } ?: Float.NEGATIVE_INFINITY
             else Float.NEGATIVE_INFINITY
         }
@@ -171,20 +175,17 @@ internal class ViewportMotion {
             state.opacity.value * state.visibility.value * overflow.rows[index].opacity > .01f
         } }
         val elapsed = (now - focusStamp) / 1e9f
-        val stagger = if (solo && !seeking) lyricStaggerSeconds(groups, focusIndex, height, playbackRate) else .045f
-        staggerSpacing.update(rows.map { it.y }, targets, extents, motionFocus, elapsed, dt, height, free,
-            !first && !immediate && !manual && !footerFocused, layoutShifts, stagger)
-        val collapsing = overflow.rows.any { it.collapsing }
-        val coupled = staggerSpacing.requiresCoupling || collapsing
-        val bulkMotion = scrollSpring.update(geometry.tops, extents, rows.map { it.y }, focusIndex,
-            offset, dt, !first && !immediate && !manual && !footerFocused, coupled, motionStiffness, motionDamping, minimumY,
-            layoutShifts)
+        val positions = rows.map { it.y }
+        val constrain = !snap && !manual && !footerFocused
+        staggerSpacing.update(positions, targets, extents, motionFocus, elapsed, dt, height, free,
+            constrain, layoutShifts, newStep)
         currentOffset = offset
-        rows.forEachIndexed { index, row ->
-            val target = staggerSpacing.target(index, targets[index], elapsed, free[index] || bulkMotion != null)
-            if (bulkMotion != null) row.y.transfer(bulkMotion.positions[index], bulkMotion.velocities[index])
-            else if (first || immediate) row.y.snap(target)
-            else row.y.update(target, dt)
+        positions.forEachIndexed { index, spring ->
+            val target = staggerSpacing.target(index, targets[index], elapsed, free[index])
+            if (snap) spring.snap(target) else spring.update(target, dt)
+        }
+        if (constrain) {
+            constrainLyricSprings(positions, extents, focusIndex, minimumY, motionStiffness)
         }
         val footerStagger = (abs(groups.size - motionFocus) * 45L).coerceAtMost(270) * 1_000_000
         // Seeks retarget the current footer animation; only disabling motion skips transitions.
