@@ -7,6 +7,8 @@ import io.github.gaboron.amllspw.host.HostSecondaryLyrics
 import io.github.gaboron.amllspw.lyrics.LyricDocument
 import io.github.gaboron.amllspw.lyrics.LyricLine
 import io.github.gaboron.amllspw.lyrics.LyricWord
+import io.github.gaboron.amllspw.romanization.JapaneseAnnotations
+import io.github.gaboron.amllspw.romanization.JapaneseReadings
 import java.util.concurrent.TimeUnit
 
 internal fun verifyHostLyricsAvailability() {
@@ -80,7 +82,9 @@ private fun verifySuppliedKoreanRomanization() {
 }
 
 private fun verifyInlineHostRomanization() {
-    val splitter = HostSecondaryLyrics()
+    val readings = JapaneseReadings()
+    val splitter = HostSecondaryLyrics(readings)
+    val annotations = JapaneseAnnotations(readings)
     fun line(text: String, secondary: String) =
         LyricLine(0, 5_000, listOf(LyricWord(text, 0, 5_000)), translation = secondary)
 
@@ -94,6 +98,25 @@ private fun verifyInlineHostRomanization() {
     })
     val inverted = line("戻らない幸せがあることを", "mo do ra na i shi a wa se ga a ru ko to wo • 有些幸福再也无法重来")
     check(splitter.split(inverted).translation == "有些幸福再也无法重来")
+
+    for ((original, phonetic) in listOf(
+        "ゆらゆらゆらと揺れていた温もり" to "yu la yu la yu la to yu le te yi ta nukumo li",
+        "ひらひらひらと舞い落ちる幸せ" to "hi la hi la hi la to ma yi o qi lu xiawa se",
+        "どう足掻いたって" to "do wu a ga yi ta te",
+    )) {
+        val mixed = line(original, "$phonetic\n$translated")
+        val result = splitter.split(mixed)
+        check(result.translation == translated && result.romanization == phonetic) { "Misclassified $phonetic" }
+        val document = LyricDocument(listOf(result), LyricDocument.Origin.HOST)
+        val displayed = annotations.apply(document, enabled = true).lines.single()
+        check(displayed.romanizationAbove && displayed.annotations.isNotEmpty())
+        check(displayed.annotations == annotations.apply(
+            document.copy(lines = listOf(result.copy(romanization = ""))), enabled = true
+        ).lines.single().annotations) { "Phonetic spelling displaced the Japanese ruby" }
+    }
+
+    val bilingual = line("ゆらゆら", "La la la, we sway\n摇摇摆摆")
+    check(splitter.split(bilingual) == bilingual)
 
     val authored = line(text, "This is what you taught me · A lesson I remember")
     check(splitter.split(authored) == authored) { "A punctuation mark split an ordinary translation" }

@@ -44,7 +44,10 @@ internal class JapaneseAnnotations(private val readings: JapaneseReadings = Japa
         val spans = readings.analyze(line.text)
         val supplied = line.romanization.takeIf(String::isNotBlank)?.let { RomanizationAlignment.match(spans, it) }
         val existing = line.rubyAnnotations()
-        if (line.romanization.isNotBlank() && supplied == null) return PartialRomanizationAlignment
+        // Phonetic spellings identify the line, but lack reliable per-character boundaries.
+        if (line.romanization.isNotBlank() && supplied == null &&
+            !HostRomanization.matchesPhoneticSpelling(spans, line.romanization)
+        ) return PartialRomanizationAlignment
             .align(line.text, spans, line.romanization).filter { span -> existing.none { it.start < span.end && span.start < it.end } }
         return (supplied ?: spans.map { RomanizationAlignment.Match(it, it.roman) }).mapNotNull { (span, roman) ->
             if (!span.annotate || span.roman.isBlank() || existing.any { it.start < span.end && span.start < it.end }) null
