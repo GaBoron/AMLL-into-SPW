@@ -2,7 +2,8 @@ package io.github.gaboron.amllspw.host
 
 import com.xuncorp.spw.workshop.api.*
 import com.xuncorp.spw.workshop.api.hook.HookHandle
-import androidx.compose.foundation.layout.Spacer
+import androidx.compose.runtime.CompositionLocalProvider
+import io.github.gaboron.amllspw.ui.LocalPlayerVisible
 import io.github.gaboron.amllspw.interop.TtmlBridge
 import io.github.gaboron.amllspw.interop.FooterBridge
 import io.github.gaboron.amllspw.interop.CoverBridge
@@ -30,8 +31,9 @@ class AmllPlugin(context: PluginContext) : SpwPlugin(context) {
         try {
             handle = WorkshopApi.hookRegistrar.replaceComposable(target.owner, target.method, target.caller, target.parameters) { call ->
                 val arguments = NativeLyricsArguments.read(call.arguments)
-                if (rememberPlayerWindowVisible()) NativeLyricsContent(created, arguments.modifier, true)
-                else Spacer(arguments.modifier)
+                CompositionLocalProvider(LocalPlayerVisible provides rememberPlayerWindowVisible()) {
+                    NativeLyricsContent(created, arguments.modifier, true)
+                }
             }
             runCatching {
                 val mix = NativeMixHooks()

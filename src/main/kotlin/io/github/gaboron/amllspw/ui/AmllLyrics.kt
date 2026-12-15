@@ -73,7 +73,7 @@ internal fun NativeLyricsSurface(presentation: LyricsPresentation, options: Rend
     val clock = remember(presentation.trackKey, presentation.document, presentation.offsetMs) { FramePlaybackClock() }
     val density = LocalDensity.current
     var frameTime by remember { mutableLongStateOf(0L) }
-    LaunchedEffect(pointer) {
+    VisiblePlayerEffect(pointer) {
         while (true) withFrameNanos {
             pointer.expireHover()
             frameTime = it

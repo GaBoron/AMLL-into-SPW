@@ -36,7 +36,12 @@ internal fun PlayerArtwork(presentation: LyricsPresentation, modifier: Modifier,
     video: AnimatedPlayerCover? = null, coverPending: Boolean = false, sleeveExpansion: Float = 1f) {
     val read by rememberUpdatedState(onPlayback)
     var paused by remember { mutableStateOf(read().playing == false) }
-    LaunchedEffect(Unit) { while (true) { paused = read().playing == false; delay(100) } }
+    VisiblePlayerEffect(Unit) {
+        while (true) {
+            paused = read().playing == false
+            delay(100)
+        }
+    }
     val incoming = when {
         video?.inSleeve == true && presentation.artworkLoading -> null
         video != null -> {

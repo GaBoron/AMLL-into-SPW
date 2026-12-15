@@ -72,7 +72,7 @@ internal fun rememberCoverMix(mix: PlayerMix, trackKey: String, current: CoverPr
 internal fun rememberAnimatedPlayerCover(poster: CoverPoster?, still: Boolean): AnimatedPlayerCover? {
     if (poster == null) return null
     val cover = remember(poster, still) { AnimatedPlayerCover(poster) }
-    LaunchedEffect(poster, still) {
+    VisiblePlayerEffect(poster, still) {
         if (!still) readCoverFrames(poster.video, still = false) { frames ->
             while (true) cover.frame = frames.receiveCoverFrame() ?: break
         }

@@ -41,7 +41,7 @@ internal fun PlayerExtensionButtons(client: PlayerExtensionClient, side: Float,
     context: PlayerExtensionClient.Context, reducedMotion: Boolean) {
     val host = LocalPlayerGlassPopups.current ?: return
     var panels by remember(client) { mutableStateOf(emptyList<PlayerExtensionClient.Panel>()) }
-    LaunchedEffect(client) {
+    VisiblePlayerEffect(client) {
         while (true) {
             panels = withContext(Dispatchers.IO) { client.panels() }
             delay(400)
@@ -120,7 +120,7 @@ private fun ExtensionPanel(client: PlayerExtensionClient, panel: PlayerExtension
                 else pages.take(previous) + pages[previous].copy(data = updated)
         }
     }
-    LaunchedEffect(client, panel, session, context) {
+    VisiblePlayerEffect(client, panel, session, context) {
         while (true) {
             refresh(null)
             delay(160)

@@ -32,11 +32,20 @@ internal fun rememberPlayerWindowVisible(): Boolean {
             window.removeComponentListener(componentListener)
         }
     }
-    if (!showing || !System.getProperty("os.name").startsWith("Windows", ignoreCase = true)) return showing
+    val focused = LocalWindowInfo.current.isWindowFocused
+    if (!showing) {
+        // Recover even if the host was initially hidden and no show event reached us.
+        LaunchedEffect(window, focused) {
+            while (!window.canShowPlayer()) delay(250)
+            showing = true
+        }
+        return false
+    }
+    // Focus lets us discard a stale occlusion sample immediately.
+    if (focused || !System.getProperty("os.name").startsWith("Windows", ignoreCase = true)) return true
 
     var covered by remember(window) { mutableStateOf(false) }
-    val focused = LocalWindowInfo.current.isWindowFocused
-    LaunchedEffect(window, focused) {
+    LaunchedEffect(window) {
         val occlusion = withContext(Dispatchers.Default) { WindowsPlayerOcclusion.open(window) }
         if (occlusion == null) {
             covered = false

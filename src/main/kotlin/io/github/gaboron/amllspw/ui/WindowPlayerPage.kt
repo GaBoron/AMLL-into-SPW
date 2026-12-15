@@ -13,6 +13,10 @@ import androidx.compose.animation.slideOutVertically
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.compositionLocalOf
+import kotlinx.coroutines.CoroutineScope
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
@@ -25,27 +29,34 @@ import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.unit.IntSize
 import kotlin.math.roundToInt
 
+// The host may already draw just a spacer. Pause recurring work without removing the page.
+internal val LocalPlayerVisible = compositionLocalOf { true }
+
+@Composable
+internal fun VisiblePlayerEffect(vararg keys: Any?, block: suspend CoroutineScope.() -> Unit) {
+    if (LocalPlayerVisible.current) LaunchedEffect(*keys, block = block)
+}
+
 /** Measure the empty mount while collapsed. Both pages use the same ownership state. */
 @Composable
 internal fun WindowPlayerPage(expanded: Boolean, reducedMotion: Boolean, windowSize: IntSize, mounted: Boolean,
     onMount: () -> Unit, onUnmount: () -> Unit, windowVisible: Boolean = true, onClosed: () -> Unit = {},
     content: @Composable (Boolean) -> Unit) {
     var viewport by remember { mutableStateOf(IntSize.Zero) }
-    var wasVisible by remember { mutableStateOf(true) }
     val release by rememberUpdatedState(onUnmount)
     DisposableEffect(Unit) { onDispose { release() } }
-    SideEffect {
-        wasVisible = windowVisible
-        if (!mounted && viewport.width > 0 && viewport.height > 0 && windowSize.width > 0 && windowSize.height > 0 &&
-            viewport.width >= windowSize.width - 1 && viewport.height >= windowSize.height - 1) {
-            onMount()
-        }
+    // Read the measured size during composition so the first layout can trigger mounting on its own.
+    if (!mounted && viewport.width > 0 && viewport.height > 0 && windowSize.width > 0 && windowSize.height > 0 &&
+        viewport.width >= windowSize.width - 1 && viewport.height >= windowSize.height - 1) {
+        SideEffect(onMount)
     }
     Box(Modifier.fillMaxSize().onSizeChanged { viewport = it }) {
-        // Keep scaffold ownership while disposing the drawing subtree and its frame producers.
-        if (mounted && windowVisible) {
-            WindowPlayerAnimation(expanded, reducedMotion, initiallyExpanded = !wasVisible && expanded,
-                onClosed = onClosed, content = content)
+        if (mounted) {
+            CompositionLocalProvider(LocalPlayerVisible provides windowVisible) {
+                // Restore an already expanded sheet immediately. Animate subsequent opens.
+                WindowPlayerAnimation(expanded, reducedMotion, initiallyExpanded = expanded,
+                    onClosed = onClosed, content = content)
+            }
         } else if (!expanded) SideEffect(onClosed)
     }
 }

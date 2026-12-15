@@ -9,7 +9,6 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.size
 import androidx.compose.runtime.DisposableEffect
-import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -55,6 +54,7 @@ import io.github.gaboron.amllspw.ui.PlayerPointerIdle
 import io.github.gaboron.amllspw.ui.PlayerMediaButtonContent
 import io.github.gaboron.amllspw.ui.PlayerValueHandoff
 import io.github.gaboron.amllspw.ui.RenderOptions
+import io.github.gaboron.amllspw.ui.VisiblePlayerEffect
 import io.github.gaboron.amllspw.ui.WindowPlayerPage
 import io.github.gaboron.amllspw.ui.layoutLyrics
 import io.github.gaboron.amllspw.ui.playerWholeTime
@@ -182,7 +182,7 @@ private fun verifyWindowPlayerPage() {
             if (enabled.value) WindowPlayerPage(expanded.value, reducedMotion = false, windowSize.value, mounted.value,
                 onMount = { mounted.value = true }, onUnmount = { mounted.value = false }, windowVisible = visible.value) { open ->
                 SideEffect { interactive = open }
-                LaunchedEffect(Unit) { while (true) withFrameNanos { pageFrames++ } }
+                VisiblePlayerEffect(Unit) { while (true) withFrameNanos { pageFrames++ } }
                 DisposableEffect(Unit) { onDispose { pageDisposals++ } }
                 Box(Modifier.fillMaxSize().background(cover.value).onSizeChanged { viewport = it })
             }
@@ -212,12 +212,12 @@ private fun verifyWindowPlayerPage() {
         check(frame() == 0xffff0000.toInt() && interactive)
         check(pageFrames > 0)
         visible.value = false
-        check(frame() == 0xff000000.toInt() && mounted.value && pageDisposals == 1) {
-            "Occlusion must dispose the player surface without giving the host page ownership"
+        check(frame() == 0xffff0000.toInt() && mounted.value && pageDisposals == 0) {
+            "Occlusion must retain the player while the host draws only a spacer"
         }
         val suspendedAt = pageFrames
         cover.value = Color.Yellow
-        repeat(3) { check(frame() == 0xff000000.toInt()) }
+        repeat(3) { check(frame() == 0xffffff00.toInt()) }
         check(pageFrames == suspendedAt) { "Hidden player effects must stop requesting frames" }
         visible.value = true
         check(frame() == 0xffffff00.toInt() && interactive) {
@@ -233,6 +233,22 @@ private fun verifyWindowPlayerPage() {
         enabled.value = false
         frame()
         check(frame() == 0xffff00ff.toInt() && !mounted.value) { "Unmounting must restore the host fallback" }
+
+        expanded.value = true
+        visible.value = false
+        enabled.value = true
+        repeat(5) {
+            val pixel = frame()
+            check(pixel == 0xffff00ff.toInt() || pixel == 0xffffff00.toInt()) {
+                "Startup restoration must never expose an empty scaffold"
+            }
+        }
+        val restored = frame()
+        check(mounted.value && interactive && restored == 0xffffff00.toInt()) {
+            "Restored mount=${mounted.value}, interactive=$interactive, pixel=${restored.toUInt().toString(16)}"
+        }
+        visible.value = true
+        check(frame() == 0xffffff00.toInt())
     } finally { scene.close() }
 }
 

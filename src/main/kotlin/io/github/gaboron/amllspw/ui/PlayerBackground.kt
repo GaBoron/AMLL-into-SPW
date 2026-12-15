@@ -78,8 +78,8 @@ internal fun PlayerBackground(
         else animateFloatAsState(enhancementTarget, tween(1200))
     var seconds by remember { mutableFloatStateOf(0f) }
     var flowSeconds by remember { mutableDoubleStateOf(0.0) }
-    LaunchedEffect(reducedMotion, enhancedFlow) {
-        if (reducedMotion) return@LaunchedEffect
+    VisiblePlayerEffect(reducedMotion, enhancedFlow) {
+        if (reducedMotion) return@VisiblePlayerEffect
         var start = Long.MIN_VALUE
         val initial = seconds
         val motion = ArtworkMotionClock()

@@ -57,7 +57,7 @@ internal fun PlayerControls(presentation: LyricsPresentation, style: AmllPlayerS
     val seekValue = remember(presentation.trackKey, duration) { PlayerValueHandoff(if (duration > 0) 300f / duration else 0f) }
     val volumeValue = remember { PlayerValueHandoff(.01f) }
     var remaining by remember { mutableStateOf(true) }
-    LaunchedEffect(presentation.trackKey, duration) {
+    VisiblePlayerEffect(presentation.trackKey, duration) {
         while (true) {
             playback = readPlayback()
             volume = volumeReader()
@@ -173,7 +173,7 @@ internal fun PlayerHeaderTransport(presentation: LyricsPresentation, side: Float
     onPlayback: () -> PlaybackClock.Sample, onTransport: (String) -> Unit) {
     val read by rememberUpdatedState(onPlayback)
     var playing by remember(presentation.trackKey) { mutableStateOf(read().playing == true) }
-    LaunchedEffect(presentation.trackKey) {
+    VisiblePlayerEffect(presentation.trackKey) {
         while (true) {
             playing = read().playing == true
             delay(100)

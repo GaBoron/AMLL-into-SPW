@@ -118,6 +118,7 @@ internal fun rememberPlayerSpectrum(
     val idle by rememberUpdatedState(onIdle)
     val bassEnabled by rememberUpdatedState(detectBass)
     val motion = remember { PlayerSpectrumMotion() }
+    if (!LocalPlayerVisible.current) return motion
     LaunchedEffect(motion) {
         active()
         launch { motion.animate() }
