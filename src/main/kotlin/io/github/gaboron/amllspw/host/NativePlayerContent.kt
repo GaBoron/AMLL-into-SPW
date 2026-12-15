@@ -115,10 +115,11 @@ internal class NativePlayerContent(val target: NativePlayerTarget,
                 // Let the host finish its initial composition before optional rendering work.
                 delay(400)
                 runtime.preferences.options.first { it.rebuildPlayerPage }
-                playerWindowWarmup.preload()
-                ensureActive()
                 preloadPlayerIcons { ensureActive() }
                 ArtworkFlowRenderer.shader.preload()
+                ensureActive()
+                playerWindowWarmup.preload()
+                ensureActive()
                 runtime.preferences.options.first { it.rebuildPlayerPage && it.immersiveCover }
                 immersivePlayerShader.preload()
                 ensureActive()

@@ -1,10 +1,11 @@
 package io.github.gaboron.amllspw.ui
 
-import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.size
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.mutableStateOf
+import io.github.gaboron.amllspw.timeline.PlaybackClock
 import androidx.compose.ui.ExperimentalComposeUiApi
 import androidx.compose.ui.ImageComposeScene
 import androidx.compose.ui.Modifier
@@ -21,17 +22,26 @@ internal val playerGlassWarmup = PlayerRenderResource(::warmPlayerGlass)
 @OptIn(ExperimentalComposeUiApi::class)
 internal fun warmPlayerWindow() {
     val expanded = mutableStateOf(false)
-    val scene = ImageComposeScene(width = 48, height = 48) {
-        WindowPlayerAnimation(expanded.value, reducedMotion = false) {
-            Box(Modifier.fillMaxSize().background(Color.White))
+    // Exercise real layout and drawing at desktop proportions without host calls or live polling.
+    val track = LyricsPresentation(trackKey = "preview", title = "Title", artist = "Artist", durationMs = 180_000L)
+    val options = RenderOptions()
+    val playback = PlaybackClock.Sample(0, false, 0, 1f)
+    val scene = ImageComposeScene(width = 320, height = 180, density = Density(.33f)) {
+        CompositionLocalProvider(LocalPlayerVisible provides false) {
+            WindowPlayerAnimation(expanded.value, reducedMotion = false) {
+                PlayerPage(track, options, Modifier, onPlayback = { playback }, onSeek = {}, onTransport = {}) {
+                    NativeLyricsSurface(track, options, Modifier.fillMaxSize(), onTime = { 0L },
+                        onSeek = {}, showSecondary = true)
+                }
+            }
         }
     }
     try {
         scene.render(0L).close()
         expanded.value = true
-        for (time in listOf(16L, 32L, 144L, 352L)) scene.render(time * 1_000_000).close()
+        for (time in listOf(16L, 32L, 352L)) scene.render(time * 1_000_000).close()
         expanded.value = false
-        for (time in listOf(368L, 384L, 480L, 624L)) scene.render(time * 1_000_000).close()
+        for (time in listOf(368L, 384L, 624L)) scene.render(time * 1_000_000).close()
     } finally {
         scene.close()
     }

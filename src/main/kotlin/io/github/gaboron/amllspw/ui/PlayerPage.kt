@@ -60,8 +60,8 @@ internal fun PlayerPage(presentation: LyricsPresentation, options: RenderOptions
     lyrics: @Composable () -> Unit) {
     val glassPopups = remember { PlayerGlassPopups() }
     val backdrop = rememberLayerBackdrop()
-    LaunchedEffect(Unit) {
-        // Let the opening page draw before preparing the popup renderer on a background thread.
+    if (pageExpanded) VisiblePlayerEffect(Unit) {
+        // Keep optional popup preparation out of the opening transition.
         withFrameNanos { }
         withContext(Dispatchers.Default) { playerGlassWarmup.preload() }
     }
