@@ -1,0 +1,72 @@
+package io.github.gaboron.amllspw.verify
+
+import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.ui.ExperimentalComposeUiApi
+import androidx.compose.ui.ImageComposeScene
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.text.drawText
+import androidx.compose.ui.text.rememberTextMeasurer
+import io.github.gaboron.amllspw.lyrics.LyricDocument
+import io.github.gaboron.amllspw.lyrics.LyricLine
+import io.github.gaboron.amllspw.lyrics.LyricWord
+import io.github.gaboron.amllspw.ui.ViewportMotion
+import io.github.gaboron.amllspw.ui.layoutLyrics
+import kotlin.math.abs
+
+@OptIn(ExperimentalComposeUiApi::class)
+internal fun verifyLyricScrolling() {
+    val times = listOf(0L, 1500L, 4000L) + List(12) { 5500L + it * 200 }
+    val lines = times.mapIndexed { i, start ->
+        val end = times.getOrNull(i + 1) ?: 9500L
+        val text = if (i == 1) "One two three four five six ".repeat(6) else if (i >= 4) "One two three four five six seven eight nine" else "Line $i"
+        LyricLine(start, end, listOf(LyricWord(text, start, end)), group = i)
+    }
+    val document = LyricDocument(lines, LyricDocument.Origin.TTML)
+    for (fps in listOf(30, 60, 120)) {
+        val viewport = ViewportMotion().apply { height = 360f }
+        val clock = mutableStateOf(0L)
+        var previous = 0f
+        var initial = 0f
+        var samples = 0
+        val scene = ImageComposeScene(width = 360, height = 360) {
+            val measurer = rememberTextMeasurer()
+            val groups = remember { layoutLyrics(document, measurer, 360, 32f, false, false, false) }
+            Canvas(Modifier.fillMaxSize()) {
+                val ms = clock.value
+                val focus = times.indexOfLast { it <= ms }
+                val rows = viewport.update(groups, focus, ms, 1f / fps, ms * 1_000_000, false)
+                val y = rows[focus].y.value
+                val paragraph = rows[1].y.value
+                if (ms == 0L) initial = paragraph
+                if (ms < 1500) check(abs(paragraph - initial) < .1f)
+                if (ms == 2000L) check(y > -100f) { "Skipped paragraph opening: $y" }
+                if (ms == 4000L) check(y < size.height && paragraph + groups[1].rows.single().height <= size.height) { "Next line still offscreen: $y" }
+                if (ms >= 5500) check(y in 0f..300f) { "Late entry at $ms: $y" }
+                if (ms > 0) check(abs(paragraph - previous) * fps < 1800f) { "Jump at $ms" }
+                previous = paragraph
+                rows.forEachIndexed { i, row ->
+                    val layout = groups[i].rows.single()
+                    val top = row.y.value
+                    if (top < size.height && top + layout.height > 0) {
+                        check(i == rows.lastIndex || rows[i + 1].y.value >= top + layout.height - 10.1f) { "Overlap at $ms on row $i" }
+                        drawText(layout.main, topLeft = Offset(0f, top))
+                    }
+                }
+                samples++
+            }
+        }
+        try {
+            for (frame in 0..8 * fps) {
+                clock.value = frame * 1000L / fps
+                scene.render(frame * 1_000_000_000L / fps).close()
+            }
+            check(samples >= fps * 8)
+        } finally {
+            scene.close()
+        }
+    }
+}

@@ -15,7 +15,7 @@ internal class LyricStaggerSpacing {
 
     fun update(positions: List<SpringMotion>, targets: FloatArray, extents: List<LyricRowExtent?>,
         nextFocus: Int, elapsed: Float, dt: Float, height: Float, free: BooleanArray, enabled: Boolean,
-        layoutShifts: FloatArray): FloatArray {
+        layoutShifts: FloatArray, staggerSeconds: Float): FloatArray {
         if (destinations.size != positions.size) {
             destinations = targets.copyOf()
             waiting = BooleanArray(positions.size)
@@ -26,7 +26,7 @@ internal class LyricStaggerSpacing {
             val previous = delays
             focus = nextFocus
             delays = FloatArray(positions.size) { index ->
-                val delay = (abs(index - focus) * .045f).coerceAtMost(.27f)
+                val delay = abs(index - focus).coerceAtMost(6) * staggerSeconds
                 // A fast sequence must not keep postponing a row's first retarget forever.
                 if (waiting[index]) minOf(delay, (previous[index] - lastElapsed - dt).coerceAtLeast(0f)) else delay
             }

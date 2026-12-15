@@ -23,14 +23,12 @@ internal class ViewportMotion {
     val footer = LyricFooterMotion()
     private var rows = emptyList<RowMotion>()
     private var previousLayout: LyricGeometry? = null
-    private var exitCohort = LyricExitCohort(emptyList())
     private var focus = -1
     private var focusStamp = 0L
     private var manualUntil = 0L
     private var manualOffset = 0f
     private var currentOffset = 0f
     private var lastNow = System.nanoTime()
-    private var stiffness = 76f
     private var seekUntil = 0L
     private val seekFollow = LyricSeekFollow()
     private val overflow = LyricOverflowCollapse()
@@ -71,7 +69,6 @@ internal class ViewportMotion {
         val first = rows.size != groups.size
         if (first) {
             rows = groups.map { RowMotion(SpringMotion(it.top), it.rows.map { VoiceMotion() }) }
-            exitCohort = LyricExitCohort(groups)
         }
         // A seek changes the targets, not the current animation samples. Only the first
         // layout or explicitly disabled motion bypasses the reveal/fade/scale transitions.
@@ -99,19 +96,18 @@ internal class ViewportMotion {
         val motionFocus = if (footerFocused) groups.size else focusIndex
         if (seek) seekUntil = now + 650_000_000
         if (motionFocus != focus) {
-            val interval = if (focus in groups.indices) abs(groups[focusIndex].rows.first().line.startMs - groups[focus].rows.first().line.startMs) else 800L
-            // Let ordinary lines unfold; raise the response gradually for short cadences
-            // so rapid passages can keep up without making normal transitions rush.
-            val urgency = (1f - (interval - 180f) / 620f).coerceIn(0f, 1f)
-            stiffness = 76f + 74f * urgency
             focus = motionFocus; focusStamp = now
         }
         val focal = if (footerFocused) geometry.footerTop + footerHeight * .5f else
             geometry.interludeTop?.let { it + slotHeight / 2 } ?: (geometry.tops[focusIndex] + geometry.mainHeights[focusIndex] * alignAnchor)
         val aligned = focal - height * alignPosition
         val maxOffset = if (footerPresent) maxOf(0f, geometry.totalHeight - height * alignPosition) else maxOf(0f, geometry.tops.last())
-        val followOffset = if (overflow.latestOnly) aligned else lyricScrollAnchor(groups, geometry, timeMs, height, aligned,
+        val solo = !immediate && !manual && !footerFocused && interludeBefore == null && active.indices.none { it != focusIndex && active[it] }
+        val anchor = if (overflow.latestOnly && !solo) aligned else lyricScrollAnchor(groups, geometry, timeMs, height, aligned,
             focus = focusIndex.takeIf { !footerFocused && interludeBefore == null })
+        val followOffset = if (solo)
+            lyricScrollLead(groups, geometry, focusIndex, timeMs, height, anchor, playbackRate)
+        else anchor
         val offset = if (manual) manualOffset.coerceIn(-height * .65f, maxOffset) else followOffset
         // Lyric reveal/collapse already animates its height and carries its displacement.
         // Interlude insertion/removal is a new scroll target: keep screen positions and
@@ -121,7 +117,7 @@ internal class ViewportMotion {
         if (!first && !seek && !immediate && previous != null) {
             fun lyricOffset(layout: LyricGeometry): Float {
                 val preferred = layout.lyricTops[focusIndex] + layout.mainHeights[focusIndex] * alignAnchor - height * alignPosition
-                return if (overflow.latestOnly) preferred else
+                return if (overflow.latestOnly && !solo) preferred else
                     lyricScrollAnchor(groups, layout, timeMs, height, preferred, focusIndex, includeInterlude = false)
             }
             val anchorShift = when {
@@ -148,12 +144,7 @@ internal class ViewportMotion {
         }
         val targets = FloatArray(groups.size) { geometry.tops[it] - offset }
         val free = BooleanArray(groups.size) { seeking || active[it] || manual }
-        val retaining = active.indices.any { it < focusIndex && active[it] }
-        val exitResponse = exitCohort.stiffnessScale(focusIndex, timeMs, rows.map { it.y }, targets,
-            height, !first && !seek && !immediate && !manual && !footerFocused && !retaining && playing != false && interludeBefore == null)
-        // Reframing several simultaneous voices is a gentle pan, not a rapid line exit.
-        val scrollStiffness = if (retaining) minOf(stiffness, 76f) else stiffness * exitResponse
-        val motionStiffness = if (seeking) 90f else scrollStiffness
+        val motionStiffness = if (seeking) 90f else 76f
         // A damping ratio of .72 gives one restrained rebound (about 4%) per line change.
         val motionDamping = if (seeking) 15f else sqrt(motionStiffness) * 1.44f
         rows.forEach { it.y.configure(motionStiffness, motionDamping) }
@@ -180,8 +171,9 @@ internal class ViewportMotion {
             state.opacity.value * state.visibility.value * overflow.rows[index].opacity > .01f
         } }
         val elapsed = (now - focusStamp) / 1e9f
+        val stagger = if (solo && !seeking) lyricStaggerSeconds(groups, focusIndex, height, playbackRate) else .045f
         staggerSpacing.update(rows.map { it.y }, targets, extents, motionFocus, elapsed, dt, height, free,
-            !first && !immediate && !manual && !footerFocused, layoutShifts)
+            !first && !immediate && !manual && !footerFocused, layoutShifts, stagger)
         val collapsing = overflow.rows.any { it.collapsing }
         val coupled = staggerSpacing.requiresCoupling || collapsing
         val bulkMotion = scrollSpring.update(geometry.tops, extents, rows.map { it.y }, focusIndex,
