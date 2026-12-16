@@ -343,7 +343,10 @@ internal class NativePlayerContent(val target: NativePlayerTarget,
             lyricsHidden = lyricsHidden,
             readSpectrum = {
                 val sample = runtime.clock.sample(presentation.trackKey)
-                if (!presentation.externalPlayback && sample.playing == true)
+                if (presentation.externalPlayback && sample.playing == true) {
+                    spectrum?.pause()
+                    runtime.externalSpectrum(presentation.trackKey)
+                } else if (sample.playing == true)
                     runCatching { spectrum?.read(sample.positionMs) }.getOrNull()
                 else {
                     spectrum?.pause()
@@ -364,8 +367,11 @@ internal class NativePlayerContent(val target: NativePlayerTarget,
                 else runCatching { actions?.volume() }.getOrNull()
             },
             onVolume = { runtime.changeVolume(presentation.trackKey, it) { value -> actions?.volume(value) } },
-            readMode = { if (presentation.externalPlayback) null else runCatching { actions?.mode() }.getOrNull() },
-            onMode = { mode -> runtime.localPlayerAction(presentation.trackKey) { actions?.mode(mode) } },
+            readMode = { if (presentation.externalPlayback) runtime.externalMode(presentation.trackKey) else runCatching { actions?.mode() }.getOrNull() },
+            onMode = { mode ->
+                if (presentation.externalPlayback) runtime.changeExternalMode(presentation.trackKey, mode)
+                else runtime.localPlayerAction(presentation.trackKey) { actions?.mode(mode) }
+            },
             pageMenu = { size ->
                 val menu = moreMenu
                 if (menu != null) key(presentation.trackKey) {
@@ -377,7 +383,12 @@ internal class NativePlayerContent(val target: NativePlayerTarget,
             },
             queue = { side, iconSize ->
                 val localQueue = queue
-                if (localQueue != null) NativePlayerPopup("播放列表", "queue", side, iconSize,
+                if (presentation.externalPlayback) NativePlayerPopup("播放列表", "queue", side, iconSize,
+                    runtime.hasExternalQueue(presentation.trackKey), options.reducedMotion,
+                    width = 480.dp, pinOpeningGlyph = true) {
+                    ExternalQueueContent(runtime, presentation.trackKey, options.reducedMotion)
+                }
+                else if (localQueue != null) NativePlayerPopup("播放列表", "queue", side, iconSize,
                     !presentation.externalPlayback, options.reducedMotion, width = 480.dp, pinOpeningGlyph = true) {
                     NativeQueueContent(localQueue, runtime, options.reducedMotion)
                 }

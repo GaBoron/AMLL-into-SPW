@@ -59,3 +59,19 @@ internal fun NativeQueueContent(host: NativePlayerQueue, runtime: AmllRuntime, r
         onMove = { original, request -> run { host.move(original, request) } },
         onClear = { original -> run { host.clear(original) } })
 }
+
+@Composable
+internal fun ExternalQueueContent(runtime: AmllRuntime, trackKey: String, reducedMotion: Boolean) {
+    var queue by remember(trackKey) { mutableStateOf<PlayerQueue?>(null) }
+    var failed by remember(trackKey) { mutableStateOf(false) }
+    LaunchedEffect(trackKey) {
+        while (true) {
+            queue = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { runtime.externalQueue(trackKey) }
+            failed = queue == null
+            kotlinx.coroutines.delay(800)
+        }
+    }
+    PlayerQueuePanel(queue, false, if (failed) "音源暂未返回队列" else null, reducedMotion, false,
+        onOrderChange = {}, onPlay = { runtime.playExternalEntry(trackKey, it) },
+        onRemove = null, onMove = { _, _ -> }, onClear = {})
+}

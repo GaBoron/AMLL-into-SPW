@@ -341,6 +341,25 @@ internal class AmllRuntime(val pluginId: String) : AutoCloseable {
         }
     }
 
+    private fun source(key: String) = externalTrack?.takeIf { presentation.value.trackKey == key && "${it.trackId}|" == key }
+
+    fun externalMode(key: String) = source(key)?.mode
+    fun hasExternalQueue(key: String) = source(key)?.queueAvailable == true
+    fun externalQueue(key: String) = source(key)?.let(external::queue)
+    fun externalSpectrum(key: String) = source(key)?.let(external::spectrum)
+
+    fun changeExternalMode(key: String, mode: String) = enqueue {
+        val track = source(key)?.takeIf { it.mode != null } ?: return@enqueue
+        val value = externalModes.values.indexOf(mode)
+        if (value >= 0) check(external.command(track, "mode", value.toLong())) { "音源未接受播放模式切换" }
+    }
+
+    fun playExternalEntry(key: String, token: String) = enqueue {
+        val track = source(key)?.takeIf { it.queueAvailable } ?: return@enqueue
+        if (token == "current") external.seek(track, 0)
+        else check(external.command(track, "queue", token.toLong())) { "队列已更新，请重新选择" }
+    }
+
     fun externalVolume(trackKey: String): Float? = externalTrack?.takeIf {
         presentation.value.trackKey == trackKey
     }?.let { it.volumePercent / 100f }

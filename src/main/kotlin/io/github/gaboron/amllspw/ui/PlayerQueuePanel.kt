@@ -67,7 +67,7 @@ private val queueRowShape = RoundedCornerShape(10.dp)
 internal fun PlayerQueuePanel(
     queue: PlayerQueue?, busy: Boolean, error: String?, reducedMotion: Boolean, showActual: Boolean,
     onOrderChange: (Boolean) -> Unit,
-    onPlay: (String) -> Unit, onRemove: (String) -> Unit,
+    onPlay: (String) -> Unit, onRemove: ((String) -> Unit)?,
     onMove: (List<PlayerQueueEntry>, PlayerQueueMove) -> Unit, onClear: (List<PlayerQueueEntry>) -> Unit,
 ) {
     val dark = LocalPlayerGlassDark.current
@@ -101,7 +101,7 @@ internal fun PlayerQueuePanel(
     Column(Modifier.fillMaxWidth().padding(horizontal = 6.dp)) {
         PlayerQueueHeader(queue?.original?.size, ink, reducedMotion, orderMotion.takeIf { random }, onOrderChange,
             onLocate = if (current >= 0) ({ locateRequest++ }) else null,
-            onClear = if (hasTracks) ({ clearOrder = queue?.original }) else null,
+            onClear = if (hasTracks && onRemove != null) ({ clearOrder = queue?.original }) else null,
             canLocate = drag == null, canClear = !busy && drag == null)
         AnimatedVisibility(
             visible = confirming != null,
@@ -150,7 +150,7 @@ internal fun PlayerQueuePanel(
                         }
                     } else {
                         QueueTrackList(body.entries(actual), body.current, list, ink, secondary, interactive = hasTracks,
-                            busy = busy, reorder = !body.random && body.original.size > 1, reducedMotion = reducedMotion,
+                            busy = busy, reorder = onRemove != null && !body.random && body.original.size > 1, reducedMotion = reducedMotion,
                             orderMoving = false, orderPhase = null, orderDirection = 0, drag = drag, onDrag = { drag = it },
                             locatePulse = locatePulse.asState(), onPlay = onPlay, onRemove = onRemove, onMove = onMove)
                     }
@@ -166,7 +166,7 @@ private fun QueueTrackList(
     interactive: Boolean, busy: Boolean, reorder: Boolean, reducedMotion: Boolean, orderMoving: Boolean,
     orderPhase: State<Float>?, orderDirection: Int, drag: PlayerQueueDrag?, onDrag: (PlayerQueueDrag?) -> Unit,
     locatePulse: State<Float>,
-    onPlay: (String) -> Unit, onRemove: (String) -> Unit, onMove: (List<PlayerQueueEntry>, PlayerQueueMove) -> Unit,
+    onPlay: (String) -> Unit, onRemove: ((String) -> Unit)?, onMove: (List<PlayerQueueEntry>, PlayerQueueMove) -> Unit,
 ) {
     val canReorder = interactive && reorder && !busy
     val activeDrag = drag?.takeIf { canReorder && entries.getOrNull(it.from)?.id == it.entry.id }
@@ -252,7 +252,7 @@ private fun QueueTrackList(
                     val modifier = placement.then(slide).graphicsLayer { translationY = scrollShift(index) }
                     QueueRow(entry, index, current == entry.id, ink, secondary, modifier,
                         reorder = reorder, enabled = rowActions, reducedMotion = reducedMotion, locatePulse = locatePulse,
-                        onPlay = { onPlay(entry.id) }, onRemove = { onRemove(entry.id) },
+                        onPlay = { onPlay(entry.id) }, onRemove = onRemove?.let { remove -> { remove(entry.id) } },
                         moveUp = { queueMoveAt(entries, entry.id, index - 1)?.let { onMove(entries, it) } },
                         moveDown = { queueMoveAt(entries, entry.id, index + 2)?.let { onMove(entries, it) } },
                         canMoveUp = rowActions && canReorder && index > 0,
@@ -319,7 +319,7 @@ private fun QueueLabelButton(label: String, ink: Color, enabled: Boolean = true,
 private fun QueueRow(entry: PlayerQueueEntry, index: Int, current: Boolean,
     ink: Color, secondary: Color, modifier: Modifier, reorder: Boolean, enabled: Boolean,
     reducedMotion: Boolean, locatePulse: State<Float>,
-    onPlay: () -> Unit, onRemove: () -> Unit, moveUp: () -> Unit, moveDown: () -> Unit,
+    onPlay: () -> Unit, onRemove: (() -> Unit)?, moveUp: () -> Unit, moveDown: () -> Unit,
     canMoveUp: Boolean, canMoveDown: Boolean) {
     val playingFill by animateFloatAsState(if (current) .115f else 0f,
         if (reducedMotion) snap() else tween(180), label = "Playing row highlight")
@@ -352,7 +352,7 @@ private fun QueueRow(entry: PlayerQueueEntry, index: Int, current: Boolean,
                     maxLines = 1, overflow = TextOverflow.Ellipsis)
             }
         }
-        Box(Modifier.size(44.dp, queueRowHeight).queueControl(ink, enabled)
+        if (onRemove != null) Box(Modifier.size(44.dp, queueRowHeight).queueControl(ink, enabled)
             .clickable(enabled = enabled, role = Role.Button, onClick = onRemove)
             .semantics { contentDescription = "移除 $label" }, contentAlignment = Alignment.Center) {
             Canvas(Modifier.size(12.dp)) {

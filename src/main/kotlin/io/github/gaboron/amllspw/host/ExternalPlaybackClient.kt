@@ -1,6 +1,9 @@
 package io.github.gaboron.amllspw.host
 
 import io.github.gaboron.amllspw.interop.PlaybackIdentity
+import io.github.gaboron.amllspw.spectrum.SpectrumFrame
+import io.github.gaboron.amllspw.ui.PlayerQueue
+import io.github.gaboron.amllspw.ui.PlayerQueueEntry
 import java.lang.management.ManagementFactory
 import java.net.URI
 import java.net.HttpURLConnection
@@ -22,6 +25,9 @@ internal class ExternalPlaybackClient(private val server: MBeanServer = Manageme
         val updated = value.number("updatedAtNanos")
         if (updated != 0L && System.nanoTime() - updated !in 0L..15_000_000_000L) return null
         ExternalPlayback(
+            mode = externalModes[value.text("playbackMode")],
+            queueAvailable = value.containsKey("queueAvailable") && value["queueAvailable"] == true,
+            spectrumAvailable = value.containsKey("spectrumAvailable") && value["spectrumAvailable"] == true,
             sourceName = source, activatedAtNanos = value.number("activatedAtNanos"),
             provider = value.text("provider"), sessionId = value.text("sessionId"),
             lyricsRevision = if (value.containsKey("lyricsRevision")) (value["lyricsRevision"] as? Number)?.toLong() else null,
@@ -114,11 +120,56 @@ internal class ExternalPlaybackClient(private val server: MBeanServer = Manageme
         } else false
     }.getOrDefault(false)
 
+    fun command(track: ExternalPlayback, command: String, value: Long): Boolean = runCatching {
+        if (snapshot()?.identity != track.identity) return false
+        server.invoke(track.sourceName, "control", arrayOf<Any>(track.sessionId, track.trackRevision,
+            track.uri, command, value), CONTROL_SIGNATURE) == true
+    }.getOrDefault(false)
+
+    private fun read(track: ExternalPlayback, name: String) = runCatching {
+        server.invoke(track.sourceName, name, arrayOf<Any>(track.sessionId, track.trackRevision, track.uri),
+            arrayOf("java.lang.String", "long", "java.lang.String")) as? Array<*>
+    }.getOrNull()
+
+    fun spectrum(track: ExternalPlayback): SpectrumFrame? =
+        if (track.spectrumAvailable && track.playing) decodeSpectrum(read(track, "spectrum")) else null
+
+    fun queue(track: ExternalPlayback): PlayerQueue? {
+        if (!track.queueAvailable) return null
+        val rows = decodeQueue(read(track, "queue")) ?: return null
+        val entries = listOf(PlayerQueueEntry("current", track.title, track.artist)) + rows
+        return PlayerQueue(entries, emptyList(), "current", random = false)
+    }
+
     private companion object {
         val SOURCES = ObjectName("dev.gaboron.spw:type=ExternalPlayback,version=1,*")
         val CONTROL_SIGNATURE = arrayOf("java.lang.String", "long", "java.lang.String", "java.lang.String", "long")
         val SEEK_IDENTITY_SIGNATURE = arrayOf("java.lang.String", "long", "java.lang.String", "long")
         val SEEK_SIGNATURE = arrayOf("java.lang.String", "long")
+    }
+}
+
+internal val externalModes = linkedMapOf("sequential" to "CircleEnd", "repeatAll" to "Circle",
+    "repeatOne" to "RepeatOne", "shuffle" to "Random")
+
+internal fun decodeSpectrum(data: Array<*>?): SpectrumFrame? {
+    if (data == null || data.size !in 2..3) return null
+    val rate = (data[0] as? Int)?.takeIf { it in 8000..384000 } ?: return null
+    fun bins(index: Int) = (data.getOrNull(index) as? FloatArray)?.takeIf { samples ->
+        samples.size in 16..32768 && samples.all { it.isFinite() && it >= 0 }
+    }?.copyOf()
+    return SpectrumFrame(bins(1) ?: return null, rate, bins(2))
+}
+
+internal fun decodeQueue(rows: Array<*>?): List<PlayerQueueEntry>? {
+    if (rows == null || rows.size > 500) return null
+    val tokens = mutableSetOf<Long>()
+    return rows.map { raw ->
+        val row = raw as? Array<*> ?: return null
+        val token = (row.getOrNull(0) as? String)?.toLongOrNull() ?: return null
+        if (token <= 0 || !tokens.add(token)) return null
+        PlayerQueueEntry(token.toString(), (row.getOrNull(1) as? String)?.take(512) ?: return null,
+            (row.getOrNull(2) as? String)?.take(512) ?: return null)
     }
 }
 
@@ -129,6 +180,7 @@ internal data class ExternalPlayback(
     val durationMs: Long, val positionMs: Long, val sampledAtNanos: Long, val playing: Boolean,
     val volumePercent: Int, val playbackSpeed: Double,
     val lyricsRevision: Long?, val lyrics: ExternalLyrics? = null,
+    val mode: String? = null, val queueAvailable: Boolean = false, val spectrumAvailable: Boolean = false,
 ) {
     val identity = PlaybackIdentity.External(sourceName, provider, sessionId, trackRevision, uri)
     val trackId = "external:" + listOf(sourceName.canonicalName, provider, sessionId, trackRevision.toString(), uri)
