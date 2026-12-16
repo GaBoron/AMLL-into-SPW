@@ -24,6 +24,7 @@ internal fun verifyFooterProtocol() {
     val firstSource = ObjectName("dev.gaboron.spw:type=ExternalPlayback,version=1,provider=example.player")
     val secondSource = ObjectName("dev.gaboron.spw:type=ExternalPlayback,version=1,provider=another.player")
     val firstTrack = PlaybackIdentity.External(firstSource, "example.player", "session-1", 3, "urn:example:track:123")
+    verifyLyricPolling(firstTrack)
     val source = PlaybackSource(firstTrack)
     val local = PlaybackIdentity.Host(TrackIdentity("local-id", "music/album/../song.flac"))
     var host: PlaybackIdentity.Host? = local
@@ -173,6 +174,7 @@ internal fun verifyConcurrentFooterUpdate() {
 internal interface RegressionPlaybackSourceMBean {
     fun getProtocolVersion(): Int
     fun getSnapshot(): CompositeData
+    fun getLyrics(): CompositeData
 }
 
 private class PlaybackSource(
@@ -184,7 +186,22 @@ private class PlaybackSource(
 
     override fun getProtocolVersion() = 1
 
+    var snapshots = 0
+    var reads = 0
+    var revision = 1L
+    var advertise = false
+    var onRead: () -> Unit = {}
+
+    override fun getLyrics(): CompositeData {
+        reads++
+        val data = composite(linkedMapOf("sessionId" to track.sessionId, "trackRevision" to track.trackRevision,
+            "uri" to track.uri, "revision" to revision, "content" to "lyrics-$revision"))
+        onRead()
+        return data
+    }
+
     override fun getSnapshot(): CompositeData {
+        snapshots++
         val values = linkedMapOf(
             "active" to active,
             "playing" to false,
@@ -195,6 +212,11 @@ private class PlaybackSource(
             "trackRevision" to track.trackRevision,
             "uri" to track.uri,
         )
+        if (advertise) values["lyricsRevision"] = revision
+        return composite(values)
+    }
+
+    private fun composite(values: Map<String, Any>): CompositeData {
         val names = values.keys.toTypedArray()
         val types = values.values.map {
             when (it) {
@@ -204,5 +226,32 @@ private class PlaybackSource(
             }
         }.toTypedArray()
         return CompositeDataSupport(CompositeType("Snapshot", "Playback snapshot", names, names, types), values)
+    }
+}
+
+private fun verifyLyricPolling(track: PlaybackIdentity.External) {
+    val server = MBeanServerFactory.newMBeanServer()
+    val client = ExternalPlaybackClient(server)
+    val source = PlaybackSource(track)
+    server.registerMBean(StandardMBean(source, RegressionPlaybackSourceMBean::class.java), track.endpoint)
+    for (advertise in listOf(false, true)) {
+        source.advertise = advertise
+        var current = client.snapshot()
+        fun poll() = client.poll(current) { current = it }
+        poll()
+        source.snapshots = 0
+        source.reads = 0
+        repeat(60) { poll() }
+        check(source.snapshots == (if (advertise) 60 else 120))
+        check(source.reads == (if (advertise) 0 else 60))
+        val before = source.reads
+        source.revision++
+        poll()
+        check(source.reads == before + 1 && current?.lyrics?.content == "lyrics-${source.revision}")
+        source.revision++
+        source.onRead = { source.track = track.copy(trackRevision = track.trackRevision + 1) }
+        client.poll(current) { error("Published an obsolete lyric payload") }
+        source.onRead = {}
+        source.track = track
     }
 }

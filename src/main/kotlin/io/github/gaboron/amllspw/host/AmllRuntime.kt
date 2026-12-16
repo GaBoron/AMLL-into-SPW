@@ -60,7 +60,6 @@ internal class AmllRuntime(val pluginId: String) : AutoCloseable {
     val clock = PlaybackClock()
     private val external = ExternalPlaybackClient()
     @Volatile private var externalTrack: ExternalPlayback? = null
-    private var externalLyricsRevision = -1L
     private val local = LocalLyricsReader()
     private val externalArtwork = ExternalArtworkLoader()
     private val covers = CoverPaletteReader { id ->
@@ -99,30 +98,25 @@ internal class AmllRuntime(val pluginId: String) : AutoCloseable {
         // Poll track identity in the background so raw TTML still takes precedence in that case.
         worker.scheduleWithFixedDelay({
             if (!closed) runCatching {
-                val previous = externalTrack
-                val next = external.snapshot()
-                externalTrack = next
-                if (next == null && previous != null) externalArtwork.cancel()
-                val media = currentMediaItem()
-                if (media == null) clear() else {
-                    val changed = next?.identity != previous?.identity
-                    val metadataChanged = next != null && previous != null &&
-                        (next.title != previous.title || next.artist != previous.artist || next.album != previous.album ||
-                            next.durationMs != previous.durationMs || next.coverUrl != previous.coverUrl)
-                    select(media, reload = changed || metadataChanged)
-                    if (next != null) {
-                        val trackKey = mediaKey(media)
-                        clock.sync(trackKey, next.currentPosition(), knownRate = next.playbackSpeed)
-                        if (changed || previous?.playing != next.playing) clock.playing(trackKey, next.playing)
-                        val lyricsRevision = external.lyrics(next)?.revision ?: -1L
-                        if (changed || lyricsRevision != externalLyricsRevision) {
-                            externalLyricsRevision = lyricsRevision
-                            refreshDocument(media, hostUpdated = true)
-                        }
-                    }
-                }
+                external.poll(externalTrack) { updatePlayback(it) }
             }.onFailure { System.err.println("AMLL: 当前歌曲读取失败: ${it.message}") }
         }, 0, 1_000, TimeUnit.MILLISECONDS)
+    }
+
+    private fun updatePlayback(next: ExternalPlayback?, forceLyrics: Boolean = false) {
+        val previous = externalTrack
+        externalTrack = next
+        if (next == null && previous != null) externalArtwork.cancel()
+        val media = currentMediaItem() ?: return clear()
+        val changed = next?.identity != previous?.identity
+        val artworkChanged = next?.coverUrl != previous?.coverUrl
+        val lyricsChanged = next != null && (changed || next.lyrics?.revision != previous?.lyrics?.revision)
+        select(media, reload = changed || artworkChanged, lyricsUpdated = forceLyrics || lyricsChanged)
+        if (next != null) {
+            val trackKey = mediaKey(media)
+            clock.sync(trackKey, next.currentPosition(), knownRate = next.playbackSpeed)
+            if (changed || previous?.playing != next.playing) clock.playing(trackKey, next.playing)
+        }
     }
 
     fun trackChanged(media: PlaybackExtensionPoint.MediaItem) {
@@ -179,9 +173,8 @@ internal class AmllRuntime(val pluginId: String) : AutoCloseable {
 
     fun lyricsChanged() = enqueue {
         // Resolve current identity before associating an unkeyed host lyric callback with a song.
-        val media = currentMediaItem() ?: return@enqueue clear()
-        select(media)
-        refreshDocument(media, hostUpdated = true)
+        if (externalTrack != null) external.poll(externalTrack) { updatePlayback(it, forceLyrics = true) }
+        else select(currentMediaItem() ?: return@enqueue clear(), lyricsUpdated = true)
     }
 
     fun positionChanged(position: Long, seek: Boolean = false) = enqueue {
@@ -392,7 +385,8 @@ internal class AmllRuntime(val pluginId: String) : AutoCloseable {
         if (closed) null else currentMediaItem()?.let(::identityFor)
     }.getOrNull()
 
-    private fun select(media: PlaybackExtensionPoint.MediaItem, reload: Boolean = false) {
+    private fun select(media: PlaybackExtensionPoint.MediaItem, reload: Boolean = false,
+        lyricsUpdated: Boolean = false) {
         val next = mediaKey(media)
         if (mutableMix.value?.contains(next) == false) clearMix()
         if (mutableMix.value?.isIncoming(next) == true) {
@@ -413,9 +407,9 @@ internal class AmllRuntime(val pluginId: String) : AutoCloseable {
                 it.albumArtist != media.albumArtist || it.duration != media.duration
         } == true
         if (initialized && next == key && !reload && !metadataChanged) {
-            if (languages != audioLanguages || hostLyricsAvailability.awaitingConfirmation) {
+            if (lyricsUpdated || languages != audioLanguages || hostLyricsAvailability.awaitingConfirmation) {
                 audioLanguages = languages
-                refreshDocument(media)
+                refreshDocument(media, hostUpdated = lyricsUpdated || externalTrack != null)
             } else refreshFooter()
             return
         }
@@ -449,7 +443,7 @@ internal class AmllRuntime(val pluginId: String) : AutoCloseable {
         if (closed) return
         // A fast cover decode can finish while local lyrics are read; publish both together.
         if (artwork.isDone) applyCover(media, next, artworkKey, artwork.getNow(null))
-        refreshDocument(media)
+        refreshDocument(media, hostUpdated = lyricsUpdated || externalTrack != null)
     }
 
     private fun applyCover(media: PlaybackExtensionPoint.MediaItem, trackKey: String, artworkKey: String,
@@ -470,7 +464,7 @@ internal class AmllRuntime(val pluginId: String) : AutoCloseable {
             currentIdentity()?.matches(identityFor(media)) != true) return
         val options = preferences.options.value
         val received = inbox.current(identityFor(media))
-        val remoteLyrics = externalTrack?.let(external::lyrics)
+        val remoteLyrics = externalTrack?.lyrics
         val native = if (received?.selected == true) received.document else localDocument ?: received?.document
         val followsHost = externalTrack == null && native == null
         val original = when {

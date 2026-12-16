@@ -24,6 +24,7 @@ internal class ExternalPlaybackClient(private val server: MBeanServer = Manageme
         ExternalPlayback(
             sourceName = source, activatedAtNanos = value.number("activatedAtNanos"),
             provider = value.text("provider"), sessionId = value.text("sessionId"),
+            lyricsRevision = if (value.containsKey("lyricsRevision")) (value["lyricsRevision"] as? Number)?.toLong() else null,
             revision = value.number("revision"), trackRevision = value.number("trackRevision"),
             uri = value.text("uri"), title = value.text("title"), artist = value.text("artist"),
             album = value.text("album"), coverUrl = value.text("coverUrl"),
@@ -36,10 +37,22 @@ internal class ExternalPlaybackClient(private val server: MBeanServer = Manageme
         ).takeIf { it.provider.isNotBlank() && it.sessionId.isNotBlank() && it.uri.isNotBlank() }
     }.getOrNull()
 
-    fun lyrics(track: ExternalPlayback): ExternalLyrics? = runCatching {
-        if (snapshot()?.identity != track.identity) return null
+    /** The initial selection doubles as the pre-read identity check. Discard a raced poll entirely. */
+    fun poll(previous: ExternalPlayback?, accept: (ExternalPlayback?) -> Unit) {
+        val track = snapshot() ?: return accept(null)
+        if (previous?.identity == track.identity && track.lyricsRevision != null &&
+            track.lyricsRevision == previous.lyrics?.revision) {
+            return accept(track.copy(lyrics = previous.lyrics))
+        }
+        val lyrics = readLyrics(track)
+        val current = snapshot() ?: return
+        if (current.identity != track.identity || current.lyricsRevision != track.lyricsRevision) return
+        if (lyrics != null && current.lyricsRevision != null && current.lyricsRevision != lyrics.revision) return
+        accept(current.copy(lyrics = lyrics))
+    }
+
+    private fun readLyrics(track: ExternalPlayback): ExternalLyrics? = runCatching {
         val value = server.getAttribute(track.sourceName, "Lyrics") as? CompositeData ?: return null
-        if (snapshot()?.identity != track.identity) return null
         if (value.text("sessionId") != track.sessionId || value.number("trackRevision") != track.trackRevision ||
             value.text("uri") != track.uri) return null
         if (value.text("content").length > 2_000_000 || value.text("spl").length > 2_000_000) return null
@@ -115,6 +128,7 @@ internal data class ExternalPlayback(
     val uri: String, val title: String, val artist: String, val album: String, val coverUrl: String,
     val durationMs: Long, val positionMs: Long, val sampledAtNanos: Long, val playing: Boolean,
     val volumePercent: Int, val playbackSpeed: Double,
+    val lyricsRevision: Long?, val lyrics: ExternalLyrics? = null,
 ) {
     val identity = PlaybackIdentity.External(sourceName, provider, sessionId, trackRevision, uri)
     val trackId = "external:" + listOf(sourceName.canonicalName, provider, sessionId, trackRevision.toString(), uri)
