@@ -122,7 +122,7 @@ internal class AmllRuntime(val pluginId: String) : AutoCloseable {
     fun trackChanged(media: PlaybackExtensionPoint.MediaItem) {
         if (closed || external.snapshot() != null) return
         // Begin the artwork request at the before-load notification, ahead of queued lyric IO.
-        covers.load(media.id)
+        covers.load(media.id, refresh = true)
         enqueue {
             val current = currentMediaItem() ?: return@enqueue clear()
             select(current, reload = current.id == media.id && current.path == media.path)
@@ -429,8 +429,7 @@ internal class AmllRuntime(val pluginId: String) : AutoCloseable {
         publishLyrics(base.copy(
             title = media.title, artist = media.artist, album = media.album, albumArtist = media.albumArtist,
             durationMs = media.duration.coerceAtLeast(0),
-            artwork = colors?.artwork, backgroundArtwork = colors?.backgroundArtwork,
-            enhancedBackgroundArtwork = colors?.enhancedBackgroundArtwork,
+            artwork = colors?.artwork, flowArtwork = colors?.flowArtwork,
             animatedCover = animatedCoverFor(media),
             artworkLoading = !ready, externalPlayback = externalTrack != null,
             transportAvailable = externalTrack?.let(external::supportsTransport) ?: true,
@@ -453,8 +452,7 @@ internal class AmllRuntime(val pluginId: String) : AutoCloseable {
             (externalTrack?.artworkKey ?: media.id) == artworkKey &&
             currentIdentity()?.matches(identityFor(media)) == true)
             mutablePresentation.value = current.copy(palette = colors?.palette ?: current.palette,
-                artwork = colors?.artwork, backgroundArtwork = colors?.backgroundArtwork, artworkLoading = false,
-                enhancedBackgroundArtwork = colors?.enhancedBackgroundArtwork,
+                artwork = colors?.artwork, flowArtwork = colors?.flowArtwork, artworkLoading = false,
                 lyricColor = colors?.lyric ?: 0xffffffff.toInt(),
                 lyricGlowColor = colors?.glow ?: 0xffffffff.toInt())
     }

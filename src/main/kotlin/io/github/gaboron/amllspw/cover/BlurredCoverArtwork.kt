@@ -46,3 +46,12 @@ internal fun blurredCoverArtwork(artwork: ImageBitmap, enhanced: Boolean = false
         }
     }
 }
+
+/** Shared by tracks with identical artwork. Only the visible flow mode requests a texture. */
+internal class FlowArtwork(private val source: ImageBitmap) {
+    private val standard = lazy { blurredCoverArtwork(source) }
+    private val enhanced = lazy { blurredCoverArtwork(source, enhanced = true) }
+    private fun texture(full: Boolean) = if (full) enhanced else standard
+    fun cached(full: Boolean) = texture(full).takeIf { it.isInitialized() }?.value
+    fun prepare(full: Boolean) = texture(full).value
+}

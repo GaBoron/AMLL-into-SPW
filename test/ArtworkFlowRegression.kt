@@ -7,10 +7,11 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.toComposeImageBitmap
 import androidx.compose.ui.input.pointer.PointerEventType
-import io.github.gaboron.amllspw.cover.blurredCoverArtwork
+import io.github.gaboron.amllspw.cover.FlowArtwork
 import io.github.gaboron.amllspw.cover.component
 import io.github.gaboron.amllspw.cover.inkContrast
 import io.github.gaboron.amllspw.cover.inkLuminance
+import io.github.gaboron.amllspw.host.CoverPaletteReader
 import io.github.gaboron.amllspw.timeline.PlaybackClock
 import io.github.gaboron.amllspw.ui.ArtworkFlowFluid
 import io.github.gaboron.amllspw.ui.ArtworkFlowRenderer
@@ -39,8 +40,7 @@ internal fun verifyArtworkFlow() {
         }, 0, width)
     }.toComposeImageBitmap()
     val cover = LyricsPresentation(trackKey = "wide cover",
-        backgroundArtwork = blurredCoverArtwork(source),
-        enhancedBackgroundArtwork = blurredCoverArtwork(source, enhanced = true),
+        flowArtwork = FlowArtwork(source).apply { prepare(false); prepare(true) },
         lyricGlowColor = 0xffed2850.toInt())
     val enhanced = mutableStateOf(false)
     val reducedMotion = mutableStateOf(true)
@@ -91,6 +91,7 @@ internal fun verifyArtworkFlow() {
     } finally {
         scene.close()
     }
+    verifySharedFlowArtwork()
     verifyMouseDisturbance(cover)
     verifyFluidCarriesColor()
     verifyFluidUsesLocalColors(cover)
@@ -345,4 +346,25 @@ private fun verifyPortraitSpectrum(cover: LyricsPresentation) {
         scene.close()
     }
     check(starts == 2 && stops == starts)
+}
+
+private fun verifySharedFlowArtwork() {
+    val image = BufferedImage(512, 512, BufferedImage.TYPE_INT_RGB)
+    fun encode() = java.io.ByteArrayOutputStream().use {
+        javax.imageio.ImageIO.write(image, "png", it)
+        it.toByteArray()
+    }
+    var bytes = encode()
+    CoverPaletteReader { java.util.concurrent.CompletableFuture.completedFuture(bytes.copyOf()) }.use { reader ->
+        val first = checkNotNull(reader.load("song-0").get())
+        repeat(31) { check(reader.load("song-${it + 1}").get() === first) }
+        val flow = first.flowArtwork
+        check(flow.cached(false) == null && flow.cached(true) == null)
+        val texture = flow.prepare(false)
+        check(texture.width == 256 && texture.height == 256 && flow.cached(true) == null)
+        check(reader.load("song-2").get()?.flowArtwork?.prepare(false) === texture)
+        image.setRGB(0, 0, 0xff123456.toInt())
+        bytes = encode()
+        check(reader.load("song-2", refresh = true).get()?.artwork !== first.artwork)
+    }
 }

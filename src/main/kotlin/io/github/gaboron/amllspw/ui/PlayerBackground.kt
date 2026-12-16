@@ -13,7 +13,7 @@ import androidx.compose.ui.graphics.drawscope.drawIntoCanvas
 import androidx.compose.ui.graphics.skiaCanvas
 import androidx.compose.ui.graphics.toArgb
 import io.github.gaboron.amllspw.cover.ImmersiveInk
-import io.github.gaboron.amllspw.cover.blurredCoverArtwork
+import io.github.gaboron.amllspw.cover.FlowArtwork
 import io.github.gaboron.amllspw.cover.immersiveInkFamilies
 import io.github.gaboron.amllspw.cover.immersivePagePalette
 import io.github.gaboron.amllspw.timeline.PlaybackClock
@@ -24,7 +24,7 @@ internal const val FLOW_LUMINANCE_LIMIT = 0.13
 // Include room for sRGB quantization and the shader's inexpensive luminance approximation.
 private val flowBackdropBounds = listOf(intArrayOf(0xff000000.toInt(), 0xff686868.toInt()))
 
-private data class FlowCover(val standard: ImageBitmap?, val enhanced: ImageBitmap?, val palette: List<Int>)
+private data class FlowCover(val texture: ImageBitmap?, val palette: List<Int>)
 
 @Composable
 internal fun rememberFlowInk(presentation: LyricsPresentation, colored: Boolean, videoAccent: Int? = null): ImmersiveInk {
@@ -49,24 +49,19 @@ internal fun PlayerBackground(
 ) {
     val readPlayback by rememberUpdatedState(onPlayback)
     val activePointer by rememberUpdatedState(pointer)
-    val requestedCover = FlowCover(presentation.backgroundArtwork, presentation.enhancedBackgroundArtwork, presentation.palette)
-    var cover by remember {
-        mutableStateOf(if (videoPoster == null && !coverPending) requestedCover else FlowCover(null, null, emptyList()))
-    }
-    LaunchedEffect(requestedCover, presentation.artworkLoading, videoPoster, coverPending) {
-        if (coverPending) return@LaunchedEffect
-        if (videoPoster != null) {
-            // Keep the outgoing field until the new poster's textures are ready.
-            cover = withContext(Dispatchers.Default) {
-                val standard = runCatching { blurredCoverArtwork(videoPoster) }.getOrNull()
-                val enhanced = runCatching { blurredCoverArtwork(videoPoster, enhanced = true) }.getOrNull()
-                FlowCover(standard, enhanced, emptyList())
-            }
-        } else if (!presentation.artworkLoading) {
-            cover = requestedCover
+    val source = if (videoPoster != null) remember(videoPoster) { FlowArtwork(videoPoster) } else presentation.flowArtwork
+    val palette = if (videoPoster == null) presentation.palette else emptyList()
+    var cover by remember { mutableStateOf(FlowCover(source?.cached(enhancedFlow), palette)) }
+    VisiblePlayerEffect(source, palette, enhancedFlow, presentation.artworkLoading, coverPending) {
+        if (coverPending || (videoPoster == null && presentation.artworkLoading)) return@VisiblePlayerEffect
+        // Retain the outgoing texture until the next one is ready, including during a mode switch.
+        val texture = source?.cached(enhancedFlow) ?: source?.let {
+            withContext(Dispatchers.Default) { runCatching { it.prepare(enhancedFlow) }.getOrNull() }
         }
+        cover = FlowCover(texture, palette)
     }
-    val artwork = if (enhancedFlow) cover.enhanced ?: cover.standard else cover.standard
+    val artwork = if (coverPending || (videoPoster == null && presentation.artworkLoading)) cover.texture
+        else source?.cached(enhancedFlow) ?: cover.texture
     val effect = ArtworkFlowRenderer.shader.rememberValue()
     val flow = remember(effect) { effect?.let { runCatching { ArtworkFlowRenderer(it) }.getOrNull() } }
     val fallbackColors = if (flow == null) List(4) { index ->

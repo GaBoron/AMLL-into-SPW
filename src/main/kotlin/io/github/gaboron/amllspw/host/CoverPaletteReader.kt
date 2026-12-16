@@ -2,7 +2,9 @@ package io.github.gaboron.amllspw.host
 
 import com.xuncorp.spw.workshop.api.WorkshopApi
 import io.github.gaboron.amllspw.cover.CoverLyricColor
-import io.github.gaboron.amllspw.cover.blurredCoverArtwork
+import io.github.gaboron.amllspw.cover.FlowArtwork
+import java.security.MessageDigest
+import java.util.HexFormat
 import java.util.concurrent.CompletableFuture
 import java.util.concurrent.CompletionStage
 import java.util.concurrent.Executors
@@ -18,8 +20,9 @@ internal class CoverPaletteReader(
     private val cover: (String) -> CompletionStage<ByteArray?> = { WorkshopApi.library.getCoverById(it) },
 ) : AutoCloseable {
     data class Colors(val palette: List<Int>, val lyric: Int, val glow: Int = lyric,
-        val artwork: ImageBitmap? = null, val backgroundArtwork: ImageBitmap? = null,
-        val enhancedBackgroundArtwork: ImageBitmap? = null)
+        val artwork: ImageBitmap, val fingerprint: String) {
+        val flowArtwork = FlowArtwork(artwork)
+    }
 
     private val decoder = Executors.newSingleThreadExecutor { r -> Thread(r, "amll-cover-colors").apply { isDaemon = true } }
     private val cache = object : LinkedHashMap<String, Colors?>(32, .75f, true) {
@@ -29,10 +32,10 @@ internal class CoverPaletteReader(
     private var closed = false
 
     @Synchronized
-    fun load(trackId: String): CompletableFuture<Colors?> {
+    fun load(trackId: String, refresh: Boolean = false): CompletableFuture<Colors?> {
         if (closed || trackId.isBlank()) return CompletableFuture.completedFuture(null)
-        if (cache.containsKey(trackId)) return CompletableFuture.completedFuture(cache[trackId])
         pending[trackId]?.let { return it }
+        if (!refresh && cache.containsKey(trackId)) return CompletableFuture.completedFuture(cache[trackId])
         val result = CompletableFuture<Colors?>()
         pending[trackId] = result
         runCatching {
@@ -56,6 +59,8 @@ internal class CoverPaletteReader(
     }
 
     private fun decode(bytes: ByteArray): Colors? {
+        val fingerprint = HexFormat.of().formatHex(MessageDigest.getInstance("SHA-256").digest(bytes))
+        synchronized(this) { cache.values.firstOrNull { it?.fingerprint == fingerprint }?.let { return it } }
         val image = ImageIO.read(bytes.inputStream()) ?: return null
         val palette = listOf(.2 to .2, .75 to .25, .25 to .75, .7 to .7).map { (x, y) ->
             val pixel = image.getRGB((image.width * x).toInt().coerceIn(0, image.width - 1), (image.height * y).toInt().coerceIn(0, image.height - 1))
@@ -74,9 +79,7 @@ internal class CoverPaletteReader(
             graphics.drawImage(image, 0, 0, thumbnail.width, thumbnail.height, null)
         } finally { graphics.dispose() }
         val artwork = thumbnail.toComposeImageBitmap()
-        val background = runCatching { blurredCoverArtwork(artwork) }.getOrNull()
-        val enhancedBackground = runCatching { blurredCoverArtwork(artwork, enhanced = true) }.getOrNull()
-        return Colors(palette, accent.foreground, accent.glow, artwork, background, enhancedBackground)
+        return Colors(palette, accent.foreground, accent.glow, artwork, fingerprint)
     }
 
     override fun close() {

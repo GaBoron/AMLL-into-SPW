@@ -124,7 +124,7 @@ private fun verifyPlayerCaptionPolarity() {
         val cover = BufferedImage(96, 96, BufferedImage.TYPE_INT_RGB).apply {
             setRGB(0, 0, width, height, IntArray(width * height) { color }, 0, width)
         }.toComposeImageBitmap()
-        return LyricsPresentation(trackKey = key, title = key, artist = "Artist", artwork = cover, backgroundArtwork = cover)
+        return LyricsPresentation(trackKey = key, title = key, artist = "Artist", artwork = cover)
     }
     val bright = track("Bright cover", 0xfff4efdd.toInt())
     val dark = track("Dark cover", 0xff170d25.toInt())
@@ -389,7 +389,7 @@ private fun verifyRapidPlayerSkips() {
     }
     fun track(index: Int, loading: Boolean = false) = LyricsPresentation(trackKey = "track-$index",
         title = "Track $index", artist = "Artist", durationMs = 230_000L + index * 1_000L,
-        artwork = covers[index], backgroundArtwork = covers[index], artworkLoading = loading)
+        artwork = covers[index], artworkLoading = loading)
     val current = mutableStateOf(track(0))
     val marker = Color.Magenta
     val scene = ImageComposeScene(width = 640, height = 360) {
