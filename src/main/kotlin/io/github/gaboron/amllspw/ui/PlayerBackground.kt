@@ -9,6 +9,7 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ImageBitmap
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.drawscope.drawIntoCanvas
 import androidx.compose.ui.graphics.skiaCanvas
 import androidx.compose.ui.graphics.toArgb
@@ -78,16 +79,24 @@ internal fun PlayerBackground(
         var start = Long.MIN_VALUE
         val initial = seconds
         val motion = ArtworkMotionClock()
+        val cadence = FlowCadence()
+        var phase = flowSeconds
         while (true) withFrameNanos { now ->
             if (start == Long.MIN_VALUE) start = now
+            val pointerActive = activePointer?.visible == true
+            val due = cadence.due(now)
+            if (!due && activePointer == null) return@withFrameNanos
             val delta = motion.advance(now, if (enhancedFlow) readPlayback else null)
             activePointer?.advance(motion.elapsed.toFloat())
-            flowSeconds += if (enhancedFlow) delta * ArtworkMotionClock.FLOW_PLAYING else delta
+            phase += if (enhancedFlow) delta * ArtworkMotionClock.FLOW_PLAYING else delta
+            if (!due && !pointerActive && activePointer?.visible != true)
+                return@withFrameNanos
+            flowSeconds = phase
             seconds = initial + (now - start) / 1_000_000_000f
         }
     }
     DisposableEffect(flow) { onDispose { flow?.close() } }
-    Canvas(Modifier.fillMaxSize()) {
+    Canvas(Modifier.fillMaxSize().graphicsLayer()) {
         val expansion = (bassSpectrum?.bassExpansion() ?: 0f) * .085f
         if (flow == null) {
             drawFluidBackground(fallbackColors.map { it.toArgb() }, flowSeconds.toFloat(), expansion)

@@ -31,3 +31,15 @@ internal class ArtworkMotionClock {
         private const val FLOW_PAUSED = .36
     }
 }
+
+/** Pace only the background, retaining fractional frame time on non-divisible refresh rates. */
+internal class FlowCadence {
+    private var deadline = Long.MIN_VALUE
+
+    fun due(now: Long): Boolean {
+        val interval = 1_000_000_000L / 60
+        if (now + 1_000_000L < deadline) return false
+        deadline = if (deadline == Long.MIN_VALUE || now - deadline >= interval) now + interval else deadline + interval
+        return true
+    }
+}

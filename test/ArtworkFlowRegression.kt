@@ -15,6 +15,7 @@ import io.github.gaboron.amllspw.host.CoverPaletteReader
 import io.github.gaboron.amllspw.timeline.PlaybackClock
 import io.github.gaboron.amllspw.ui.ArtworkFlowFluid
 import io.github.gaboron.amllspw.ui.ArtworkFlowRenderer
+import io.github.gaboron.amllspw.ui.FlowCadence
 import io.github.gaboron.amllspw.ui.FLOW_FIELD_SIZE
 import io.github.gaboron.amllspw.ui.LyricsPresentation
 import io.github.gaboron.amllspw.ui.PlayerBackground
@@ -90,6 +91,11 @@ internal fun verifyArtworkFlow() {
         }
     } finally {
         scene.close()
+    }
+    for (hz in listOf(30, 60, 120, 144, 240)) {
+        val cadence = FlowCadence()
+        val draws = (0 until hz).count { cadence.due(it * 1_000_000_000L / hz) }
+        check(draws == minOf(hz, 60)) { "Unexpected flow cadence at $hz Hz: $draws" }
     }
     verifySharedFlowArtwork()
     verifyMouseDisturbance(cover)
