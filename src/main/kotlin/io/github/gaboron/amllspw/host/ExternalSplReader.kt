@@ -1,6 +1,6 @@
 package io.github.gaboron.amllspw.host
 
-/** Reads the bounded enhanced-LRC timeline emitted by SPW Lyrics, without inventing word timing. */
+/** Reads the enhanced-LRC timeline shared by SPW's listener and external lyric providers. */
 internal object ExternalSplReader {
     private val rowTime = Regex("^\\[(\\d+):(\\d{2})(?:[.](\\d{1,3}))?]")
     private val endTime = Regex("\\[(\\d+):(\\d{2})(?:[.](\\d{1,3}))?]$")

@@ -5,8 +5,18 @@ import io.github.gaboron.amllspw.lyrics.LyricDocument
 import io.github.gaboron.amllspw.lyrics.LyricLine
 import io.github.gaboron.amllspw.lyrics.LyricWord
 
-/** Uses the host's SPL/LRC decoder; only information actually present is carried into TTML. */
+/** Convert host lines or a track-bound standard SPL payload without inventing word timing. */
 internal class HostLyricsAdapter(private val secondary: HostSecondaryLyrics = HostSecondaryLyrics()) {
+    fun fromSpl(spl: String, durationMs: Long): LyricDocument {
+        val lines = ExternalSplReader.read(spl, durationMs).mapIndexed { index, line ->
+            val words = line.words.map { LyricWord(it.text, it.startMs, it.endMs) }.ifEmpty {
+                listOf(LyricWord(line.text, line.startMs, line.endMs, timed = false))
+            }
+            LyricLine(line.startMs, line.endMs, words, translation = line.translation, group = index)
+        }
+        return LyricDocument(secondary.split(lines), LyricDocument.Origin.HOST)
+    }
+
     fun convert(source: List<HostLine>, cantonese: Boolean = false): LyricDocument {
         val sourceCells = source.map { line ->
             // Instant separators/punctuation are still source text. Dropping them would

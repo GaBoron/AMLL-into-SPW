@@ -28,6 +28,7 @@ import io.github.gaboron.amllspw.romanization.CantoneseReadings
 import io.github.gaboron.amllspw.romanization.KoreanAnnotations
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import java.util.concurrent.CompletableFuture
 import java.util.concurrent.Executors
 import java.util.concurrent.RejectedExecutionException
 import java.util.concurrent.ScheduledFuture
@@ -60,12 +61,25 @@ internal class AmllRuntime(val pluginId: String) : AutoCloseable {
     val clock = PlaybackClock()
     private val external = ExternalPlaybackClient()
     @Volatile private var externalTrack: ExternalPlayback? = null
+    private val together by lazy {
+        runCatching { NativeTogetherPlayback(WorkshopApi::class.java.classLoader) }
+            .onFailure { if (it !is ClassNotFoundException) System.err.println("AMLL: 一起听接口不可用：${it.message}") }
+            .getOrNull()
+    }
+    // A listener can be waiting for the first track. Ignore local callbacks in that gap too.
+    @Volatile private var listener: NativeTogetherPlayback? = null
+    private var togetherFrame: TogetherFrame? = null
+    private var togetherArtworkRevision = 0L
     private val local = LocalLyricsReader()
     private val externalArtwork = ExternalArtworkLoader()
     private val covers = CoverPaletteReader { id ->
         val track = externalTrack?.takeIf { it.artworkKey == id }
-        if (track != null) externalArtwork.load(track.artworkKey, track.coverUrl)
-        else WorkshopApi.library.getCoverById(id)
+        val frame = togetherFrame
+        when {
+            track != null -> externalArtwork.load(track.artworkKey, track.coverUrl)
+            frame != null && id == artworkKey(frame.media) -> CompletableFuture.completedFuture(frame.cover)
+            else -> WorkshopApi.library.getCoverById(id)
+        }
     }
     private val readings = JapaneseReadings()
     private val cantoneseReadings = CantoneseReadings()
@@ -96,11 +110,42 @@ internal class AmllRuntime(val pluginId: String) : AutoCloseable {
         preferences.onAnnotationChange = ::lyricsChanged
         // Some lyric-provider plugins short-circuit the before-load extension chain.
         // Poll track identity in the background so raw TTML still takes precedence in that case.
-        worker.scheduleWithFixedDelay({
-            if (!closed) runCatching {
-                external.poll(externalTrack) { updatePlayback(it) }
-            }.onFailure { System.err.println("AMLL: 当前歌曲读取失败: ${it.message}") }
-        }, 0, 1_000, TimeUnit.MILLISECONDS)
+        enqueue(::pollPlayback)
+    }
+
+    private fun pollPlayback() {
+        if (closed) return
+        runCatching {
+            if (!updateTogether()) external.poll(externalTrack) { updatePlayback(it) }
+        }.onFailure { System.err.println("AMLL: 当前歌曲读取失败: ${it.message}") }
+        // The local decoder callbacks do not follow the listener's playout clock.
+        if (!closed) worker.schedule(::pollPlayback, if (listener != null) 200L else 1_000L, TimeUnit.MILLISECONDS)
+    }
+
+    private fun updateTogether(forceLyrics: Boolean = false): Boolean {
+        val source = together?.takeIf { it.listening() }
+        listener = source
+        val previous = togetherFrame
+        if (source == null) {
+            togetherFrame = null
+            return false
+        }
+        if (externalTrack != null) {
+            externalTrack = null
+            externalArtwork.cancel()
+        }
+        val frame = source.read()
+        togetherFrame = frame
+        if (frame == null) {
+            if (initialized) clear()
+            return true
+        }
+        // A queue update can supply artwork or lyrics after playback has already started.
+        val artworkChanged = frame.artworkChanged(previous)
+        if (artworkChanged) togetherArtworkRevision++
+        frame.sync(clock)
+        select(frame.media, reload = artworkChanged, lyricsUpdated = forceLyrics || frame.spl != previous?.spl)
+        return true
     }
 
     private fun updatePlayback(next: ExternalPlayback?, forceLyrics: Boolean = false) {
@@ -120,17 +165,18 @@ internal class AmllRuntime(val pluginId: String) : AutoCloseable {
     }
 
     fun trackChanged(media: PlaybackExtensionPoint.MediaItem) {
-        if (closed || external.snapshot() != null) return
+        if (closed || listener != null || external.snapshot() != null) return
         // Begin the artwork request at the before-load notification, ahead of queued lyric IO.
         covers.load(media.id, refresh = true)
         enqueue {
+            if (updateTogether()) return@enqueue
             val current = currentMediaItem() ?: return@enqueue clear()
             select(current, reload = current.id == media.id && current.path == media.path)
         }
     }
 
     fun onMixStart(read: () -> NativeMixStart) = enqueue {
-        if (externalTrack != null || external.snapshot() != null) return@enqueue
+        if (listener != null || externalTrack != null || external.snapshot() != null) return@enqueue
         val event = read()
         val previous = mutablePresentation.value
         // Workshop resolves the same library ID to its own path representation.
@@ -152,7 +198,7 @@ internal class AmllRuntime(val pluginId: String) : AutoCloseable {
 
     fun onMixHandoff(token: Any, position: Long, playing: Boolean?) = enqueue {
         val current = mutableMix.value?.takeIf { mixToken === token && it.phase == MixPhase.Started } ?: return@enqueue
-        if (externalTrack != null || external.snapshot() != null) return@enqueue
+        if (listener != null || externalTrack != null || external.snapshot() != null) return@enqueue
         mixHandoff = position to playing
         mutableMix.value = current.copy(phase = MixPhase.Handoff)
         hostMediaItem()?.takeIf { it.id == current.incomingId }?.let(::select)
@@ -173,16 +219,17 @@ internal class AmllRuntime(val pluginId: String) : AutoCloseable {
 
     fun lyricsChanged() = enqueue {
         // Resolve current identity before associating an unkeyed host lyric callback with a song.
+        if (updateTogether(forceLyrics = true)) return@enqueue
         if (externalTrack != null) external.poll(externalTrack) { updatePlayback(it, forceLyrics = true) }
         else select(currentMediaItem() ?: return@enqueue clear(), lyricsUpdated = true)
     }
 
     fun positionChanged(position: Long, seek: Boolean = false) = enqueue {
-        if (externalTrack == null && external.snapshot() == null)
+        if (listener == null && externalTrack == null && external.snapshot() == null)
             currentIdentity()?.let { clock.sync("${it.id}|${it.path}", position, seek) }
     }
     fun playingChanged(playing: Boolean) = enqueue {
-        if (externalTrack == null && external.snapshot() == null)
+        if (listener == null && externalTrack == null && external.snapshot() == null)
             currentIdentity()?.let { clock.playing("${it.id}|${it.path}", playing) }
     }
 
@@ -375,6 +422,7 @@ internal class AmllRuntime(val pluginId: String) : AutoCloseable {
 
     private fun currentPlaybackIdentity(): PlaybackIdentity? = runCatching {
         if (closed) return null
+        listener?.let { return it.identity()?.let(PlaybackIdentity::Host) }
         external.snapshot()?.identity ?: hostMediaItem()?.let { PlaybackIdentity.Host(hostIdentityFor(it)) }
     }.getOrNull()
 
@@ -382,8 +430,16 @@ internal class AmllRuntime(val pluginId: String) : AutoCloseable {
         externalTrack?.identity ?: PlaybackIdentity.Host(hostIdentityFor(media))
 
     private fun currentIdentity(): TrackIdentity? = runCatching {
-        if (closed) null else currentMediaItem()?.let(::identityFor)
+        if (closed) return null
+        listener?.let { return it.identity() }
+        currentMediaItem()?.let(::identityFor)
     }.getOrNull()
+
+    private fun artworkKey(media: PlaybackExtensionPoint.MediaItem): String {
+        externalTrack?.let { return it.artworkKey }
+        val frame = togetherFrame ?: return media.id
+        return if (frame.cover == null) "" else "together:$togetherArtworkRevision:${media.id}"
+    }
 
     private fun select(media: PlaybackExtensionPoint.MediaItem, reload: Boolean = false,
         lyricsUpdated: Boolean = false) {
@@ -417,7 +473,7 @@ internal class AmllRuntime(val pluginId: String) : AutoCloseable {
         initialized = true
         key = next
         selectedMedia = media
-        val artworkKey = externalTrack?.artworkKey ?: media.id
+        val artworkKey = artworkKey(media)
         val artwork = covers.load(artworkKey)
         val ready = artwork.isDone
         val colors = if (ready) artwork.getNow(null) else null
@@ -449,7 +505,7 @@ internal class AmllRuntime(val pluginId: String) : AutoCloseable {
         colors: CoverPaletteReader.Colors?) {
         val current = mutablePresentation.value
         if (!closed && current.trackKey == trackKey && key == trackKey && mediaKey(media) == trackKey &&
-            (externalTrack?.artworkKey ?: media.id) == artworkKey &&
+            artworkKey(media) == artworkKey &&
             currentIdentity()?.matches(identityFor(media)) == true)
             mutablePresentation.value = current.copy(palette = colors?.palette ?: current.palette,
                 artwork = colors?.artwork, flowArtwork = colors?.flowArtwork, artworkLoading = false,
@@ -463,11 +519,13 @@ internal class AmllRuntime(val pluginId: String) : AutoCloseable {
         val options = preferences.options.value
         val received = inbox.current(identityFor(media))
         val remoteLyrics = externalTrack?.lyrics
+        val frame = togetherFrame
         val native = if (received?.selected == true) received.document else localDocument ?: received?.document
         val followsHost = externalTrack == null && native == null
         val original = when {
             externalTrack != null -> externalDocument(remoteLyrics, media.duration)
             native != null -> native
+            frame != null -> hostLyrics.fromSpl(frame.spl.orEmpty(), media.duration)
             else -> hostLyrics.convert(WorkshopApi.playback.getLyricsLines(),
                 cantonese = options.automaticCantoneseRuby && CantoneseAnnotations.isCantonese(audioLanguages))
         }
@@ -513,13 +571,7 @@ internal class AmllRuntime(val pluginId: String) : AutoCloseable {
     private fun externalDocument(lyrics: ExternalLyrics?, durationMs: Long): LyricDocument {
         if (lyrics == null || lyrics.format == "empty") return LyricDocument.EMPTY
         if (lyrics.format == "ttml") TtmlReader().read(lyrics.content)?.let { return it }
-        val lines = ExternalSplReader.read(lyrics.spl, durationMs).mapIndexed { index, line ->
-            val words = line.words.map { LyricWord(it.text, it.startMs, it.endMs) }.ifEmpty {
-                listOf(LyricWord(line.text, line.startMs, line.endMs, timed = false))
-            }
-            LyricLine(line.startMs, line.endMs, words, translation = line.translation, group = index)
-        }
-        return LyricDocument(HostSecondaryLyrics(readings, cantoneseReadings).split(lines), LyricDocument.Origin.HOST)
+        return hostLyrics.fromSpl(lyrics.spl, durationMs)
     }
     private fun clear() {
         clearMix()
