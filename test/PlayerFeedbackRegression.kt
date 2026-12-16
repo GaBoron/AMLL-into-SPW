@@ -236,7 +236,11 @@ private fun verifyWindowPlayerPage() {
 
         expanded.value = true
         visible.value = false
+        windowSize.value = IntSize.Zero
         enabled.value = true
+        repeat(2) { check(frame() == 0xffff00ff.toInt() && !mounted.value) }
+        val beforeRestore = pageFrames
+        windowSize.value = IntSize(160, 100)
         repeat(5) {
             val pixel = frame()
             check(pixel == 0xffff00ff.toInt() || pixel == 0xffffff00.toInt()) {
@@ -247,8 +251,10 @@ private fun verifyWindowPlayerPage() {
         check(mounted.value && interactive && restored == 0xffffff00.toInt()) {
             "Restored mount=${mounted.value}, interactive=$interactive, pixel=${restored.toUInt().toString(16)}"
         }
+        check(pageFrames == beforeRestore)
         visible.value = true
-        check(frame() == 0xffffff00.toInt())
+        repeat(3) { check(frame() == 0xffffff00.toInt() && interactive) }
+        check(pageFrames > beforeRestore) { "An initially hidden restored player must resume its frame clock" }
     } finally { scene.close() }
 }
 
