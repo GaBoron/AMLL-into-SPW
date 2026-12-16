@@ -29,7 +29,11 @@ import androidx.compose.ui.unit.sp
 import io.github.gaboron.amllspw.interop.PlayerExtensionClient
 import io.github.gaboron.amllspw.interop.PlayerExtensionClient.Control
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.collectLatest
+import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.coroutines.withContext
 import java.util.UUID
 import kotlin.math.roundToInt
@@ -106,51 +110,90 @@ private fun ExtensionIcon(svg: String, label: String?, modifier: Modifier, alpha
 @Composable
 private fun ExtensionPanel(client: PlayerExtensionClient, panel: PlayerExtensionClient.Panel, session: String,
     context: PlayerExtensionClient.Context, reducedMotion: Boolean, dismiss: () -> Unit) {
-    var pages by remember(client, panel, session, context) {
-        val controls = client.render(panel, session, context).orEmpty()
-        mutableStateOf(listOf(GlassMenuPage(extensionPageKey(controls), controls)))
-    }
-    val refresh: (GlassMenuTrigger?) -> Unit = { trigger ->
-        val updated = client.render(panel, session, context)
-        if (updated == null) dismiss()
-        else {
-            val key = extensionPageKey(updated)
-            val previous = pages.indexOfLast { it.key == key }
-            pages = if (previous < 0) pages + GlassMenuPage(key, updated, trigger)
-                else pages.take(previous) + pages[previous].copy(data = updated)
+    val state = remember(client, panel, session, context) { ExtensionPanelState(client, panel, session, context) }
+    val visibleState by rememberUpdatedState(state.takeIf { LocalPlayerVisible.current })
+    val onDismiss by rememberUpdatedState(dismiss)
+    LaunchedEffect(client, panel, session) {
+        try {
+            // Join the old track's in-flight call before touching the provider for the next one.
+            snapshotFlow { visibleState }.collectLatest { current ->
+                current?.runPanel()
+                if (current != null && current === visibleState) onDismiss()
+            }
+        } finally {
+            withContext(NonCancellable + Dispatchers.IO) { client.close(panel, session) }
         }
     }
-    VisiblePlayerEffect(client, panel, session, context) {
-        while (true) {
-            refresh(null)
-            delay(160)
+    if (state.pages.isEmpty()) {
+        Box(Modifier.fillMaxWidth().height(60.dp), contentAlignment = Alignment.Center) {
+            PlayerGlassMenuText("加载中…")
         }
+        return
     }
-    DisposableEffect(client, panel, session) {
-        onDispose { client.close(panel, session) }
-    }
-
     val color = if (LocalPlayerGlassDark.current) Color.White else Color(0xff202020)
     CompositionLocalProvider(LocalPlayerColor provides color) {
-        PlayerGlassSubmenus(pages, onReturnTo = { depth ->
-            // Extension pages belong to the provider. Only follow confirmed back transitions.
-            while (pages.lastIndex > depth) {
-                val previous = pages
-                val back = extensionBackAction(previous.last().data) ?: break
-                client.action(panel, session, context, back, 0)
-                refresh(null)
-                if (pages.size >= previous.size) break
-            }
-        }) { controls, level, state ->
-            val actions = ExtensionPageActions(level, state) { action, value, trigger ->
-                client.action(panel, session, context, action, value)
-                refresh(trigger)
-            }
-            Box(Modifier.graphicsLayer { alpha = GlassSubmenuMotion.items(state.unfoldProgress()) }) {
+        PlayerGlassSubmenus(state.pages, onReturnTo = state::back) { controls, level, layer ->
+            val actions = ExtensionPageActions(level, layer, state::send)
+            Box(Modifier.graphicsLayer { alpha = GlassSubmenuMotion.items(layer.unfoldProgress()) }) {
                 key(context, controls.firstOrNull()?.text("scrollKey")) {
-                    PlayerGlassMenu(state.active) {
+                    PlayerGlassMenu(layer.active) {
                         ExtensionControls(controls, color, reducedMotion, actions)
                     }
+                }
+            }
+        }
+    }
+}
+
+/** The caller owns the queue and page stack on the UI thread. Only one provider call runs at a time. */
+internal class ExtensionPanelState(private val client: PlayerExtensionClient, private val panel: PlayerExtensionClient.Panel,
+    private val session: String, private val context: PlayerExtensionClient.Context) {
+    private data class Command(val action: String, val value: Int, val trigger: GlassMenuTrigger?, val depth: Int? = null)
+    private val commands = ArrayDeque<Command>()
+    private val wake = Channel<Unit>(Channel.CONFLATED)
+    var pages by mutableStateOf(emptyList<GlassMenuPage<List<Control>>>())
+        private set
+
+    fun send(action: String, value: Int, trigger: GlassMenuTrigger?) {
+        // Only sliders send without a trigger. Keep the final drag value, preserving button ordering.
+        val last = commands.lastOrNull()
+        if (trigger == null && last?.action == action && last.trigger == null) commands.removeLast()
+        commands.addLast(Command(action, value, trigger))
+        wake.trySend(Unit)
+    }
+
+    fun back(depth: Int) {
+        commands.addLast(Command("", 0, null, depth))
+        wake.trySend(Unit)
+    }
+
+    private suspend fun refresh(command: Command? = null): Boolean {
+        val updated = withContext(Dispatchers.IO) {
+            if (command != null) client.action(panel, session, context, command.action, command.value)
+            client.render(panel, session, context)
+        } ?: return false
+        val key = extensionPageKey(updated)
+        val previous = pages.indexOfLast { it.key == key }
+        pages = if (previous < 0) pages + GlassMenuPage(key, updated, command?.trigger)
+            else pages.take(previous) + pages[previous].copy(data = updated)
+        return true
+    }
+
+    suspend fun runPanel() {
+        if (!refresh()) return
+        while (true) {
+            if (commands.isEmpty() && withTimeoutOrNull(160) { wake.receive() } == null) {
+                if (!refresh()) return
+            }
+            val command = commands.removeFirstOrNull() ?: continue
+            if (command.depth == null) {
+                if (!refresh(command)) return
+            } else {
+                while (pages.lastIndex > command.depth) {
+                    val before = pages.size
+                    val action = extensionBackAction(pages.last().data) ?: break
+                    if (!refresh(Command(action, 0, null))) return
+                    if (pages.size >= before) break
                 }
             }
         }

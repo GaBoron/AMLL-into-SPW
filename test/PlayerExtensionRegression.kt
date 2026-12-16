@@ -2,8 +2,14 @@ package io.github.gaboron.amllspw.verify
 
 import io.github.gaboron.amllspw.interop.PlayerExtensionClient
 import io.github.gaboron.amllspw.interop.RebuiltPlayerBridge
+import io.github.gaboron.amllspw.ui.ExtensionPanelState
 import io.github.gaboron.amllspw.ui.extensionBackAction
 import io.github.gaboron.amllspw.ui.extensionPageKey
+import kotlinx.coroutines.cancelAndJoin
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.withTimeout
 import javax.management.MBeanServerFactory
 import javax.management.ObjectName
 import javax.management.StandardMBean
@@ -28,6 +34,7 @@ internal fun verifyPlayerExtensions() {
     check(first.events.single() == listOf("one", context.values(), "bookmark", 17) && second.events.isEmpty())
     client.close(panel, "one")
     check(first.closed == listOf("one"))
+    verifySlowPanel(client, panel, context, first)
     server.unregisterMBean(firstName)
     check(client.render(panel, "one", context) == null && client.panels().single().endpoint == secondName)
 
@@ -86,6 +93,7 @@ fun interface SpectrumFixtureMBean {
 }
 
 private class PanelFixture(private val label: String, private val order: Int) : PanelFixtureMBean {
+    @Volatile var beforeCall: () -> Unit = {}
     val events = mutableListOf<List<Any>>()
     val closed = mutableListOf<String>()
 
@@ -96,11 +104,37 @@ private class PanelFixture(private val label: String, private val order: Int) : 
             mapOf("type" to "text", "id" to "song", "text" to "$label: ${context["trackId"]}"),
             mapOf("id" to "invalid")
         ))
-    )
+    ).also { beforeCall() }
 
     override fun action(session: String, context: Map<String, String>, action: String, value: Int) {
+        beforeCall()
         events.add(listOf(session, context, action, value))
     }
 
     override fun close(session: String) { closed.add(session) }
+}
+
+private fun verifySlowPanel(client: PlayerExtensionClient, panel: PlayerExtensionClient.Panel,
+    context: PlayerExtensionClient.Context, provider: PanelFixture) = runBlocking {
+    val ui = Thread.currentThread()
+    val calls = java.util.concurrent.atomic.AtomicInteger()
+    val onUi = java.util.concurrent.atomic.AtomicBoolean()
+    provider.beforeCall = {
+        if (Thread.currentThread() === ui) onUi.set(true)
+        calls.incrementAndGet()
+        Thread.sleep(40)
+    }
+    val state = ExtensionPanelState(client, panel, "slow", context)
+    val job = launch { state.runPanel() }
+    try {
+        withTimeout(3000) {
+            while (state.pages.isEmpty()) delay(5)
+            repeat(20) { state.send("volume", it, null) }
+            while (calls.get() < 4) delay(5) // initial render, action, action result and timer
+        }
+        check(!onUi.get() && provider.events.drop(1).single().last() == 19)
+    } finally {
+        job.cancelAndJoin()
+        provider.beforeCall = {}
+    }
 }
