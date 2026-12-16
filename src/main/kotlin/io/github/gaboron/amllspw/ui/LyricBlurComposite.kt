@@ -29,7 +29,10 @@ internal class LyricBlurComposite(
     }
     private data class Ready(val request: Request, val image: Image)
     private val gate = Any()
-    private val pending = mutableSetOf<Request>()
+    private val visible = linkedSetOf<Request>()
+    private val warming = linkedSetOf<Request>()
+    private var running: Request? = null
+    private var scheduled = false
     private val ready = ConcurrentLinkedQueue<Ready>()
     private val cache = LinkedHashMap<Request, Image>(16, .75f, true)
     private var cachedBytes = 0
@@ -37,18 +40,46 @@ internal class LyricBlurComposite(
     private var generation = 0
     private var closed = false
 
-    fun getOrPrepare(request: Request): Image? {
+    fun getOrPrepare(request: Request, prefetch: Boolean = false): Image? {
         drain()
         cache[request]?.let { return it }
         if (request.bytes > BUDGET / 4) return null
-        val stamp = synchronized(gate) {
-            if (closed || !pending.add(request)) return null
-            generation
+        synchronized(gate) {
+            if (closed || running == request || request in visible) return null
+            if (prefetch) {
+                if (visible.isNotEmpty() || warming.size >= 3) return null
+                warming.add(request)
+            } else {
+                warming.remove(request)
+                // New viewport requests displace old misses. A still-visible miss retries next frame.
+                if (visible.size >= 24) visible.remove(visible.first())
+                visible.add(request)
+            }
+            if (scheduled) return null
+            scheduled = true
         }
-        worker.execute {
+        worker.execute(::prepare)
+        return null
+    }
+
+    private fun prepare() {
+        while (true) {
+            val request: Request
+            val stamp: Int
+            synchronized(gate) {
+                val queue = if (visible.isNotEmpty()) visible else warming
+                if (queue.isEmpty()) {
+                    scheduled = false
+                    return
+                }
+                request = queue.first()
+                queue.remove(request)
+                running = request
+                stamp = generation
+            }
             val image = runCatching { if (alive(request)) build(request) else null }.getOrNull()
             synchronized(gate) {
-                pending.remove(request)
+                running = null
                 if (image != null) {
                     if (!closed && generation == stamp && alive(request) && queuedBytes + request.bytes <= BUDGET) {
                         queuedBytes += request.bytes
@@ -57,7 +88,6 @@ internal class LyricBlurComposite(
                 }
             }
         }
-        return null
     }
 
     private fun drain() {
@@ -78,6 +108,10 @@ internal class LyricBlurComposite(
     }
 
     fun discard(owner: Any) {
+        synchronized(gate) {
+            visible.removeAll { it.owner === owner }
+            warming.removeAll { it.owner === owner }
+        }
         val entries = cache.entries.iterator()
         while (entries.hasNext()) {
             val entry = entries.next()
@@ -94,7 +128,8 @@ internal class LyricBlurComposite(
             generation++
             while (true) { (ready.poll() ?: break).image.close() }
             queuedBytes = 0
-            pending.clear()
+            visible.clear()
+            warming.clear()
         }
         cache.values.forEach { it.close() }
         cache.clear()

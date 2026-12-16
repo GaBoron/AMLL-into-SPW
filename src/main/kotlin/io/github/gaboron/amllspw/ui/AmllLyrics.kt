@@ -215,6 +215,7 @@ internal fun NativeLyricsSurface(presentation: LyricsPresentation, options: Rend
         val hits = mutableListOf<ViewportMotion.Hit>()
         val clearBlur = manual || !options.blur || options.reducedMotion
         val blurFocus = if (viewport.footer.focused) groups.size else frame.focus
+        painter.beginFrame()
         withLyricViewportFade {
             for (index in viewport.drawRange) {
                 val group = groups[index]

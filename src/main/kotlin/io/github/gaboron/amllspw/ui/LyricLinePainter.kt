@@ -85,6 +85,7 @@ internal class LyricLinePainter(private val measurer: TextMeasurer) : AutoClosea
         }
     }
 
+    fun beginFrame() = textBlur.beginFrame()
     fun clearTextCache() { words.clearTextCache(); ruby.clear(); textBlur.clear() }
     override fun close() {
         if (closed) return

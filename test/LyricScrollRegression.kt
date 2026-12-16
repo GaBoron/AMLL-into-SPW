@@ -14,6 +14,7 @@ import io.github.gaboron.amllspw.lyrics.LyricDocument
 import io.github.gaboron.amllspw.lyrics.LyricLine
 import io.github.gaboron.amllspw.lyrics.LyricWord
 import io.github.gaboron.amllspw.timeline.LyricTimeline
+import io.github.gaboron.amllspw.ui.LyricBlurComposite
 import io.github.gaboron.amllspw.ui.LyricsPresentation
 import io.github.gaboron.amllspw.ui.NativeLyricsSurface
 import io.github.gaboron.amllspw.ui.RenderOptions
@@ -30,6 +31,7 @@ internal fun verifyLyricScrolling() {
         LyricLine(start, end, listOf(LyricWord(text, start, end)), group = i)
     }
     val document = LyricDocument(lines, LyricDocument.Origin.TTML)
+    verifyBlurQueue()
     verifyPausedLyrics(document)
     val backing = LyricLine(800, 2200, listOf(LyricWord("Echo", 800, 2200)), background = true)
     val timeline = LyricTimeline(document.copy(lines = lines + backing))
@@ -151,5 +153,30 @@ private fun verifyPausedLyrics(document: LyricDocument) {
         }
     } finally {
         scene.close()
+    }
+}
+
+private fun verifyBlurQueue() {
+    val worker = java.util.concurrent.Executors.newSingleThreadExecutor()
+    val start = java.util.concurrent.CountDownLatch(1)
+    val order = mutableListOf<Any>()
+    worker.execute { start.await() }
+    val cache = LyricBlurComposite(worker, { true }) { request ->
+        order.add(request.owner)
+        org.jetbrains.skia.Image.makeRaster(org.jetbrains.skia.ImageInfo.makeA8(1, 1), byteArrayOf(-1), 1)
+    }
+    try {
+        fun request(id: Int) = LyricBlurComposite.Request(id, 1, 1, 0f, -1, 0, 0)
+        repeat(100) { cache.getOrPrepare(request(it), prefetch = true) }
+        cache.getOrPrepare(request(1))
+        cache.getOrPrepare(request(100))
+        cache.getOrPrepare(request(100))
+        start.countDown()
+        worker.submit {}.get(5, java.util.concurrent.TimeUnit.SECONDS)
+        check(order.take(2) == listOf(1, 100) && order.size == 4) { "Visible masks waited for prefetch: $order" }
+    } finally {
+        start.countDown()
+        cache.close()
+        worker.shutdownNow()
     }
 }

@@ -38,6 +38,9 @@ internal class LyricTextBlur : AutoCloseable {
     private data class EffectKey(val blur: Int, val shadow: Int, val alpha: Int, val color: Int)
     private val masks = ArrayDeque<Mask>()
     private var maskBytes = 0
+    private var capturesLeft = 3
+
+    fun beginFrame() { capturesLeft = 3 }
     private val worker = Executors.newSingleThreadExecutor { task -> Thread(task, "amll-lyric-blur").apply { isDaemon = true } }
     private val gaussian = LyricGaussianBlur()
     private val composites = LyricBlurComposite(worker, ::isAlive, ::buildComposite)
@@ -69,6 +72,10 @@ internal class LyricTextBlur : AutoCloseable {
         if (opacity <= 0f || closed) return
         val amount = radius.coerceIn(0f, MAX_LYRIC_BLUR_RADIUS)
         val shadow = if (contrastEmPx > 0f) (contrastEmPx * .065f).roundToInt().coerceIn(1, 8) else 0
+        if (amount == 0f) {
+            paintLive(bounds, amount, color, contrastEmPx, opacity, content)
+            return
+        }
         val clip = viewport ?: bounds
         val halo = MAX_LYRIC_BLUR_RADIUS * 3f + shadow * 3f + 2f
         val fullLeft = floor(bounds.left).toInt()
@@ -85,7 +92,14 @@ internal class LyricTextBlur : AutoCloseable {
         if (right <= left || bottom <= top) return
         val mask = masks.firstOrNull {
             key != null && it.key === key && it.left == left && it.top == top && it.width == right - left && it.height == bottom - top
-        }?.also { masks.remove(it); masks.addLast(it) } ?: capture(key, left, top, right - left, bottom - top, content)
+        }?.also { masks.remove(it); masks.addLast(it) } ?: run {
+            if (capturesLeft == 0) {
+                paintLive(bounds, amount, color, contrastEmPx, opacity, content)
+                return
+            }
+            capturesLeft--
+            capture(key, left, top, right - left, bottom - top, content)
+        }
         // Source masks have a separate budget from the larger colored textures.
         // Oversized rows can keep their ink while using the bounded native fallback.
         val cached = key != null && mask.alpha.size <= MASK_BUDGET / 4
@@ -131,8 +145,8 @@ internal class LyricTextBlur : AutoCloseable {
             }
             // Spread anticipatory work over frames instead of filling the queue with
             // every level of every row before the next visible row can be serviced.
-            if (cached && mask.warmLevel < LyricBlurLevels.count) {
-                composites.getOrPrepare(request(mask.warmLevel++))
+            if (cached && ready && mask.warmLevel < LyricBlurLevels.count) {
+                composites.getOrPrepare(request(mask.warmLevel++), prefetch = true)
             }
         } finally { if (!cached) { mask.resident = false; mask.image.close() } }
     }
