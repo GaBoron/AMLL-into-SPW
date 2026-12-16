@@ -4,6 +4,7 @@ package io.github.gaboron.amllspw.ui
 
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.spring
+import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxScope
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -24,6 +25,7 @@ import androidx.compose.ui.geometry.lerp
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.Layout
 import androidx.compose.ui.layout.LayoutCoordinates
 import androidx.compose.ui.layout.layout
@@ -137,7 +139,9 @@ internal object GlassSubmenuMotion {
 /** Keeps the parent laid out while the top card unfolds from its opener or folds back to it. */
 @Composable
 internal fun <T> PlayerGlassSubmenus(pages: List<GlassMenuPage<T>>,
+    onReturnTo: (Int) -> Unit,
     content: @Composable (data: T, level: GlassMenuLevel, state: GlassMenuLayerState) -> Unit) {
+    val returnTo by rememberUpdatedState(onReturnTo)
     val host = LocalPlayerGlassSubmenuHost.current
     val reducedMotion = LocalPlayerGlassReducedMotion.current
     val density = LocalDensity.current.density
@@ -247,8 +251,20 @@ internal fun <T> PlayerGlassSubmenus(pages: List<GlassMenuPage<T>>,
                     drawContent()
                     if (!top && host?.drawCardStack == true) drawRect(if (dark) Color.Black else Color.White,
                         alpha = GlassSubmenuMotion.parentDim(depth, phase()))
-                }.padding(8.dp), propagateMinConstraints = true) {
-                    content(page.data, level, state)
+                }, propagateMinConstraints = true) {
+                    // Keep padding in the hit area and shield inactive rows inside the scaled card clip.
+                    if (top && parent != null) {
+                        // Catch taps in empty space before they reach a card underneath.
+                        Box(Modifier.matchParentSize().pointerInput(Unit) { detectTapGestures {} })
+                    }
+                    Box(Modifier.padding(8.dp), propagateMinConstraints = true) {
+                        content(page.data, level, state)
+                    }
+                    if (!top && host?.drawCardStack == true) {
+                        Box(Modifier.matchParentSize().pointerInput(index) {
+                            detectTapGestures { returnTo(index) }
+                        })
+                    }
                 }
             }
         } }

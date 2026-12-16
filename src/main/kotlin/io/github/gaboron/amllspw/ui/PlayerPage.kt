@@ -164,6 +164,12 @@ internal fun PlayerPage(presentation: LyricsPresentation, options: RenderOptions
                     val darkBackground = inkLuminance(ink.primary) >= .5
                     SideEffect { onBackgroundDarkChanged(darkBackground) }
                 }
+                val coverSlot = Modifier.offset(cover.left.dp, cover.top.dp).size(cover.width.dp, cover.height.dp).zIndex(1f)
+                val mixRight = lerp(style.width - blend(wide.edge, tall.edge),
+                    blend(wide.lyricContentLeft - wide.em * 2.5f, headerCover.right), lyricVisibility)
+                val toggleLabel = if (hiddenLyrics) "显示歌词" else "隐藏歌词"
+                val toggleLyrics = { hiddenLyrics = !hiddenLyrics }
+                // Sample the artwork in both layouts, keeping controls and lyrics outside the glass.
                 Box(Modifier.fillMaxSize().then(
                     if (glassPopups.active && pageExpanded) Modifier.playerGlassBackdrop(backdrop) else Modifier)
                     .background(Color.Black)) {
@@ -181,25 +187,20 @@ internal fun PlayerPage(presentation: LyricsPresentation, options: RenderOptions
                         else ImmersivePlayerBackground(immersiveLayers, cover, palette.tones, palette.toneMask(lyricVisibility),
                             video = video, layoutSettled = settled, compactWeight = compactWeight)
                     }
+                    if (immersiveLayers.isEmpty()) ImmersiveControlInk(ink) {
+                        PlayerArtwork(presentation, coverSlot, viewportHeight = style.height, coverSize = cover.width,
+                            onPlayback = readPlayback, reducedMotion = options.reducedMotion, direction = coverDirection,
+                            toggleLabel = toggleLabel, onToggleLyrics = toggleLyrics, mix = activeMix.takeUnless { options.immersiveCover },
+                            mixOverflow = (mixRight - cover.right).coerceAtLeast(0f), video = video, coverPending = coverPending,
+                            sleeveExpansion = 1f - compact)
+                    }
                 }
                 val menuSize = blend(wide.menuSize, tall.menuSize)
                 val menu: @Composable () -> Unit = {
                     if (pageMenu != null) pageMenu(menuSize)
                     else PlayerMediaButton("更多", "icon_more", menuSize, menuSize * .72f, onClick = onMore)
                 }
-                val coverSlot = Modifier.offset(cover.left.dp, cover.top.dp).size(cover.width.dp, cover.height.dp).zIndex(1f)
-                val mixRight = lerp(style.width - blend(wide.edge, tall.edge),
-                    blend(wide.lyricContentLeft - wide.em * 2.5f, headerCover.right), lyricVisibility)
-                val toggleLabel = if (hiddenLyrics) "显示歌词" else "隐藏歌词"
-                val toggleLyrics = { hiddenLyrics = !hiddenLyrics }
                 if (immersiveLayers.isNotEmpty()) ImmersiveCoverButton(coverSlot, toggleLabel, toggleLyrics)
-                else ImmersiveControlInk(ink) {
-                    PlayerArtwork(presentation, coverSlot, viewportHeight = style.height, coverSize = cover.width,
-                        onPlayback = readPlayback, reducedMotion = options.reducedMotion, direction = coverDirection,
-                        toggleLabel = toggleLabel, onToggleLyrics = toggleLyrics, mix = activeMix.takeUnless { options.immersiveCover },
-                        mixOverflow = (mixRight - cover.right).coerceAtLeast(0f), video = video, coverPending = coverPending,
-                        sleeveExpansion = 1f - compact)
-                }
                 val controlsAlpha = (1f - compact / .72f).coerceAtLeast(0f)
                 if (controlsAlpha > 0f) {
                     val bounds = lerpRect(wide.controls(wideCover), tall.controls(tallCover), portrait)

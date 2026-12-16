@@ -33,7 +33,7 @@ internal fun NativeGlassMenu(builder: PopupMenuScope.() -> Unit, dismiss: () -> 
         val levelPath = path.take(depth + 1)
         pages += GlassMenuPage(levelPath.map(MenuStep::index), MenuPage(rows, owner, levelPath), step.trigger)
     }
-    PlayerGlassSubmenus(pages) { (items, owner, levelPath), level, state ->
+    PlayerGlassSubmenus(pages, onReturnTo = { depth -> path = path.take(depth) }) { (items, owner, levelPath), level, state ->
         val scroll = rememberScrollState()
         PlayerGlassMenu(state.active, scroll) {
             if (owner != null) {

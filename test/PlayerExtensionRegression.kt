@@ -2,6 +2,7 @@ package io.github.gaboron.amllspw.verify
 
 import io.github.gaboron.amllspw.interop.PlayerExtensionClient
 import io.github.gaboron.amllspw.interop.RebuiltPlayerBridge
+import io.github.gaboron.amllspw.ui.extensionBackAction
 import io.github.gaboron.amllspw.ui.extensionPageKey
 import javax.management.MBeanServerFactory
 import javax.management.ObjectName
@@ -51,6 +52,13 @@ internal fun verifyPlayerExtensions() {
     }
     check(!server.isRegistered(host))
     verifyExtensionPageIdentity()
+    fun button(action: String, enabled: Boolean = true) = PlayerExtensionClient.Control("button", action,
+        mapOf("action" to action, "enabled" to enabled), emptyList())
+    val disabled = listOf(button("back", false), button("deleteAll"))
+    check(extensionBackAction(disabled) == null)
+    val row = PlayerExtensionClient.Control("row", "heading", emptyMap<String, String>(),
+        disabled + button("backFromCache"))
+    check(extensionBackAction(listOf(row)) == "backFromCache")
     println("Player extensions: independent panels, typed actions, close, spectrum, and host discovery passed")
 }
 

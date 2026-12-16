@@ -132,7 +132,16 @@ private fun ExtensionPanel(client: PlayerExtensionClient, panel: PlayerExtension
 
     val color = if (LocalPlayerGlassDark.current) Color.White else Color(0xff202020)
     CompositionLocalProvider(LocalPlayerColor provides color) {
-        PlayerGlassSubmenus(pages) { controls, level, state ->
+        PlayerGlassSubmenus(pages, onReturnTo = { depth ->
+            // Extension pages belong to the provider. Only follow confirmed back transitions.
+            while (pages.lastIndex > depth) {
+                val previous = pages
+                val back = extensionBackAction(previous.last().data) ?: break
+                client.action(panel, session, context, back, 0)
+                refresh(null)
+                if (pages.size >= previous.size) break
+            }
+        }) { controls, level, state ->
             val actions = ExtensionPageActions(level, state) { action, value, trigger ->
                 client.action(panel, session, context, action, value)
                 refresh(trigger)
@@ -152,6 +161,17 @@ private data class ExtensionPageActions(val level: GlassMenuLevel, val state: Gl
     val send: (String, Int, GlassMenuTrigger?) -> Unit)
 
 private class ExtensionControlPosition(var coordinates: LayoutCoordinates? = null)
+
+internal fun extensionBackAction(controls: List<Control>): String? {
+    for (control in controls) {
+        if (control.type == "button" && control.flag("enabled", true)) {
+            val action = control.text("action")
+            if (action == "back" || action == "backFromCache") return action
+        }
+        extensionBackAction(control.children)?.let { return it }
+    }
+    return null
+}
 
 private val numberedScrollKey = Regex("(.+[-_])([0-9]+)")
 

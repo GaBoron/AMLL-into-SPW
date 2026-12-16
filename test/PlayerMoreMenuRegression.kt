@@ -68,7 +68,10 @@ internal fun verifyPlayerMoreMenu() {
                             )
                             submenu(text = { Box(Modifier.size(20.dp).background(Color.Green)) },
                                 leadingIcon = { Box(Modifier.size(16.dp).background(Color.Yellow)) }) {
-                                item(text = { Box(Modifier.size(16.dp).background(Color.Blue)) }, onClick = { childActions++ })
+                                submenu(text = { Box(Modifier.size(16.dp).background(Color.Blue)) }) {
+                                    item(text = { Box(Modifier.size(16.dp).background(Color.Magenta)) },
+                                        onClick = { childActions++ })
+                                }
                             }
                         })
                     }
@@ -126,6 +129,24 @@ internal fun verifyPlayerMoreMenu() {
         check(find(0xff0000ff.toInt()) != null && toggled == null && childActions == 0) {
             "Drag release must activate the destination row exactly once"
         }
+        fun marker(color: Int) = checkNotNull(find(color)) { "Missing menu marker $color" }
+        fun tap(point: Offset) {
+            click(point)
+            repeat(5) { draw().close() }
+        }
+        val green = 0xff00ff00.toInt()
+        val blue = 0xff0000ff.toInt()
+        val magenta = 0xffff00ff.toInt()
+        tap(marker(green) + Offset(96f, -16f)) // Inside the top padding, above the header row.
+        tap(marker(blue))
+        tap(marker(magenta) + Offset(96f, -109f)) // Exposed second level.
+        check(find(magenta) == null && find(blue) != null && childActions == 0) {
+            "Expected second level after tap, got ${find(magenta)}, ${find(blue)}, ${find(green)}"
+        }
+        tap(marker(blue))
+        tap(marker(magenta) + Offset(96f, -162f)) // Exposed root.
+        check(find(blue) == null && find(0xffff0000.toInt()) != null &&
+            entry.expanded && toggled == null) { "Tapping the exposed root must return without toggling its row" }
         entry.dismiss()
         repeat(4) { draw().close() }
         click(opener)
