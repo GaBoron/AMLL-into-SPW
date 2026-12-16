@@ -1,0 +1,247 @@
+package io.github.gaboron.amllspw.ui
+
+import androidx.compose.foundation.*
+import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.selection.toggleable
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.BasicText
+import androidx.compose.runtime.*
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.*
+import androidx.compose.ui.input.key.*
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalLocaleList
+import androidx.compose.ui.platform.LocalWindowInfo
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.unit.*
+import androidx.compose.ui.window.Popup
+import androidx.compose.ui.window.PopupPositionProvider
+import androidx.compose.ui.window.PopupProperties
+import io.github.gaboron.amllspw.lyrics.LyricLine
+import io.github.gaboron.amllspw.lyrics.displayTranslation
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.awaitCancellation
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+
+private object WindowCenter : PopupPositionProvider {
+    override fun calculatePosition(anchorBounds: IntRect, windowSize: IntSize, layoutDirection: LayoutDirection,
+        popupContentSize: IntSize) = IntOffset((windowSize.width - popupContentSize.width) / 2,
+            (windowSize.height - popupContentSize.height) / 2)
+}
+
+@Composable
+internal fun LyricSharePopup(song: LyricsPresentation, language: String, dismiss: () -> Unit,
+    copyText: suspend (String) -> Unit, copyImage: suspend (ImageBitmap) -> Unit) {
+    val window = LocalWindowInfo.current.containerSize
+    val size = with(LocalDensity.current) { window.toSize().toDpSize() }
+    Popup(WindowCenter, onDismissRequest = dismiss, properties = PopupProperties(focusable = true)) {
+        Box(Modifier.size(size).background(Color.Black.copy(alpha = .54f))
+            .onPreviewKeyEvent {
+                if (it.key != Key.Escape) false else {
+                    if (it.type == KeyEventType.KeyUp) dismiss()
+                    true
+                }
+            }.padding(12.dp), contentAlignment = Alignment.Center) {
+            Box(Modifier.matchParentSize().pointerInput(dismiss) { detectTapGestures { dismiss() } })
+            LyricSharePanel(song, language, dismiss, copyText, copyImage)
+        }
+    }
+}
+
+@Composable
+private fun LyricSharePanel(song: LyricsPresentation, language: String, dismiss: () -> Unit,
+    copyText: suspend (String) -> Unit, copyImage: suspend (ImageBitmap) -> Unit) {
+    val lines = remember(song.document) { song.document.lines.filter { it.text.isNotBlank() } }
+    val translated = remember(lines, language) { lines.any { it.displayTranslation(language).isNotBlank() } }
+    var selected by remember(lines) { mutableStateOf(emptySet<Int>()) }
+    var translate by remember(lines) { mutableStateOf(false) }
+    var preview by remember { mutableStateOf(false) }
+    val selection = remember(song.document, selected) {
+        song.document.copy(lines = lines.filterIndexed { index, _ -> index in selected })
+    }
+    val locales = LocalLocaleList.current
+    val scroll = rememberLazyListState()
+    val scope = rememberCoroutineScope()
+    var copying by remember { mutableStateOf(false) }
+    var notice by remember(selection, translate) { mutableStateOf("") }
+
+    // Reset the previous image immediately so a rapid click cannot copy stale lyrics.
+    var card by remember(selection, translate, song, language, locales) {
+        mutableStateOf<Result<ImageBitmap>?>(null)
+    }
+    LaunchedEffect(selection, translate, song, language, locales) {
+        if (selected.isEmpty()) return@LaunchedEffect
+        delay(90)
+        card = try {
+            Result.success(withContext(Dispatchers.Default) { renderLyricCard(song, selection, translate, language, locales) })
+        } catch (cancelled: CancellationException) {
+            throw cancelled
+        } catch (failure: Exception) {
+            Result.failure(failure)
+        }
+    }
+    fun copy(label: String, action: suspend () -> Unit) {
+        copying = true
+        scope.launch {
+            notice = try {
+                action()
+                "${label}已复制"
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (failure: Exception) {
+                failure.message ?: "复制失败，请重试"
+            } finally {
+                copying = false
+            }
+        }
+    }
+
+    BoxWithConstraints(Modifier.sizeIn(maxWidth = 884.dp, maxHeight = 680.dp).fillMaxSize()
+        .clip(RoundedCornerShape(24.dp)).background(Color(0xff202024))
+        // Keep taps in empty panel space from reaching the scrim behind it.
+        .pointerInput(Unit) { awaitCancellation() }
+        .padding(16.dp)) {
+        val wide = maxWidth >= 660.dp
+        val showList = wide || !preview
+        val image = card?.getOrNull()
+        val issue = card?.exceptionOrNull()?.let { it.message ?: "图片生成失败，请重试" }
+        Column {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Label("歌词分享", Modifier.weight(1f), size = 20, bold = true)
+                if (!wide) Action(if (preview) "选词" else "预览") { preview = !preview }
+                Spacer(Modifier.width(8.dp))
+                Action("完成", enabled = !copying, click = dismiss)
+            }
+            Spacer(Modifier.height(12.dp))
+            Row(Modifier.weight(1f), horizontalArrangement = Arrangement.spacedBy(16.dp)) {
+                if (showList) {
+                    Column(Modifier.weight(1f)) {
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            val all = selected.size == lines.size
+                            Action(if (all) "取消全选" else "全选", enabled = !copying) {
+                                selected = if (all) emptySet() else lines.indices.toSet()
+                            }
+                            Spacer(Modifier.weight(1f))
+                            if (translated) {
+                                Row(Modifier.toggleable(translate, !copying, Role.Checkbox) { translate = it }
+                                    .padding(8.dp), verticalAlignment = Alignment.CenterVertically) {
+                                    CheckMark(translate)
+                                    Label("包含翻译", Modifier.padding(start = 8.dp))
+                                }
+                            }
+                        }
+                        Spacer(Modifier.height(8.dp))
+                        Box(Modifier.weight(1f)) {
+                            LazyColumn(Modifier.fillMaxSize().padding(end = 10.dp), state = scroll,
+                                verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                                itemsIndexed(lines) { index, line ->
+                                    val translation = if (translate) line.displayTranslation(language) else ""
+                                    ShareRow(line, index in selected, translation, !copying) {
+                                        selected = if (it) selected + index else selected - index
+                                    }
+                                }
+                            }
+                            VerticalScrollbar(rememberScrollbarAdapter(scroll), Modifier.align(Alignment.CenterEnd).fillMaxHeight())
+                        }
+                    }
+                }
+                if (wide || preview) {
+                    Box(Modifier.weight(1f).fillMaxHeight().clip(RoundedCornerShape(16.dp))
+                        .background(Color.Black.copy(alpha = .22f)).padding(12.dp), contentAlignment = Alignment.Center) {
+                        if (image == null) {
+                            Label(when {
+                                selected.isEmpty() -> "勾选歌词后预览图片"
+                                issue != null -> issue
+                                else -> "正在生成图片…"
+                            }, color = Color.LightGray)
+                        } else {
+                            Column(Modifier.verticalScroll(rememberScrollState())) {
+                                Image(image, "歌词图片预览", Modifier.fillMaxWidth()
+                                    .aspectRatio(image.width.toFloat() / image.height).clip(RoundedCornerShape(16.dp)),
+                                    filterQuality = FilterQuality.High)
+                            }
+                        }
+                    }
+                }
+            }
+            Spacer(Modifier.height(12.dp))
+            Label(when {
+                copying -> "正在复制…"
+                notice.isNotEmpty() -> notice
+                issue != null -> issue
+                else -> "已选 ${selected.size} / ${lines.size} 行"
+            }, color = Color.LightGray, size = 13)
+            Spacer(Modifier.height(8.dp))
+            Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                Action("复制文本", Modifier.weight(1f), enabled = !copying && selected.isNotEmpty()) {
+                    copy("文本") { copyText(selection.plainText(translate, language)) }
+                }
+                Action("复制歌词图片", Modifier.weight(1f), enabled = !copying && image != null, primary = true) {
+                    if (image != null) copy("图片") { copyImage(image) }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun ShareRow(line: LyricLine, checked: Boolean, translation: String, enabled: Boolean, change: (Boolean) -> Unit) {
+    Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp))
+        .background(Color.White.copy(alpha = if (checked) .12f else 0f))
+        .toggleable(checked, enabled, Role.Checkbox, onValueChange = change).padding(10.dp),
+        verticalAlignment = Alignment.CenterVertically) {
+        CheckMark(checked)
+        Column(Modifier.weight(1f).padding(start = 12.dp)) {
+            val align = if (line.duet) TextAlign.Right else TextAlign.Left
+            Label(line.text, Modifier.fillMaxWidth(), size = if (line.background) 14 else 17,
+                bold = !line.background, align = align)
+            if (translation.isNotBlank()) Label(translation, Modifier.fillMaxWidth(), color = Color.LightGray, align = align)
+        }
+    }
+}
+
+@Composable
+private fun CheckMark(checked: Boolean) {
+    Canvas(Modifier.size(19.dp).clip(RoundedCornerShape(6.dp))
+        .background(if (checked) Color.White else Color.Transparent)
+        .border(1.5.dp, Color.White.copy(alpha = .5f), RoundedCornerShape(6.dp))) {
+        if (checked) {
+            val middle = Offset(size.width * .42f, size.height * .68f)
+            drawLine(Color.Black, Offset(size.width * .23f, size.height * .49f), middle, 2.dp.toPx(), StrokeCap.Round)
+            drawLine(Color.Black, middle, Offset(size.width * .77f, size.height * .31f), 2.dp.toPx(), StrokeCap.Round)
+        }
+    }
+}
+
+@Composable
+private fun Action(text: String, modifier: Modifier = Modifier, enabled: Boolean = true, primary: Boolean = false,
+    click: () -> Unit) {
+    val fill = if (primary) Color.White else Color(0xff39393e)
+    Box(modifier.clip(RoundedCornerShape(50)).background(fill.copy(alpha = if (enabled) 1f else .34f))
+        .clickable(enabled = enabled, role = Role.Button, onClick = click).padding(horizontal = 14.dp, vertical = 10.dp),
+        contentAlignment = Alignment.Center) {
+        val color = if (primary) Color.Black else Color.White
+        Label(text, color = color.copy(alpha = if (enabled) 1f else .5f), bold = true)
+    }
+}
+
+@Composable
+private fun Label(text: String, modifier: Modifier = Modifier, size: Int = 14, color: Color = Color.White,
+    bold: Boolean = false, align: TextAlign = TextAlign.Start) {
+    BasicText(text, modifier, style = TextStyle(color = color, fontSize = size.sp,
+        fontWeight = if (bold) FontWeight.SemiBold else FontWeight.Normal, textAlign = align))
+}

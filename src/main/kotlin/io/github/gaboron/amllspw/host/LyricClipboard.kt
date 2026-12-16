@@ -3,19 +3,48 @@ package io.github.gaboron.amllspw.host
 
 import androidx.compose.ui.awt.ComposeDialog
 import androidx.compose.ui.awt.ComposeWindow
+import androidx.compose.ui.graphics.ImageBitmap
+import androidx.compose.ui.graphics.toAwtImage
 import androidx.compose.ui.platform.Clipboard
 import androidx.compose.ui.platform.ClipEntry
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.withContext
 import java.awt.KeyboardFocusManager
+import java.awt.Toolkit
+import java.awt.datatransfer.DataFlavor
 import java.awt.datatransfer.StringSelection
+import java.awt.datatransfer.Transferable
+import java.awt.datatransfer.UnsupportedFlavorException
+import java.awt.datatransfer.Clipboard as AwtClipboard
 import java.lang.foreign.*
 import java.lang.foreign.ValueLayout.ADDRESS
 import java.lang.foreign.ValueLayout.JAVA_INT
 import java.lang.foreign.ValueLayout.JAVA_LONG
 import java.nio.charset.StandardCharsets.UTF_16LE
 
-/** Windows receives explicit Unicode text, independent of the host JVM's default/ANSI code page. */
 internal object LyricClipboard {
+    suspend fun copyImage(bitmap: ImageBitmap, clipboard: AwtClipboard?) {
+        val target = clipboard ?: Toolkit.getDefaultToolkit().systemClipboard
+        val image = withContext(Dispatchers.Default) { bitmap.toAwtImage() }
+        val content = object : Transferable {
+            override fun getTransferDataFlavors() = arrayOf(DataFlavor.imageFlavor)
+            override fun isDataFlavorSupported(flavor: DataFlavor) = flavor == DataFlavor.imageFlavor
+            override fun getTransferData(flavor: DataFlavor) =
+                if (isDataFlavorSupported(flavor)) image else throw UnsupportedFlavorException(flavor)
+        }
+        repeat(4) { attempt ->
+            try {
+                target.setContents(content, null)
+                return
+            } catch (_: IllegalStateException) {
+                if (attempt < 3) delay(25)
+            }
+        }
+        error("剪贴板正被其他程序占用，请重试")
+    }
+
+    /** Windows receives explicit Unicode text, independent of the host JVM's default/ANSI code page. */
     suspend fun copy(text: String, clipboard: Clipboard) {
         if (!System.getProperty("os.name").startsWith("Windows", ignoreCase = true)) {
             clipboard.setClipEntry(ClipEntry(StringSelection(text)))

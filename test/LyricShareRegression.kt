@@ -1,0 +1,116 @@
+package io.github.gaboron.amllspw.verify
+
+import androidx.compose.ui.ExperimentalComposeUiApi
+import androidx.compose.ui.ImageComposeScene
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.ImageBitmap
+import androidx.compose.ui.graphics.toAwtImage
+import androidx.compose.ui.graphics.toComposeImageBitmap
+import androidx.compose.ui.input.pointer.*
+import androidx.compose.ui.text.intl.LocaleList
+import io.github.gaboron.amllspw.host.LyricClipboard
+import io.github.gaboron.amllspw.lyrics.*
+import io.github.gaboron.amllspw.ui.LyricSharePopup
+import io.github.gaboron.amllspw.ui.LyricsPresentation
+import io.github.gaboron.amllspw.ui.renderLyricCard
+import kotlinx.coroutines.runBlocking
+import java.awt.datatransfer.Clipboard
+import java.awt.datatransfer.DataFlavor
+import java.awt.image.BufferedImage
+
+internal fun verifyLyricShare() {
+    fun line(text: String, group: Int, duet: Boolean = false, backing: Boolean = false) =
+        LyricLine(group * 1000L, group * 1000L + 900, listOf(LyricWord(text, 0, 900)),
+            group = group, duet = duet, background = backing)
+    val lines = listOf(
+        line("风吹过海岸", 0).copy(translationVariants = listOf(
+            LyricTranslation("ja", "海辺の風"), LyricTranslation("en", "Coastal wind"))),
+        line("回声", 0, backing = true),
+        line("你听见了吗", 1, duet = true),
+        line("回声", 1, duet = true, backing = true),
+        line(" ", 2),
+    )
+    val song = LyricsPresentation(title = "海边来信", artist = "示例歌手",
+        document = LyricDocument(lines, LyricDocument.Origin.TTML))
+    val cover = BufferedImage(100, 80, BufferedImage.TYPE_INT_RGB)
+    for (y in 0 until cover.height) {
+        for (x in 0 until cover.width) cover.setRGB(x, y, 0xff2626 + y * 256)
+    }
+    val withCover = song.copy(artwork = cover.toComposeImageBitmap(),
+        palette = listOf(0xff901011.toInt(), 0xff91352a.toInt()))
+    verifyShareSelection(withCover, false)
+    verifyShareSelection(withCover, true)
+    runBlocking {
+        suspend fun render(rows: List<LyricLine>) = renderLyricCard(song, song.document.copy(lines = rows),
+            false, "en", LocaleList("en"))
+        val clipboard = Clipboard("share test")
+        LyricClipboard.copyImage(render(lines.take(4)), clipboard)
+        val image = clipboard.getData(DataFlavor.imageFlavor) as BufferedImage
+        fun BufferedImage.ink(x: IntRange) = (240 until height - 140).filter { y ->
+            x.any { (getRGB(it, y) and 255) > 200 }
+        }
+        val left = image.ink(40..340)
+        val right = image.ink(740..1040)
+        check(left.isNotEmpty() && right.isNotEmpty() && left.last() < right.first())
+        val lead = render(listOf(lines[0])).toAwtImage().ink(40..340)
+        val backing = render(listOf(lines[1])).toAwtImage().ink(40..340)
+        check(backing.isNotEmpty() && backing.size < lead.size)
+        val duet = render(listOf(lines[2])).toAwtImage()
+        check(duet.ink(40..340).isEmpty() && duet.ink(740..1040).isNotEmpty())
+        val long = render(List(30) { lines[0].copy(group = it) })
+        check(long.height > long.width * 2)
+    }
+    println("Lyric sharing: checkbox selection, translations, vocal layout and image clipboard passed")
+}
+
+@OptIn(ExperimentalComposeUiApi::class)
+private fun verifyShareSelection(song: LyricsPresentation, narrow: Boolean) {
+    val texts = mutableListOf<String>()
+    var image: ImageBitmap? = null
+    val scene = ImageComposeScene(width = if (narrow) 360 else 864, height = 624) {
+        LyricSharePopup(song, "en", {}, { texts.add(it) }, { image = it })
+    }
+    try {
+        var time = 0L
+        fun frame() = scene.render(time.also { time += 16_666_667L }).close()
+        fun click(x: Int, y: Int) {
+            val point = Offset(x + 12f, y + 12f)
+            scene.sendPointerEvent(PointerEventType.Press, point, timeMillis = time / 1_000_000,
+                buttons = PointerButtons(isPrimaryPressed = true), button = PointerButton.Primary)
+            frame()
+            scene.sendPointerEvent(PointerEventType.Release, point, timeMillis = time / 1_000_000,
+                buttons = PointerButtons(), button = PointerButton.Primary)
+            frame()
+            frame()
+        }
+        frame()
+        click(80, 562)
+        check(texts.isEmpty())
+        click(42, 222)
+        click(42, 140)
+        click(80, 562)
+        check(texts.single() == "风吹过海岸\n你听见了吗") { texts }
+        click(50, 86)
+        click(if (narrow) 260 else 365, 86)
+        click(80, 562)
+        check(texts.last() == "风吹过海岸\nCoastal wind\n回声\n你听见了吗\n回声") { texts }
+        if (narrow) click(230, 34)
+        val deadline = System.nanoTime() + 5_000_000_000L
+        while (image == null && System.nanoTime() < deadline) {
+            Thread.sleep(15)
+            frame()
+            click(if (narrow) 240 else 620, 562)
+        }
+        val card = checkNotNull(image).toAwtImage()
+        check(card.getRGB(120, 120) and 0xff0000 == 0xff0000) { "Missing cover in the copied card" }
+        if (narrow) click(230, 34)
+        click(50, 86)
+        click(80, 562)
+        check(texts.size == 2)
+        image = null
+        click(if (narrow) 240 else 620, 562)
+        check(image == null) { "Copied stale preview after clearing the selection" }
+    } finally {
+        scene.close()
+    }
+}

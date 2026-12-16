@@ -65,6 +65,7 @@ internal data class GroupLayout(val rows: List<LineLayout>, val top: Float, val 
 internal fun layoutLyrics(document: LyricDocument, measurer: TextMeasurer, width: Int, fontSize: Float, showSecondary: Boolean, romanization: Boolean,
     translation: Boolean, typography: LyricTypography = LyricTypography(),
     translationLanguage: String = TranslationSelection.DEFAULT_LANGUAGE,
+    prepareWordAnimation: Boolean = true,
     checkActive: () -> Unit = {}): List<GroupLayout> {
     var top = 0f
     val hasDuet = document.lines.any { it.duet }
@@ -84,7 +85,7 @@ internal fun layoutLyrics(document: LyricDocument, measurer: TextMeasurer, width
             val constraints = Constraints(minWidth = rowWidth, maxWidth = rowWidth)
             val main = ruby?.main ?: measurer.measure(AnnotatedString(wrapped.text), style, constraints = constraints)
             var offset = 0
-            val regions = line.words.mapIndexed { wordIndex, word ->
+            val regions = if (!prepareWordAnimation) emptyList() else line.words.mapIndexed { wordIndex, word ->
                 val byRow = linkedMapOf<Int, Rect>()
                 for (sourceOffset in offset until (offset + word.text.length).coerceAtMost(text.length)) {
                     val i = wrapped.offsets[sourceOffset]

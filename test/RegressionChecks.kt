@@ -14,6 +14,7 @@ object RegressionChecks {
         verifyPlayerQueue()
         verifyPlayerFirstRender()
         verifyLyricLoop()
+        verifyLyricShare()
         verifyLyricScrolling()
         verifyPlayerSeekPreview()
         verifyLyricTimeHint()

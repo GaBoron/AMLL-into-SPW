@@ -10,6 +10,7 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.layout.LayoutCoordinates
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.platform.LocalClipboard
+import androidx.compose.ui.platform.awtClipboard
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.IntRect
 import androidx.compose.ui.unit.IntSize
@@ -18,8 +19,6 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.PopupPositionProvider
 import com.xuncorp.spw.workshop.api.WorkshopApi
 import io.github.gaboron.amllspw.ui.*
-import kotlinx.coroutines.CancellationException
-import kotlinx.coroutines.launch
 import kotlin.math.roundToInt
 
 /** Owns the menu outside the scene crossfade so a departing track cannot retain an active menu. */
@@ -27,39 +26,33 @@ import kotlin.math.roundToInt
 internal fun LyricsContextMenu(runtime: AmllRuntime, presentation: LyricsPresentation,
     options: RenderOptions, modifier: Modifier, content: @Composable () -> Unit) {
     val clipboard = LocalClipboard.current
-    val jobs = rememberCoroutineScope()
+    var sharing by remember(presentation.trackKey, presentation.document) { mutableStateOf(false) }
     // Only the rebuilt page provides this host; the original page keeps its native menu renderer.
     val glassHost = LocalPlayerGlassPopups.current
     var anchor by remember(presentation.trackKey, presentation.document, glassHost) { mutableStateOf<IntOffset?>(null) }
     var coordinates by remember { mutableStateOf<LayoutCoordinates?>(null) }
     val dismiss by rememberUpdatedState { anchor = null }
     val open by rememberUpdatedState<(IntOffset) -> Unit>({
-        if (runtime.isActive) anchor = it
+        if (runtime.isActive && !sharing) anchor = it
     })
     Box(modifier.fillMaxSize().onGloballyPositioned { coordinates = it }
         .lyricContextMenuGesture(presentation.trackKey to presentation.document) {
             open(IntOffset(it.x.roundToInt(), it.y.roundToInt()))
         }) {
         content()
+        if (sharing && runtime.isActive) {
+            LyricSharePopup(presentation, options.translationLanguage, dismiss = { sharing = false },
+                copyText = { LyricClipboard.copy(it, clipboard) },
+                copyImage = { LyricClipboard.copyImage(it, clipboard.awtClipboard) })
+        }
         val point = anchor
         if (point != null && runtime.isActive) {
             val navigation = remember {
                 runCatching { NativeNavigation(WorkshopApi::class.java.classLoader) }
             }
             val navigator = navigation.getOrNull()?.localNavigator?.current
-            val canCopy = !presentation.loading && !presentation.isInstrumental &&
+            val canShare = !presentation.loading && !presentation.isInstrumental &&
                 presentation.document.lines.any { it.text.isNotBlank() }
-            fun copyLyrics(translation: Boolean) {
-                jobs.launch {
-                    try {
-                        LyricClipboard.copy(presentation.document.plainText(translation, options.translationLanguage), clipboard)
-                    } catch (cancelled: CancellationException) {
-                        throw cancelled
-                    } catch (failure: Exception) {
-                        reportMenuFailure("歌词复制失败：${failure.message ?: failure.javaClass.simpleName}")
-                    }
-                }
-            }
             fun save(action: () -> Unit) {
                 try { action() }
                 catch (failure: Exception) {
@@ -67,8 +60,7 @@ internal fun LyricsContextMenu(runtime: AmllRuntime, presentation: LyricsPresent
                 }
             }
             val entries = listOf(
-                LyricMenuItem("复制歌词原文", canCopy) { copyLyrics(false) },
-                LyricMenuItem("复制歌词原文及翻译", canCopy) { copyLyrics(true) },
+                LyricMenuItem("歌词分享", canShare) { dismiss(); sharing = true },
                 LyricMenuItem("显示翻译", checked = options.translation, separatorBefore = true) {
                     save { runtime.preferences.setTranslation(!options.translation) }
                 },
