@@ -78,6 +78,16 @@ internal class LyricContentTransition(initial: RenderOptions) {
     val footerVisibility: Float get() = footer.opacity
     val footerExpansion: Float get() = footer.expansion
 
+    // Both switches can be mid-flight, including a spring overshoot with no visible ink.
+    fun requiredKeys(previous: LyricContentKey, target: LyricContentKey): List<LyricContentKey> {
+        // The old target keeps advancing while the new request is being measured.
+        fun ContentVisibility.values(old: Boolean, next: Boolean) =
+            if (old == next && settled(next)) listOf(next) else listOf(false, true)
+        val translations = translation.values(previous.translation, target.translation)
+        val readings = romanization.values(previous.romanization, target.romanization)
+        return translations.flatMap { shown -> readings.map { LyricContentKey(shown, it) } }
+    }
+
     fun update(options: RenderOptions, dt: Float): List<LyricContentWeight> {
         translation.update(options.translation, dt, options)
         romanization.update(options.romanization, dt, options)

@@ -28,11 +28,12 @@ import io.github.gaboron.amllspw.timeline.FramePlaybackClock
 import io.github.gaboron.amllspw.timeline.PlaybackClock
 import io.github.gaboron.amllspw.timeline.InterludeAnimation
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.withContext
 import kotlin.math.*
 
-private val initialLyricLayoutWorker = Dispatchers.Default.limitedParallelism(1)
+private val lyricLayoutWorker = Dispatchers.Default.limitedParallelism(1)
 
 /** Draws into the host composition. No Swing surface, browser, or additional window is created. */
 @Composable
@@ -80,35 +81,47 @@ internal fun NativeLyricsSurface(presentation: LyricsPresentation, options: Rend
         }
     }
     val locales = LocalLocaleList.current
-    val cache = remember(presentation.document, density, locales, showSecondary, options.typography, options.translationLanguage) {
-        LayoutCache()
-    }
-    val contentTransition = remember(presentation.trackKey) { LyricContentTransition(options) }
+    val cache = remember(viewport) { LayoutCache() }
     val lyricColor = foregroundColor ?: if (options.coloredLyrics) Color(presentation.lyricColor) else Color.White
     val glowColor = if (adaptiveInk) lyricColor
         else if (options.coloredLyrics) Color(presentation.lyricGlowColor) else Color.White
     var canvasSize by remember { mutableStateOf(IntSize.Zero) }
     val canvasWidth = canvasSize.width.toFloat()
     val layoutWidth = lyricLayoutWidth(canvasWidth, horizontalPaddingDp?.let { it * density.density })
-    val initialFontSize = options.typography.fontSize(canvasWidth / density.density)
+    val requestedFontSize = options.typography.fontSize(canvasWidth / density.density)
     val contentKey = LyricContentKey(options.translation, options.romanization)
     // Compose's desktop font collection and TextMeasurer cache are mutable. Give
     // the worker its own resolver and hand completed paragraphs to the draw pass.
     val layoutDirection = LocalLayoutDirection.current
-    var initialLayout by remember(cache, canvasWidth, layoutWidth, layoutDirection, contentKey, footerContent) {
-        mutableStateOf<InitialLyricLayout?>(null)
-    }
-    LaunchedEffect(cache, canvasWidth, layoutWidth, layoutDirection, contentKey, footerContent) {
-        if (canvasWidth <= 0 || cache.width >= 0) return@LaunchedEffect
-        initialLayout = withContext(initialLyricLayoutWorker) {
-            val layoutMeasurer = TextMeasurer(createFontFamilyResolver(), locales, density, layoutDirection, cacheSize = 128)
-            val groups = layoutLyrics(presentation.document, layoutMeasurer, layoutWidth, initialFontSize,
-                showSecondary, contentKey.romanization, contentKey.translation, options.typography,
-                options.translationLanguage) { ensureActive() }
-            val footer = layoutLyricFooter(footerContent, layoutMeasurer, layoutWidth, initialFontSize, options.typography)
-            val empty = if (groups.isEmpty()) layoutMeasurer.measure("暂无可用歌词", options.typography.textStyle(18f)) else null
-            InitialLyricLayout(groups, footer, empty)
+    val geometry = remember(layoutWidth, requestedFontSize, density, locales, layoutDirection, showSecondary,
+        options.typography, options.translationLanguage) { LyricMeasurementSpec(layoutWidth, requestedFontSize) }
+    LaunchedEffect(cache, geometry, contentKey, footerContent, options.reducedMotion) {
+        if (canvasWidth <= 0) return@LaunchedEffect
+        val previous = cache.layout
+        val reusable = previous?.takeIf { it.geometry === geometry }
+        if (previous != null && reusable == null) delay(48) // Coalesce consecutive resize events.
+        val transition = if (previous == null || options.reducedMotion) LyricContentTransition(options)
+            else previous.transition
+        val keys = if (previous == null || options.reducedMotion) listOf(contentKey)
+            else transition.requiredKeys(previous.key, contentKey)
+        val prepared = withContext(lyricLayoutWorker) {
+            val layoutMeasurer by lazy {
+                TextMeasurer(createFontFamilyResolver(), locales, density, layoutDirection, cacheSize = 128)
+            }
+            val variants = keys.associateWith { key ->
+                reusable?.variants?.get(key) ?: layoutLyrics(presentation.document, layoutMeasurer, geometry.width,
+                    geometry.fontSize, showSecondary, key.romanization, key.translation, options.typography,
+                    options.translationLanguage) { ensureActive() }
+            }
+            val footer = if (reusable != null && reusable.footerContent == footerContent) reusable.footer
+                else layoutLyricFooter(footerContent, layoutMeasurer, geometry.width, geometry.fontSize, options.typography)
+            val empty = if (variants.getValue(contentKey).isEmpty())
+                layoutMeasurer.measure("暂无可用歌词", options.typography.textStyle(18f)) else null
+            PreparedLyricLayout(geometry, transition, contentKey, variants, footerContent, footer, empty)
         }
+        ensureActive()
+        if (reusable == null) painter.clearTextCache()
+        cache.layout = prepared
     }
     val scroll = rememberScrollableState { delta -> viewport.scroll(delta); delta }
     val hovering = pointer.position?.let { point ->
@@ -150,58 +163,34 @@ internal fun NativeLyricsSurface(presentation: LyricsPresentation, options: Rend
         val hostPosition = clock.sample(playback.positionMs, nanos, playing, playback.seekGeneration, playback.playbackRate)
         val position = (hostPosition - presentation.offsetMs).coerceAtLeast(0)
         val seek = clock.discontinuity
-        val fontSize = options.typography.fontSize(size.width / density.density)
-        val margin = horizontalPaddingDp?.let { it * density.density } ?: (size.width * .075f)
-        val width = lyricLayoutWidth(size.width, horizontalPaddingDp?.let { it * density.density })
-        if (cache.width < 0) {
+        val layout = cache.layout
+        if (layout == null) {
             viewport.hits = emptyList()
-            val prepared = initialLayout?.takeIf { size.width == canvasWidth && width == layoutWidth }
-            if (prepared == null) {
-                if (options.background) drawFluidBackground(presentation.palette, 0f)
-                return@Canvas
-            }
-            cache.width = width
-            cache.fontSize = fontSize
-            cache.variants[contentKey] = prepared.groups
-            cache.footer = prepared.footer
-            cache.footerContent = footerContent
-            cache.emptyLabel = prepared.emptyLabel
-            painter.clearTextCache()
-        } else if (cache.width != width || cache.fontSize != fontSize) {
-            cache.width = width
-            cache.fontSize = fontSize
-            cache.variants.clear()
-            cache.footer = layoutLyricFooter(footerContent, measurer, width, fontSize, options.typography)
-            cache.footerContent = footerContent
-            painter.clearTextCache()
+            if (options.background) drawFluidBackground(presentation.palette, 0f)
+            return@Canvas
         }
-        val weights = contentTransition.update(options, dt)
+        val fontSize = layout.geometry.fontSize
+        val margin = horizontalPaddingDp?.let { it * density.density } ?: (size.width * .075f)
+        val contentTransition = layout.transition
+        val target = if (layout.key == contentKey) options else options.copy(
+            translation = layout.key.translation, romanization = layout.key.romanization)
+        val weights = contentTransition.update(target, dt)
         val layers = weights.map { (key, opacity, layoutWeight, contentWeight) ->
-            LyricLayoutLayer(key, opacity, cache.variants.getOrPut(key) {
-                layoutLyrics(presentation.document, measurer, width, fontSize, showSecondary,
-                    romanization = key.romanization, translation = key.translation, typography = options.typography,
-                    translationLanguage = options.translationLanguage)
-            }, layoutWeight = layoutWeight, contentWeight = contentWeight)
+            LyricLayoutLayer(key, opacity, layout.variants.getValue(key), layoutWeight, contentWeight)
         }
-        cache.groups = blendLyricLayouts(layers)
-        // Outgoing measurements are needed only while their ink and reserved space are fading.
-        if (weights.size == 1) cache.variants.keys.retainAll(setOf(weights.single().key))
+        val groups = blendLyricLayouts(layers)
         val layerOptions = layers.map {
             if (it.key.romanization == options.romanization) options else options.copy(romanization = it.key.romanization)
-        }
-        if (cache.footerContent != footerContent) {
-            cache.footer = layoutLyricFooter(footerContent, measurer, width, fontSize, options.typography)
-            cache.footerContent = footerContent
         }
         viewport.height = size.height
         val frame = timeline.frame(position)
         interlude.update(frame.interlude, position, dt * 1_000.0, playing, seek)
         val interval = interlude.layoutInterval
-        val motions = viewport.update(cache.groups, frame.focus, position, dt, nanos, seek,
+        val motions = viewport.update(groups, frame.focus, position, dt, nanos, seek,
             interval?.beforeGroup, interludeSlotHeight(fontSize * density.density, size.height), playing,
             options.hidePassed && playing != false && !viewport.isManual(nanos) && !scroll.isScrollInProgress, !options.spring || options.reducedMotion,
             clock.playbackRate,
-            footerHeight = (cache.footer?.height ?: 0f) * contentTransition.footerExpansion,
+            footerHeight = (layout.footer?.height ?: 0f) * contentTransition.footerExpansion,
             endOfLyrics = presentation.document.lines.isNotEmpty() && position >= presentation.document.durationMs,
             footerBlurEnabled = options.blur && !options.reducedMotion && pointer.position == null,
             alignPosition = alignPosition, alignAnchor = alignAnchor)
@@ -209,16 +198,16 @@ internal fun NativeLyricsSurface(presentation: LyricsPresentation, options: Rend
         cache.backgroundTime += dt * if (position != cache.backgroundPosition) 1f else 0f
         cache.backgroundPosition = position
         if (options.background) drawFluidBackground(presentation.palette, if (options.reducedMotion) 0f else cache.backgroundTime)
-        val empty = cache.emptyLabel
-        if (cache.groups.isEmpty() && !presentation.loading && empty != null) {
+        val empty = layout.emptyLabel
+        if (groups.isEmpty() && !presentation.loading && empty != null) {
             drawText(empty, color = lyricColor.copy(alpha = if (adaptiveInk) 1f else .6f),
                 topLeft = Offset((size.width - empty.size.width) / 2, size.height * .35f))
         }
         val hits = mutableListOf<ViewportMotion.Hit>()
         val clearBlur = manual || !options.blur || options.reducedMotion
-        val blurFocus = if (viewport.footer.focused) cache.groups.size else frame.focus
+        val blurFocus = if (viewport.footer.focused) groups.size else frame.focus
         withLyricViewportFade {
-            for ((index, group) in cache.groups.withIndex()) {
+            for ((index, group) in groups.withIndex()) {
                 val motion = motions[index]
                 val y = motion.y.value
                 val distance = abs(index - blurFocus)
@@ -283,9 +272,9 @@ internal fun NativeLyricsSurface(presentation: LyricsPresentation, options: Rend
                 }
             }
             viewport.hits = hits
-            with(footerPainter) { paintFooter(cache.footer, viewport.footer, margin, lyricColor, contentTransition.footerVisibility) }
+            with(footerPainter) { paintFooter(layout.footer, viewport.footer, margin, lyricColor, contentTransition.footerVisibility) }
             viewport.interludeY?.let { y ->
-                val duet = interval?.beforeGroup?.let { cache.groups.getOrNull(it)?.rows?.firstOrNull()?.line?.duet } == true
+                val duet = interval?.beforeGroup?.let { groups.getOrNull(it)?.rows?.firstOrNull()?.line?.duet } == true
                 val x = if (duet) size.width - margin - interludeWidth(fontSize * density.density) else margin
                 paintInterlude(interlude.snapshot, y, x, fontSize * density.density, hits.map { it.bounds }, options.reducedMotion, lyricColor)
             }
@@ -303,17 +292,21 @@ internal fun NativeLyricsSurface(presentation: LyricsPresentation, options: Rend
 private fun lyricLayoutWidth(canvasWidth: Float, horizontalPaddingPx: Float?) =
     (canvasWidth - 2 * (horizontalPaddingPx ?: (canvasWidth * .075f))).roundToInt().coerceAtLeast(1)
 
-private data class InitialLyricLayout(val groups: List<GroupLayout>, val footer: LyricFooterLayout?,
-    val emptyLabel: TextLayoutResult?)
+// Identity also tracks the remembered font, locale and density inputs.
+private class LyricMeasurementSpec(val width: Int, val fontSize: Float)
+
+private class PreparedLyricLayout(
+    val geometry: LyricMeasurementSpec,
+    val transition: LyricContentTransition,
+    val key: LyricContentKey,
+    val variants: Map<LyricContentKey, List<GroupLayout>>,
+    val footerContent: LyricFooterContent,
+    val footer: LyricFooterLayout?,
+    val emptyLabel: TextLayoutResult?,
+)
 
 private class LayoutCache {
-    var width = -1
-    var fontSize = -1f
-    var groups = emptyList<GroupLayout>()
-    val variants = mutableMapOf<LyricContentKey, List<GroupLayout>>()
-    var footer: LyricFooterLayout? = null
-    var footerContent: LyricFooterContent? = null
-    var emptyLabel: TextLayoutResult? = null
+    var layout by mutableStateOf<PreparedLyricLayout?>(null)
     var lastFrame = 0L
     var backgroundTime = 0f
     var backgroundPosition = 0L

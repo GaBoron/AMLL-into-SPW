@@ -12,7 +12,9 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.ui.ExperimentalComposeUiApi
 import androidx.compose.ui.ImageComposeScene
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.input.pointer.PointerEventType
 import androidx.compose.ui.unit.dp
 import com.kyant.backdrop.backdrops.rememberLayerBackdrop
 import com.kyant.backdrop.drawBackdrop
@@ -32,6 +34,7 @@ import io.github.gaboron.amllspw.ui.warmPlayerWindow
 import org.jetbrains.skia.Bitmap
 
 internal fun verifyPlayerFirstRender() {
+    verifyLyricReflow()
     warmPlayerWindow()
     warmPlayerGlass()
     verifyFirstLyricsAndIcons()
@@ -75,6 +78,59 @@ private fun verifyFirstLyricsAndIcons() {
             Thread.sleep(5)
         }
         error("The first lyric layout and both tints must reach the canvas")
+    } finally { scene.close() }
+}
+
+@OptIn(ExperimentalComposeUiApi::class)
+private fun verifyLyricReflow() {
+    val line = LyricLine(500, 5000, listOf(LyricWord("Hello", 500, 5000)),
+        translation = "A translation long enough to wrap onto several lines")
+    val song = LyricsPresentation(trackKey = "reflow", document = LyricDocument(listOf(line), LyricDocument.Origin.TTML))
+    val width = mutableStateOf(420)
+    val options = mutableStateOf(RenderOptions(translation = false, romanization = false, reducedMotion = true,
+        scale = false, glow = false, blur = false, hideFooter = true, typography = LyricTypography(fontSizeSp = 28)))
+    val seeks = mutableListOf<Long>()
+    val scene = ImageComposeScene(width = 420, height = 300) {
+        Box(Modifier.fillMaxSize()) {
+            NativeLyricsSurface(song, options.value, Modifier.size(width.value.dp, 300.dp),
+                { 1000L }, seeks::add, true, onPlaying = { false }, alignAnchor = 0f)
+        }
+    }
+    try {
+        var time = 0L
+        fun ink() = scene.render(time.also { time += 16_666_667L }).use { image ->
+            Bitmap.makeFromImage(image).use { pixels ->
+                (0 until pixels.height).filter { y ->
+                    (0 until pixels.width step 2).any { x -> pixels.getColor(x, y) ushr 24 > 30 }
+                }
+            }
+        }
+        fun awaitInk(minRows: Int) {
+            val deadline = System.nanoTime() + 5_000_000_000L
+            while (ink().size < minRows) {
+                check(System.nanoTime() < deadline) { "Missing lyric layout after resize" }
+                Thread.sleep(5)
+            }
+        }
+        awaitInk(1)
+        val initial = ink()
+        val point = Offset(55f, initial.average().toFloat())
+        for (w in listOf(340, 280, 390, 210)) {
+            width.value = w
+            options.value = options.value.copy(translation = w != 390, romanization = w == 280)
+            check(ink().isNotEmpty()) { "Resize cleared the last complete layout" }
+        }
+        scene.sendPointerEvent(PointerEventType.Press, point)
+        scene.sendPointerEvent(PointerEventType.Release, point)
+        awaitInk(initial.size + 20)
+        // Single taps are dispatched after the double-tap window.
+        val deadline = System.nanoTime() + 2_000_000_000L
+        while (seeks.isEmpty() && System.nanoTime() < deadline) {
+            ink()
+            Thread.sleep(10)
+        }
+        check(seeks == listOf(500L)) { "The visible lyric must stay seekable during reflow" }
+        check(kotlin.math.abs(ink().first() - initial.first()) <= 1) { "Reflow moved the main line away from its anchor" }
     } finally { scene.close() }
 }
 
