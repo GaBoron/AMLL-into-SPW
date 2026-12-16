@@ -5,7 +5,8 @@ internal const val LYRIC_INK_GAP = 4f
 internal data class LyricRowExtent(val top: Float, val bottom: Float)
 
 /** Measure the text being painted, rather than treating all reserved spacing as occupied. */
-internal fun lyricRowExtent(group: GroupLayout, backgroundSlide: Float, visible: (Int) -> Boolean): LyricRowExtent? {
+internal inline fun lyricRowExtent(group: GroupLayout, backgroundSlide: Float, previous: LyricRowExtent? = null,
+    visible: (Int) -> Boolean): LyricRowExtent? {
     val background = group.backgroundHeight
     var rowTop = 0f
     var top = Float.POSITIVE_INFINITY
@@ -18,6 +19,7 @@ internal fun lyricRowExtent(group: GroupLayout, backgroundSlide: Float, visible:
         }
         rowTop += group.rowHeights[index]
     }
+    if (previous != null && previous.top == top && previous.bottom == bottom) return previous
     return if (top.isFinite()) LyricRowExtent(top, bottom) else null
 }
 

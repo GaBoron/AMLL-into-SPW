@@ -50,7 +50,7 @@ internal class SpringMotion(var value: Float = 0f, private var stiffness: Float 
 
     /** Exact damped-oscillator motion keeps position and velocity continuous on retargets. */
     private fun advance(target: Float, seconds: Double) {
-        if (seconds <= 0.0) return
+        if (seconds <= 0.0 || (value == target && velocity == 0f)) return
         val displacement = (value - target).toDouble()
         val speed = velocity.toDouble()
         val decay = damping * .5

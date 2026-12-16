@@ -28,9 +28,11 @@ import io.github.gaboron.amllspw.timeline.FramePlaybackClock
 import io.github.gaboron.amllspw.timeline.PlaybackClock
 import io.github.gaboron.amllspw.timeline.InterludeAnimation
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeoutOrNull
 import kotlin.math.*
 
 private val lyricLayoutWorker = Dispatchers.Default.limitedParallelism(1)
@@ -54,7 +56,8 @@ internal fun NativeLyricsSurface(presentation: LyricsPresentation, options: Rend
     val footerContent = remember(presentation.document, presentation.footer, bottomContent) {
         bottomContent ?: LyricFooterContent.from(presentation.document, presentation.footer)
     }
-    val viewport = remember(presentation.trackKey, presentation.document) { ViewportMotion() }
+    val frames = remember(presentation.trackKey, presentation.document) { LyricFrames() }
+    val viewport = remember(frames) { ViewportMotion(frames::wake) }
     val pointer = remember(viewport) { LyricPointerState() }
     val timeHint = remember(measurer) { LyricTimeHintPainter(measurer) }
     val idleIcon = LocalPlayerIdlePointerIcon.current
@@ -74,10 +77,14 @@ internal fun NativeLyricsSurface(presentation: LyricsPresentation, options: Rend
     val clock = remember(presentation.trackKey, presentation.document, presentation.offsetMs) { FramePlaybackClock() }
     val density = LocalDensity.current
     var frameTime by remember { mutableLongStateOf(0L) }
-    VisiblePlayerEffect(pointer) {
-        while (true) withFrameNanos {
-            pointer.expireHover()
-            frameTime = it
+    VisiblePlayerEffect(frames) {
+        frames.wake()
+        while (true) {
+            frames.awaitPlaybackOrInput { readPlayback() }
+            withFrameNanos {
+                pointer.expireHover()
+                frameTime = it
+            }
         }
     }
     val locales = LocalLocaleList.current
@@ -122,6 +129,7 @@ internal fun NativeLyricsSurface(presentation: LyricsPresentation, options: Rend
         ensureActive()
         if (reusable == null) painter.clearTextCache()
         cache.layout = prepared
+        frames.wake()
     }
     val scroll = rememberScrollableState { delta -> viewport.scroll(delta); delta }
     val hovering = pointer.position?.let { point ->
@@ -193,8 +201,9 @@ internal fun NativeLyricsSurface(presentation: LyricsPresentation, options: Rend
             footerHeight = (layout.footer?.height ?: 0f) * contentTransition.footerExpansion,
             endOfLyrics = presentation.document.lines.isNotEmpty() && position >= presentation.document.durationMs,
             footerBlurEnabled = options.blur && !options.reducedMotion && pointer.position == null,
-            alignPosition = alignPosition, alignAnchor = alignAnchor)
+            alignPosition = alignPosition, alignAnchor = alignAnchor, frame = frame)
         val manual = viewport.isManual(nanos) || scroll.isScrollInProgress
+        frames.observe(playback, dt, manual || pointer.position != null, options, size, alignPosition, alignAnchor)
         cache.backgroundTime += dt * if (position != cache.backgroundPosition) 1f else 0f
         cache.backgroundPosition = position
         if (options.background) drawFluidBackground(presentation.palette, if (options.reducedMotion) 0f else cache.backgroundTime)
@@ -207,15 +216,19 @@ internal fun NativeLyricsSurface(presentation: LyricsPresentation, options: Rend
         val clearBlur = manual || !options.blur || options.reducedMotion
         val blurFocus = if (viewport.footer.focused) groups.size else frame.focus
         withLyricViewportFade {
-            for ((index, group) in groups.withIndex()) {
+            for (index in viewport.drawRange) {
+                val group = groups[index]
                 val motion = motions[index]
                 val y = motion.y.value
                 val distance = abs(index - blurFocus)
-                val groupActive = position >= group.rows.minOf { it.line.startMs } && position < group.rows.maxOf { it.line.endMs }
                 if (y + group.height < -60 || y > size.height + 60) {
-                    motion.voices.forEach { it.blur.update(distance, clearBlur || groupActive, dt) }
+                    // Keep a pre-roll band for blur. More distant rows initialize on approach.
+                    if (y + group.height >= -size.height && y <= size.height * 2) {
+                        motion.voices.forEach { it.blur.update(distance, clearBlur || group.activeAt(position), dt) }
+                    }
                     continue
                 }
+                val groupActive = group.activeAt(position)
                 var rowY = y
                 val backgroundHeight = group.backgroundHeight
                 for ((voiceIndex, row) in group.rows.withIndex()) {
@@ -310,4 +323,48 @@ private class LayoutCache {
     var lastFrame = 0L
     var backgroundTime = 0f
     var backgroundPosition = 0L
+}
+
+/** Host playback is a pull API. While paused, poll it without requesting display frames. */
+private class LyricFrames {
+    private val input = Channel<Unit>(Channel.CONFLATED)
+    private var parked = false
+    private var quietSeconds = 0f
+    private var sample: PlaybackClock.Sample? = null
+    private var style: RenderOptions? = null
+    private var viewportSize = Size.Zero
+    private var position = 0f
+    private var anchor = 0f
+
+    fun wake() {
+        quietSeconds = 0f
+        if (parked) {
+            parked = false
+            input.trySend(Unit)
+        }
+    }
+
+    fun observe(next: PlaybackClock.Sample, dt: Float, interacting: Boolean, options: RenderOptions,
+        size: Size, alignPosition: Float, alignAnchor: Float) {
+        if (next.playing != false || interacting || next != sample || style != options ||
+            size != viewportSize || position != alignPosition || anchor != alignAnchor) {
+            wake()
+        } else {
+            // Allow stagger, springs, footer and hover fades to finish on the animation clock.
+            quietSeconds += dt
+            parked = quietSeconds >= (if (options.reducedMotion) .5f else 2.5f)
+        }
+        sample = next
+        style = options
+        viewportSize = size
+        position = alignPosition
+        anchor = alignAnchor
+    }
+
+    suspend fun awaitPlaybackOrInput(read: () -> PlaybackClock.Sample) {
+        while (parked) {
+            withTimeoutOrNull(50L) { input.receive() }
+            if (parked && read() != sample) wake()
+        }
+    }
 }

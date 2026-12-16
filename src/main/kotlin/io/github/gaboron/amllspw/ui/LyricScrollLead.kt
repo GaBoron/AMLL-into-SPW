@@ -11,9 +11,9 @@ internal fun lyricScrollLead(
 ): LyricScrollLead {
     if (height <= 0f) return LyricScrollLead(offset)
     val group = groups[focus]
-    val start = group.rows.minOf { it.line.startMs }
+    val start = group.startMs
     if (timeMs < start) return LyricScrollLead(offset)
-    val end = group.rows.maxOf { it.line.endMs }
+    val end = group.endMs
     val top = geometry.tops[focus]
     val head = top - lyricViewportTopMargin(height)
     val tail = top + geometry.mainHeights[focus] - height + lyricViewportBottomMargin(height)
@@ -32,7 +32,7 @@ internal fun lyricScrollLead(
         return LyricScrollLead(offset + overflow * step / stops, step)
     }
     val next = groups.getOrNull(focus + 1) ?: return LyricScrollLead(offset)
-    val boundary = next.rows.minOf { it.line.startMs }
+    val boundary = next.startMs
     if (boundary < end || boundary <= timeMs || boundary - end >= 7_000) return LyricScrollLead(offset)
 
     // Blend into the next step only as the cadence tightens or the next row

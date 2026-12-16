@@ -10,6 +10,7 @@ internal class ActivationEnvelope(initial: Float = 0f, private val enterSeconds:
 
     fun update(active: Boolean, dt: Float, snap: Boolean = false): Float {
         val next = if (active) 1f else 0f
+        if (next == target && value == next) return value
         if (snap) { value = next; target = next; origin = next; elapsed = 0f; return value }
         if (next != target) { origin = value; target = next; elapsed = 0f }
         elapsed += dt.coerceAtLeast(0f)

@@ -12,7 +12,22 @@ internal class LyricTimeline(val document: LyricDocument) {
         Group(id, indices, indices.minOf { document.lines[it].startMs }, indices.maxOf { document.lines[it].endMs })
     }.sortedBy { it.start }
 
+    private var cached: Frame? = null
+    private var validFrom = 0L
+    private var validUntil = 0L
+
     fun frame(ms: Long): Frame {
+        cached?.let { if (ms >= validFrom && ms < validUntil) return it }
+        // Focus, active voices and interlude membership change only at line boundaries.
+        validFrom = Long.MIN_VALUE
+        validUntil = Long.MAX_VALUE
+        fun boundary(time: Long) {
+            if (time <= ms) validFrom = maxOf(validFrom, time) else validUntil = minOf(validUntil, time)
+        }
+        for (line in document.lines) {
+            boundary(line.startMs)
+            boundary(line.endMs)
+        }
         val active = document.lines.indices.filterTo(linkedSetOf()) { document.lines[it].active(ms) }
         val first = groups.indexOfFirst { group -> group.lines.any { it in active } }
         val primary = groups.indexOfFirst { group -> group.lines.any { it in active && !document.lines[it].background } }
@@ -30,6 +45,6 @@ internal class LyricTimeline(val document: LyricDocument) {
             interlude != null -> next
             else -> past
         }
-        return Frame(active, focus.coerceAtLeast(0), interlude)
+        return Frame(active, focus.coerceAtLeast(0), interlude).also { cached = it }
     }
 }

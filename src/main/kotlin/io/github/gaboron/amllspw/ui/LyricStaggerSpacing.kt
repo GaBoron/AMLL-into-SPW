@@ -31,8 +31,8 @@ internal class LyricStaggerSpacing {
             }
         }
         lastElapsed = elapsed
-        if (!enabled) { destinations = targets.copyOf(); waiting.fill(false) }
-        if (!enabled || dt <= 0f || height <= 0f) return delays
+        if (!enabled) { targets.copyInto(destinations); waiting.fill(false) }
+        if (!enabled || elapsed >= .27f || dt <= 0f || height <= 0f) return delays
         val step = dt.coerceIn(1f / 240f, .064f)
         val samples = floatArrayOf(0f, .05f, .1f, .16f, .24f, .34f, .48f)
         val candidates = positions.indices.filter { index ->

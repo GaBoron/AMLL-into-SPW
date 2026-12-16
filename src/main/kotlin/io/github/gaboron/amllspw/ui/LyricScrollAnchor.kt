@@ -13,6 +13,7 @@ internal fun lyricVisibleSpan(groups: List<GroupLayout>, geometry: LyricGeometry
     var firstGroup = groups.size
     var lastGroup = -1
     groups.forEachIndexed { index, group ->
+        if (index != focus && !group.activeAt(timeMs)) return@forEachIndexed
         var top = if (includeInterlude) geometry.tops[index] else geometry.lyricTops[index]
         val backgroundSlide = geometry.backgroundOffsets[index]
         val backingActive = group.rows.any { it.line.background && it.line.active(timeMs) }

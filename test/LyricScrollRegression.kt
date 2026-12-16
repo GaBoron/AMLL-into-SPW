@@ -13,6 +13,10 @@ import androidx.compose.ui.text.rememberTextMeasurer
 import io.github.gaboron.amllspw.lyrics.LyricDocument
 import io.github.gaboron.amllspw.lyrics.LyricLine
 import io.github.gaboron.amllspw.lyrics.LyricWord
+import io.github.gaboron.amllspw.timeline.LyricTimeline
+import io.github.gaboron.amllspw.ui.LyricsPresentation
+import io.github.gaboron.amllspw.ui.NativeLyricsSurface
+import io.github.gaboron.amllspw.ui.RenderOptions
 import io.github.gaboron.amllspw.ui.ViewportMotion
 import io.github.gaboron.amllspw.ui.layoutLyrics
 import kotlin.math.abs
@@ -26,6 +30,15 @@ internal fun verifyLyricScrolling() {
         LyricLine(start, end, listOf(LyricWord(text, start, end)), group = i)
     }
     val document = LyricDocument(lines, LyricDocument.Origin.TTML)
+    verifyPausedLyrics(document)
+    val backing = LyricLine(800, 2200, listOf(LyricWord("Echo", 800, 2200)), background = true)
+    val timeline = LyricTimeline(document.copy(lines = lines + backing))
+    check(timeline.frame(799).active == setOf(0))
+    check(timeline.frame(800).active == setOf(0, lines.size))
+    check(timeline.frame(1500).let { it.focus == 1 && it.active == setOf(1, lines.size) })
+    check(timeline.frame(2200).active == setOf(1))
+    check(timeline.frame(1499).focus == 0)
+
     for (fps in listOf(30, 60, 120)) {
         val viewport = ViewportMotion().apply { height = 360f }
         val ordinary = ViewportMotion().apply { height = 360f }
@@ -91,5 +104,52 @@ internal fun verifyLyricScrolling() {
         } finally {
             scene.close()
         }
+    }
+}
+
+@OptIn(ExperimentalComposeUiApi::class)
+private fun verifyPausedLyrics(document: LyricDocument) {
+    var playing = false
+    var position = 500L
+    var reads = 0
+    val song = LyricsPresentation(trackKey = "paused", document = document)
+    val scene = ImageComposeScene(width = 360, height = 360) {
+        NativeLyricsSurface(song, RenderOptions(reducedMotion = true), Modifier.fillMaxSize(),
+            { reads++; position }, {}, true, onPlaying = { playing })
+    }
+    try {
+        var time = 0L
+        fun render() = scene.render(time.also { time += 16_666_667L })
+        fun ink() = render().use { image ->
+            org.jetbrains.skia.Bitmap.makeFromImage(image).use { bitmap ->
+                (0 until 360 step 4).sumOf { y -> (0 until 360 step 4).count { x ->
+                    bitmap.getColor(x, y) ushr 24 > 30
+                } }
+            }
+        }
+        fun await(condition: () -> Boolean) {
+            val deadline = System.nanoTime() + 5_000_000_000L
+            while (!condition()) {
+                check(System.nanoTime() < deadline) { "Paused lyrics failed to wake" }
+                Thread.sleep(5)
+            }
+        }
+        await { ink() > 0 }
+        repeat(60) { render().close() }
+        val before = ink()
+        reads = 0
+        repeat(20) { render().close() }
+        check(reads < 10) { "Paused lyrics still request every display frame" }
+        position = 2000L
+        await { ink() != before }
+        repeat(60) { render().close() }
+        playing = true
+        await {
+            reads = 0
+            repeat(10) { render().close() }
+            reads >= 8
+        }
+    } finally {
+        scene.close()
     }
 }

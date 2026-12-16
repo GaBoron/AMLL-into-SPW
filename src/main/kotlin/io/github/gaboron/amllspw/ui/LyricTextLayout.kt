@@ -56,6 +56,9 @@ internal data class LineLayout(
 }
 internal data class GroupLayout(val rows: List<LineLayout>, val top: Float, val height: Float,
     val rowHeights: List<Float> = rows.map { it.height }) {
+    val startMs = rows.minOf { it.line.startMs }
+    val endMs = rows.maxOf { it.line.endMs }
+    fun activeAt(timeMs: Long) = timeMs >= startMs && timeMs < endMs
     val backgroundHeight = rows.indices.filter { rows[it].line.background }.sumOf { rowHeights[it].toDouble() }.toFloat()
 }
 

@@ -18,6 +18,7 @@ internal class LyricOverflowCollapse {
             // One reversible spring owns both phases, retaining momentum on pause/browse.
             // Fading leads the fold; on reversal, space opens before text returns.
             val target = if (hidden) 1f else 0f
+            if (fold.value == target && fold.velocity == 0f) return
             if (immediate) fold.snap(target) else fold.update(target, dt)
         }
 
@@ -32,7 +33,6 @@ internal class LyricOverflowCollapse {
     var latestOnly = false; private set
     private var cooldown = 0f
     private var planned = booleanArrayOf()
-    val expansion: List<Float> get() = rows.map { it.expansion }
 
     fun prepare(count: Int, seek: Boolean) {
         val changed = rows.size != count
@@ -51,11 +51,11 @@ internal class LyricOverflowCollapse {
     }
 
     fun update(groups: List<GroupLayout>, geometry: LyricGeometry, timeMs: Long, viewportHeight: Float,
-        dt: Float, enabled: Boolean, immediate: Boolean, focus: Int? = null) {
+        dt: Float, enabled: Boolean, immediate: Boolean, focus: Int? = null): Boolean {
         val step = dt.coerceIn(0f, .064f)
         cooldown = (cooldown - step).coerceAtLeast(0f)
         rows.forEachIndexed { index, row ->
-            if (!enabled || index == focus || groups[index].rows.any { it.line.endMs > timeMs }) row.hidden = false
+            if (!enabled || index == focus || groups[index].endMs > timeMs) row.hidden = false
         }
         val span = lyricVisibleSpan(groups, geometry, timeMs, focus)
         val available = viewportHeight - lyricViewportTopMargin(viewportHeight) - lyricViewportBottomMargin(viewportHeight)
@@ -63,11 +63,11 @@ internal class LyricOverflowCollapse {
         var required = span?.let { it.bottom - it.top } ?: 0f
         if (enabled && viewportHeight > 0f && span != null) {
             val middle = span.firstGroup + 1 until span.lastGroup
-            required -= middle.filter { planned[it] }.sumOf { geometry.heights[it].toDouble() }.toFloat()
+            for (index in middle) if (planned[index]) required -= geometry.heights[index]
             // Plan sufficient room, but framing follows the actual animated layout.
             for (index in middle) {
                 if (required <= available) break
-                if (index != focus && !planned[index] && groups[index].rows.all { it.line.endMs <= timeMs }) {
+                if (index != focus && !planned[index] && groups[index].endMs <= timeMs) {
                     planned[index] = true
                     required -= geometry.heights[index]
                 }
@@ -79,7 +79,13 @@ internal class LyricOverflowCollapse {
             // Keep the sequence paced even when the user disables animation.
             cooldown = .18f
         }
-        rows.forEach { it.update(step, immediate) }
+        var changed = false
+        for (row in rows) {
+            val before = row.expansion
+            row.update(step, immediate)
+            if (before != row.expansion) changed = true
+        }
         latestOnly = enabled && viewportHeight > 0f && span != null && required > available
+        return changed
     }
 }
