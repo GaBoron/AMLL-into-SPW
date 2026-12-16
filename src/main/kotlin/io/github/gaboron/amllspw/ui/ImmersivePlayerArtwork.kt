@@ -445,7 +445,7 @@ internal fun ImmersivePlayerBackground(layers: List<ImmersiveArtworkLayer>, anch
                 covered += weight
                 val opacity = (weight / covered).coerceIn(0f, 1f)
                 val frame = video?.takeIf { cover.moving && it.poster === cover.original }?.frame?.takeIf {
-                    it !== cover.original && it.width == cover.original.width && it.height == cover.original.height
+                    it !== cover.original
                 }
                 val plate = if (rasterSize.width.toFloat() == size.width && rasterSize.height.toFloat() == size.height) {
                     cache?.plateFor(canvas.skiaCanvas) { context ->

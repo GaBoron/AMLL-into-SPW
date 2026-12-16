@@ -23,16 +23,17 @@ internal class CoverVideoDecoder : AutoCloseable {
     private var process: Process? = null
 
     @Synchronized
-    fun start(executable: Path, video: CoverVideo, still: Boolean): BufferedInputStream? {
+    fun start(executable: Path, video: CoverVideo, still: Boolean, edge: Int = EDGE): BufferedInputStream? {
         if (closed) return null
         check(process == null)
+        require(edge in 1..EDGE)
         val command = buildList {
             add(executable.toString())
             addAll(listOf("-hide_banner", "-loglevel", "error", "-nostdin", "-filter_threads", "1"))
             if (!still) addAll(listOf("-stream_loop", "-1", "-readrate", "1"))
             addAll(listOf("-protocol_whitelist", "file,pipe", "-f", video.format, "-threads", "2",
                 "-max_pixels", "16777216", "-i", video.path.toString(), "-map", "0:V:0", "-an", "-sn", "-dn"))
-            val scale = "scale=w='min($EDGE,iw)':h='min($EDGE,ih)':force_original_aspect_ratio=decrease:reset_sar=1"
+            val scale = "scale=w='min($edge,iw)':h='min($edge,ih)':force_original_aspect_ratio=decrease:reset_sar=1"
             addAll(listOf("-vf", if (still) scale else "fps=24,$scale"))
             if (still) addAll(listOf("-frames:v", "1"))
             addAll(listOf("-threads", "1", "-c:v", "pam", "-pix_fmt", "rgba", "-f", "image2pipe", "pipe:1"))
@@ -50,7 +51,17 @@ internal class CoverVideoDecoder : AutoCloseable {
     }
 
     companion object {
-        private const val EDGE = 512
+        const val EDGE = 512
+        fun outputEdge(pixels: Float): Int = when {
+            pixels <= 128f -> 128
+            pixels <= 256f -> 256
+            else -> EDGE
+        }
+    }
+
+    // Each pipe owns its input buffer. Skia copies the bytes into the frame's native image.
+    class FrameReader {
+        private var pixels = ByteArray(0)
 
         /** PAM keeps aspect ratio and frame boundaries in the pipe without a second probe process. */
         fun readFrame(input: BufferedInputStream): ImageBitmap? {
@@ -67,8 +78,8 @@ internal class CoverVideoDecoder : AutoCloseable {
                         throw IOException("Invalid cover video frame dimensions or format")
                     val info = ImageInfo(width, height, ColorType.RGBA_8888, ColorAlphaType.UNPREMUL)
                     val bytes = width * height * 4
-                    val pixels = input.readNBytes(bytes)
-                    if (pixels.size != bytes) throw IOException("Truncated cover video frame")
+                    if (pixels.size != bytes) pixels = ByteArray(bytes)
+                    if (input.readNBytes(pixels, 0, bytes) != bytes) throw IOException("Truncated cover video frame")
                     return Image.makeRaster(info, pixels, width * 4).use { it.toComposeImageBitmap() }
                 }
                 val separator = line.indexOf(' ')

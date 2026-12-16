@@ -36,15 +36,16 @@ internal suspend fun findCoverPoster(source: AnimatedCoverSource, previous: Cove
     return null
 }
 
-internal suspend fun <T> readCoverFrames(video: CoverVideo, still: Boolean,
+internal suspend fun <T> readCoverFrames(video: CoverVideo, still: Boolean, edge: Int = CoverVideoDecoder.EDGE,
     consume: suspend (ReceiveChannel<ImageBitmap>) -> T): T? = coroutineScope {
     val executable = withContext(Dispatchers.IO) { CoverFfmpeg.executable } ?: return@coroutineScope null
     val decoder = CoverVideoDecoder()
     val frames = Channel<ImageBitmap>(Channel.RENDEZVOUS)
     val reader = launch(Dispatchers.IO) {
         try {
-            decoder.start(executable, video, still)?.use { stream ->
-                while (true) frames.send(CoverVideoDecoder.readFrame(stream) ?: break)
+            decoder.start(executable, video, still, edge)?.use { stream ->
+                val reader = CoverVideoDecoder.FrameReader()
+                while (true) frames.send(reader.readFrame(stream) ?: break)
             }
         } catch (cancelled: CancellationException) {
             throw cancelled

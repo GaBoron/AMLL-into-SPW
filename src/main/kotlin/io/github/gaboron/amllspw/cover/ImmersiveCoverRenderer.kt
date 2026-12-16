@@ -51,6 +51,7 @@ internal class ImmersiveCoverRenderer(effect: RuntimeEffect, private val cover: 
     init {
         installTexture("original", cover.original)
         installTexture("movingArt", cover.original)
+        builder.uniform("movingScale", 1f, 1f)
         builder.uniform("motionCover", if (cover.moving) 1f else 0f)
         installTexture("surround", cover.surround)
         installTexture("detailMask", cover.detailMask)
@@ -85,11 +86,13 @@ internal class ImmersiveCoverRenderer(effect: RuntimeEffect, private val cover: 
         video: ImageBitmap? = null, drawBounds: Rect = Rect.makeWH(width, height), compactWeight: Float? = null) {
         val next = Frame(anchor, tone, textRegions, width, height, regionBlend,
             compactWeight ?: compactBackdropWeight(anchor.width, width, height))
-        val image = video?.takeIf { cover.moving && it.width == cover.original.width && it.height == cover.original.height }
+        val image = video?.takeIf { cover.moving }
             ?: cover.original
         if (frame != next || videoFrame !== image) {
             if (videoFrame !== image) {
                 installTexture("movingArt", image)
+                builder.uniform("movingScale", image.width.toFloat() / cover.original.width,
+                    image.height.toFloat() / cover.original.height)
                 videoFrame = image
             }
             val replacement = makeShader(next)
@@ -125,6 +128,7 @@ internal class ImmersiveCoverRenderer(effect: RuntimeEffect, private val cover: 
         fun makeEffect(): RuntimeEffect = RuntimeEffect.makeForShader("""
             uniform shader original;
             uniform shader movingArt;
+            uniform float2 movingScale;
             uniform shader surround;
             uniform shader detailMask;
             uniform shader ambient;
@@ -268,7 +272,7 @@ internal class ImmersiveCoverRenderer(effect: RuntimeEffect, private val cover: 
                     if (motionCover > 0.0) {
                         // Keep the first frame at the seam while motion plays in the center.
                         float seam = max(abs(p.y), abs(p.x) * (1.0 - fullWidth));
-                        cover = mix(cover, movingArt.eval(source), 1.0 - smoothstep(0.37, 0.49, seam));
+                        cover = mix(cover, movingArt.eval(source * movingScale), 1.0 - smoothstep(0.37, 0.49, seam));
                     }
                     coverColor = cover.rgb + half3(9.0 / 255.0) * (1.0 - cover.a);
                     if (weight >= 1.0) return half4(coverColor, 1.0);

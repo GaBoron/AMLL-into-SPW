@@ -17,6 +17,7 @@ internal sealed interface CoverPreview {
 }
 
 internal class AnimatedPlayerCover(cover: CoverPoster) {
+    var outputEdge by mutableIntStateOf(0)
     val poster = cover.image
     val accent = cover.accent
     val inSleeve = cover.video.mode == CoverMode.SLEEVE
@@ -72,8 +73,9 @@ internal fun rememberCoverMix(mix: PlayerMix, trackKey: String, current: CoverPr
 internal fun rememberAnimatedPlayerCover(poster: CoverPoster?, still: Boolean): AnimatedPlayerCover? {
     if (poster == null) return null
     val cover = remember(poster, still) { AnimatedPlayerCover(poster) }
-    VisiblePlayerEffect(poster, still) {
-        if (!still) readCoverFrames(poster.video, still = false) { frames ->
+    val edge = cover.outputEdge
+    VisiblePlayerEffect(cover, edge) {
+        if (!still && edge > 0) readCoverFrames(poster.video, still = false, edge = edge) { frames ->
             while (true) cover.frame = frames.receiveCoverFrame() ?: break
         }
     }

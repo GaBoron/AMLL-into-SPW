@@ -41,6 +41,8 @@ import java.nio.file.Path
 import javax.management.ObjectName
 
 internal fun verifyAnimatedCover() {
+    check(listOf(72f, 128f, 129f, 256f, 257f, 960f).map(CoverVideoDecoder::outputEdge) ==
+        listOf(128, 128, 256, 256, 512, 512))
     val red = 0xffc02020.toInt()
     val blue = 0xff2040d0.toInt()
     val poster = coverFrame(red)
@@ -59,6 +61,7 @@ internal fun verifyAnimatedCover() {
                 val resting = draw(null)
                 val moving = draw(next)
                 check(resting.first == red && moving.first == blue)
+                check(draw(coverFrame(blue, 10, 16)) == moving)
                 check(resting.second == moving.second && draw(null) == resting)
             }
         }
@@ -192,20 +195,22 @@ private fun verifyCoverHandoff() {
     println("Animated cover handoff: no original artwork on open or during track changes in either layout")
 }
 
-private fun coverFrame(argb: Int, height: Int = 20): ImageBitmap {
-    val width = 32
+private fun coverFrame(argb: Int, height: Int = 20, width: Int = 32): ImageBitmap {
     val header = "P7\nWIDTH $width\nHEIGHT $height\nDEPTH 4\nMAXVAL 255\nTUPLTYPE RGB_ALPHA\nENDHDR\n".toByteArray()
     val rgba = byteArrayOf((argb shr 16).toByte(), (argb shr 8).toByte(), argb.toByte(), (argb ushr 24).toByte())
     val pixels = ByteArray(width * height * 4) { rgba[it % 4] }
-    return (header + pixels).inputStream().buffered().use { input ->
-        checkNotNull(CoverVideoDecoder.readFrame(input)).also {
-            check(it.width == width && it.height == height && CoverVideoDecoder.readFrame(input) == null)
+    val reader = CoverVideoDecoder.FrameReader()
+    return (header + pixels + header + ByteArray(pixels.size)).inputStream().buffered().use { input ->
+        checkNotNull(reader.readFrame(input)).also {
+            checkNotNull(reader.readFrame(input))
+            check(it.width == width && it.height == height && reader.readFrame(input) == null)
         }
     }
 }
 
 /** Optional native smoke check on a short red-to-blue H.264 fixture named 封面.test.cover.MP4. */
 private fun verifyBundledCoverDecoder(directory: String) {
+    val reader = CoverVideoDecoder.FrameReader()
     val audio = Path.of(directory).resolve("封面.test.flac")
     val cover = CoverVideo.sidecars(audio).first()
     check(cover.path.fileName.toString() == "封面.test.cover.MP4")
@@ -246,17 +251,17 @@ private fun verifyBundledCoverDecoder(directory: String) {
     val executable = checkNotNull(CoverFfmpeg.executable)
     CoverVideoDecoder().use { decoder ->
         checkNotNull(decoder.start(executable, cover, still = true)).use { stream ->
-            val first = checkNotNull(CoverVideoDecoder.readFrame(stream))
+            val first = checkNotNull(reader.readFrame(stream))
             check(first.width == 96 && first.height == 144 && first.isRed())
-            check(CoverVideoDecoder.readFrame(stream) == null)
+            check(reader.readFrame(stream) == null)
         }
     }
     CoverVideoDecoder().use { decoder ->
         checkNotNull(decoder.start(executable, cover, still = false)).use { stream ->
-            check(checkNotNull(CoverVideoDecoder.readFrame(stream)).isRed())
+            check(checkNotNull(reader.readFrame(stream)).isRed())
             var blueSeen = false
             repeat(64) {
-                val red = checkNotNull(CoverVideoDecoder.readFrame(stream)).isRed()
+                val red = checkNotNull(reader.readFrame(stream)).isRed()
                 if (!red) blueSeen = true
                 if (red && blueSeen) {
                     println("Animated cover native smoke: sidecar selection, JMX lifecycle, still frame, aspect ratio and loop passed")

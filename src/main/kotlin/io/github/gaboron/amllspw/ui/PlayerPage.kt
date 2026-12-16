@@ -30,6 +30,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.zIndex
+import io.github.gaboron.amllspw.cover.CoverVideoDecoder
 import io.github.gaboron.amllspw.cover.compactBackdropWeight
 import io.github.gaboron.amllspw.cover.inkLuminance
 import io.github.gaboron.amllspw.timeline.PlaybackClock
@@ -147,6 +148,14 @@ internal fun PlayerPage(presentation: LyricsPresentation, options: RenderOptions
                 val headerCover = tall.cover(false)
                 val tallCover = lerpRect(expandedCover, headerCover, lyricVisibility)
                 val cover = lerpRect(wideCover, tallCover, portrait)
+                if (video != null) {
+                    val edge = CoverVideoDecoder.outputEdge(maxOf(cover.width, cover.height) * density.density)
+                    LaunchedEffect(video, edge) {
+                        // Keep playing the current stream while the window crosses size tiers.
+                        if (video.outputEdge != 0 && video.outputEdge != edge) kotlinx.coroutines.delay(240)
+                        video.outputEdge = edge
+                    }
+                }
                 val compact = portrait * lyricVisibility
                 val settled = portrait == target && (lyricVisibility == 0f || lyricVisibility == 1f)
                 val palette = if (immersiveLayers.isNotEmpty()) {
