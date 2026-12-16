@@ -140,6 +140,10 @@ internal fun PlayerControls(presentation: LyricsPresentation, style: AmllPlayerS
                 queue(buttonSize.value, sideIconSize)
             }
             volume?.let { reportedVolume ->
+                if (spectrum != null) DisposableEffect(spectrum) {
+                    spectrum.volumeAttached = true
+                    onDispose { spectrum.volumeAttached = false }
+                }
                 Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                     val speakerAlpha = if (LocalImmersiveControlInk.current != null) .85f else .5f
                     PlayerIcon("icon_speaker", null, Modifier.size(24.dp), speakerAlpha)

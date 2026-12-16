@@ -27,6 +27,7 @@ internal class PlayerSpectrumMotion(val bands: Int = 48) {
     private val signal = MutableStateFlow(0L)
     private var revision by mutableIntStateOf(0)
     private var hasData = false
+    internal var volumeAttached by mutableStateOf(false)
 
     fun accept(frame: SpectrumFrame?, seconds: Float = 1f / 60f, detectBass: Boolean = false) {
         hasData = frame != null && (frame.sampleRate == 0 || frame.sampleRate >= 8000) && frame.magnitudes.size >= 16
@@ -111,16 +112,18 @@ internal class PlayerSpectrumMotion(val bands: Int = 48) {
 
 @Composable
 internal fun rememberPlayerSpectrum(
-    read: () -> SpectrumFrame?, onActive: () -> Unit, onIdle: () -> Unit, detectBass: Boolean,
+    read: () -> SpectrumFrame?, onActive: () -> Unit, onIdle: () -> Unit, pageExpanded: Boolean, detectBass: Boolean,
 ): PlayerSpectrumMotion {
     val reader by rememberUpdatedState(read)
-    val active by rememberUpdatedState(onActive)
-    val idle by rememberUpdatedState(onIdle)
     val bassEnabled by rememberUpdatedState(detectBass)
     val motion = remember { PlayerSpectrumMotion() }
-    if (!LocalPlayerVisible.current) return motion
+    // The volume rail and flow share one decoder even when both use it.
+    if (!pageExpanded || !LocalPlayerVisible.current || (!detectBass && !motion.volumeAttached)) return motion
+    DisposableEffect(motion) {
+        onActive()
+        onDispose(onIdle)
+    }
     LaunchedEffect(motion) {
-        active()
         launch { motion.animate() }
         var previous = System.nanoTime()
         while (true) {
@@ -131,6 +134,5 @@ internal fun rememberPlayerSpectrum(
             delay(16)
         }
     }
-    DisposableEffect(motion) { onDispose { idle() } }
     return motion
 }

@@ -108,7 +108,8 @@ internal fun PlayerPage(presentation: LyricsPresentation, options: RenderOptions
     val canDisturbFlow = showsFlow && pageExpanded && options.enhancedFlow && !options.reducedMotion
     val flowPointer = if (canDisturbFlow && options.flowMouseDisturbance) remember { ArtworkFlowFluid() } else null
     val flowBass = canDisturbFlow && options.flowBassDisturbance
-    val spectrum = rememberPlayerSpectrum(readSpectrum, onSpectrumActive, onSpectrumIdle, detectBass = flowBass)
+    val spectrum = rememberPlayerSpectrum(readSpectrum, onSpectrumActive, onSpectrumIdle,
+        pageExpanded = pageExpanded, detectBass = flowBass)
     val flowInput = if (flowPointer == null) Modifier else Modifier.trackArtworkFlowPointer(flowPointer)
     val measurer = rememberTextMeasurer()
     val density = LocalDensity.current

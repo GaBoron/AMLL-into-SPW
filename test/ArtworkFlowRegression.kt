@@ -23,6 +23,7 @@ import io.github.gaboron.amllspw.ui.RenderOptions
 import io.github.gaboron.amllspw.ui.rememberFlowInk
 import org.jetbrains.skia.Bitmap
 import java.awt.image.BufferedImage
+import java.util.concurrent.atomic.AtomicInteger
 import kotlin.math.abs
 
 @OptIn(ExperimentalComposeUiApi::class)
@@ -94,6 +95,7 @@ internal fun verifyArtworkFlow() {
     verifyFluidCarriesColor()
     verifyFluidUsesLocalColors(cover)
     verifyBassDisturbance(cover)
+    verifyPortraitSpectrum(cover)
 }
 
 @OptIn(ExperimentalComposeUiApi::class)
@@ -286,4 +288,61 @@ private fun verifyBassDisturbance(cover: LyricsPresentation) {
         spectrum.advance(1f / 60f)
     }
     check(render(spectrum) == quiet) { "The rendered color layers did not return to their original size" }
+}
+
+@OptIn(ExperimentalComposeUiApi::class)
+private fun verifyPortraitSpectrum(cover: LyricsPresentation) {
+    val hidden = mutableStateOf(false)
+    val bass = mutableStateOf(false)
+    val volume = mutableStateOf<Float?>(.5f)
+    val reads = AtomicInteger()
+    var starts = 0
+    var stops = 0
+    val tone = spectrumTone(62.0, .07f)
+    val scene = ImageComposeScene(width = 320, height = 540) {
+        PlayerPage(cover, RenderOptions(enhancedFlow = true, flowBassDisturbance = bass.value), Modifier,
+            onPlayback = { PlaybackClock.Sample(1000, true, 0, 1f) }, onSeek = {}, onTransport = {},
+            lyricsHidden = hidden, readVolume = { volume.value },
+            readSpectrum = { reads.incrementAndGet(); tone },
+            onSpectrumActive = { starts++ }, onSpectrumIdle = { stops++ }, lyrics = {})
+    }
+    try {
+        var time = 0L
+        fun settle() {
+            repeat(12) { scene.render(time.also { time += 80_000_000L }).close() }
+        }
+        fun expectSampling(expected: Boolean) {
+            settle()
+            val before = reads.get()
+            val deadline = System.nanoTime() + if (expected) 2_000_000_000L else 100_000_000L
+            while (System.nanoTime() < deadline && reads.get() - before < 2) {
+                Thread.sleep(18)
+                scene.render(time.also { time += 18_000_000L }).close()
+            }
+            check(starts - stops == (if (expected) 1 else 0))
+            check(if (expected) reads.get() >= before + 2 else reads.get() == before) {
+                "Unexpected spectrum reads for hidden=${hidden.value}, bass=${bass.value}, volume=${volume.value}"
+            }
+        }
+        expectSampling(false)
+        check(starts == 0)
+        hidden.value = true
+        expectSampling(true)
+        bass.value = true
+        expectSampling(true)
+        hidden.value = false
+        expectSampling(true)
+        check(starts == 1 && stops == 0) { "Switching consumers restarted the decoder" }
+        bass.value = false
+        expectSampling(false)
+        check(stops == 1)
+        volume.value = null
+        hidden.value = true
+        expectSampling(false)
+        bass.value = true
+        expectSampling(true)
+    } finally {
+        scene.close()
+    }
+    check(starts == 2 && stops == starts)
 }
