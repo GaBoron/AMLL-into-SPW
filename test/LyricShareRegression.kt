@@ -103,6 +103,10 @@ private fun verifyShareSelection(song: LyricsPresentation, narrow: Boolean) {
         }
         val card = checkNotNull(image).toAwtImage()
         check(card.getRGB(120, 120) and 0xff0000 == 0xff0000) { "Missing cover in the copied card" }
+        fun whiteInk(columns: IntRange) = (card.height - 110 until card.height - 60).sumOf { y ->
+            columns.count { x -> card.getRGB(x, y) == java.awt.Color.WHITE.rgb }
+        }
+        check(whiteInk(64..95) > 300 && whiteInk(368..419) > 300) { "Missing monochrome footer marks" }
         if (narrow) click(230, 34)
         click(50, 86)
         click(80, 562)

@@ -22,6 +22,8 @@ private const val WIDTH = 1080
 private const val PAD = 64
 private const val COVER = 128
 private const val BODY = WIDTH - PAD * 2
+private val saltMark by lazy { recordPlayerIcon("salt_mark") }
+private val amllMark by lazy { recordPlayerIcon("amll_mark") }
 
 /** Measure in export pixels, independent of monitor scaling and the size of the preview. */
 internal suspend fun renderLyricCard(song: LyricsPresentation, selection: LyricDocument,
@@ -41,7 +43,9 @@ internal suspend fun renderLyricCard(song: LyricsPresentation, selection: LyricD
     val title = measure(song.title.ifBlank { "未知歌曲" }, 44, true, WIDTH - PAD - titleX, true)
     val artist = measure(song.artist.ifBlank { song.albumArtist.ifBlank { "未知歌手" } },
         38, false, WIDTH - PAD - titleX, true)
-    val footer = measure("AMLL into SPW", 34, true)
+    val salt = measure("Salt Player", 34, true)
+    val cross = measure("×", 34, false)
+    val amll = measure("AMLL into SPW", 34, true)
     val fontSize = when (selection.lines.size) {
         1, 2 -> 108
         3, 4 -> 88
@@ -92,7 +96,16 @@ internal suspend fun renderLyricCard(song: LyricsPresentation, selection: LyricD
                     y += group.rowHeights[index]
                 }
             }
-            drawText(footer, Color.White.copy(alpha = .88f), Offset(pad, height - pad - footer.size.height))
+            val center = height - pad - 22f
+            val saltX = pad + 44f
+            val crossX = saltX + salt.size.width + 22f
+            val markX = crossX + cross.size.width + 22f
+            drawPlayerIcon(saltMark, pad, center - 22f, Size(30.5f, 44f))
+            drawText(salt, Color.White, Offset(saltX, center - salt.size.height / 2f))
+            drawText(cross, Color.White, Offset(crossX, center - cross.size.height / 2f))
+            // The three bands occupy x=14..66, y=22..58 of the original 80px tile.
+            drawPlayerIcon(amllMark, markX - 14f, center - 40f, Size(80f, 80f))
+            drawText(amll, Color.White, Offset(markX + 64f, center - amll.size.height / 2f))
         }
     }
     return bitmap

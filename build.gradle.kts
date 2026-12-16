@@ -57,6 +57,18 @@ tasks.named<Jar>("jar") {
     }
 }
 
+// Share the website's lyric bands, without the app tile, in the monochrome card footer.
+tasks.processResources {
+    from("site/assets/logo.svg") {
+        into("player")
+        rename { "amll_mark.svg" }
+        filter { line: String ->
+            if (line.trimStart().startsWith("<rect ")) null
+            else line.replace(Regex("#[0-9A-Fa-f]{6}"), "currentColor")
+        }
+    }
+}
+
 val readmeFiles = copySpec {
     from("README.md")
     from("site/assets/logo.svg") { into("site/assets") }

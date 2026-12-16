@@ -44,25 +44,30 @@ internal fun PlayerIcon(name: String, description: String?, modifier: Modifier =
 
             override fun DrawScope.onDraw() {
                 if (icon == null) return
-                drawIntoCanvas {
-                    val canvas = it.skiaCanvas
-                    canvas.save()
-                    try {
-                        canvas.scale(size.width / icon.size.width, size.height / icon.size.height)
-                        canvas.drawPicture(icon.picture)
-                    } finally {
-                        canvas.restore()
-                    }
-                }
+                drawPlayerIcon(icon, 0f, 0f, size)
             }
         }
     }
     Image(painter, description, modifier, colorFilter = ColorFilter.tint(LocalPlayerColor.current), alpha = alpha)
 }
 
-private data class PlayerIconDrawing(val size: Size, val picture: Picture)
+internal data class PlayerIconDrawing(val size: Size, val picture: Picture)
 
-private fun recordPlayerIcon(name: String): PlayerIconDrawing {
+internal fun DrawScope.drawPlayerIcon(icon: PlayerIconDrawing, left: Float, top: Float, size: Size) {
+    drawIntoCanvas {
+        val canvas = it.skiaCanvas
+        canvas.save()
+        try {
+            canvas.translate(left, top)
+            canvas.scale(size.width / icon.size.width, size.height / icon.size.height)
+            canvas.drawPicture(icon.picture)
+        } finally {
+            canvas.restore()
+        }
+    }
+}
+
+internal fun recordPlayerIcon(name: String): PlayerIconDrawing {
     val svg = checkNotNull(AmllPlayerStyle::class.java.getResourceAsStream("/player/$name.svg"))
         .bufferedReader().use { it.readText() }.replace("currentColor", "#ffffff")
     return Data.makeFromBytes(svg.encodeToByteArray()).use { data ->

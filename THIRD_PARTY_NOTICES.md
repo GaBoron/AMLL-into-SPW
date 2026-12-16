@@ -28,6 +28,7 @@
 
 ### 视觉参考
 
+- 歌词分享卡片中的 [Salt Player](https://github.com/Moriafly/SPW) 单色标志按 Moriafly 的 Salt Player for Windows 1.20.0 应用图标重绘，用于标识播放器。
 - **Beautiful Lyrics**（surfbryce）的多层封面背景、图层布局和旋转节奏用于播放页背景的视觉参考。见 [Shared.ts](https://github.com/surfbryce/beautiful-lyrics/blob/61ac582da092311e893423269ca7f09003108705/Extension/Source/LyricViews/Shared.ts) 与 [Shaders.ts](https://github.com/surfbryce/beautiful-lyrics/blob/61ac582da092311e893423269ca7f09003108705/Extension/Source/LyricViews/Shaders.ts)。
 - **Refined Now Playing**（solstice23，MIT）的双层光晕用于彩色歌词的视觉参考。Copyright (c) 2022 solstice23。见 [MIT 许可](licenses/Refined-Now-Playing-MIT.txt)与[上游光晕实现](https://github.com/solstice23/refined-now-playing-netease/blob/f3b3e2b38809e711d5c60cb2b7f8ce1eda318bda/src/lyrics.js#L951-L985)。
 
