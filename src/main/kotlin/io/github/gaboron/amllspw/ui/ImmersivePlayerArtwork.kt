@@ -421,13 +421,14 @@ internal fun ImmersivePlayerBackground(layers: List<ImmersiveArtworkLayer>, anch
     }
     var viewport by remember { mutableStateOf(IntSize.Zero) }
     val rasterSize = viewport
-    val canCache = layoutSettled && ImmersiveBackdropPlate.supportsSize(rasterSize.width, rasterSize.height)
+    val canCache = layoutSettled && rasterSize.width > 0 && rasterSize.height > 0
     val renderers = layers.mapIndexed { index, (artwork) ->
         key(artwork) {
             val renderer = remember(artwork.effect, artwork.cover) { ImmersiveCoverRenderer(artwork.effect, artwork.cover) }
             DisposableEffect(renderer) { onDispose { renderer.close() } }
             val cache = if (canCache)
-                rememberImmersiveBackdropCache(artwork, rasterSize, bounds, tones[index], toneMask) else null
+                rememberImmersiveBackdropCache(artwork, rasterSize, bounds, tones[index], toneMask,
+                    settled = layers.size == 1 && coverage >= .999f) else null
             renderer to cache
         }
     }

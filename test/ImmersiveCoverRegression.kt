@@ -15,6 +15,7 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.pointer.PointerEventType
 import androidx.compose.ui.input.pointer.PointerType
+import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.geometry.Rect as ComposeRect
 import io.github.gaboron.amllspw.cover.blendImmersiveColors
@@ -138,6 +139,11 @@ private fun verifyFullWidthImmersiveCover() {
 }
 
 private fun verifyCachedImmersiveBackdrop() {
+    check(ImmersiveBackdropPlate.rasterSize(0, 100) == IntSize.Zero)
+    check(ImmersiveBackdropPlate.rasterSize(3840, 2160) == IntSize(3840, 2160))
+    check(ImmersiveBackdropPlate.rasterSize(4320, 7680) == IntSize(2160, 3840))
+    val above = ImmersiveBackdropPlate.rasterSize(3841, 2160)
+    check(above.width >= 3839 && above.height >= 2159 && above.width * above.height <= 3840 * 2160)
     val poster = BufferedImage(42, 70, BufferedImage.TYPE_INT_ARGB).apply {
         for (y in 0 until height) for (x in 0 until width)
             setRGB(x, y, if ((x + y) % 5 == 0) 0xffdf9140.toInt() else 0xff66492f.toInt())

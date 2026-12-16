@@ -50,6 +50,7 @@ internal class ImmersiveBackdropCache : AutoCloseable {
         gpuPlate?.close()
         gpuPlate = null
         raster = plate
+        needsRaster = false
     }
 
     override fun close() {
@@ -64,10 +65,10 @@ internal class ImmersiveBackdropCache : AutoCloseable {
 
 @Composable
 internal fun rememberImmersiveBackdropCache(artwork: ImmersiveArtwork, size: IntSize, anchor: Rect,
-    tone: ImmersiveBackdropTone?, mask: ImmersiveToneMask): ImmersiveBackdropCache {
+    tone: ImmersiveBackdropTone?, mask: ImmersiveToneMask, settled: Boolean): ImmersiveBackdropCache {
     val cache = remember(artwork, size, anchor, tone, mask) { ImmersiveBackdropCache() }
     DisposableEffect(cache) { onDispose(cache::close) }
-    LaunchedEffect(cache) {
+    if (settled) VisiblePlayerEffect(cache) {
         // Coalesce resize and lyric-layout changes without delaying the live background.
         delay(120)
         cache.canBake = true
@@ -78,7 +79,7 @@ internal fun rememberImmersiveBackdropCache(artwork: ImmersiveArtwork, size: Int
                 prepared = ImmersiveBackdropPlate.rasterize(artwork.effect, artwork.cover, size.width, size.height,
                     anchor, tone, mask) { ensureActive() }
             }
-            cache.installRaster(prepared ?: return@LaunchedEffect)
+            cache.installRaster(prepared ?: return@VisiblePlayerEffect)
             prepared = null
         } catch (cancelled: CancellationException) {
             throw cancelled
