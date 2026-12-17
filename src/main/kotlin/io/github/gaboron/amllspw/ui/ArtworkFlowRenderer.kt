@@ -3,6 +3,7 @@
 // revision 832bad5f16ec2a7f96d06707ef927c9a4d3713d3 (SteveXMH and AMLL contributors).
 package io.github.gaboron.amllspw.ui
 
+import io.github.gaboron.amllspw.diagnostics.AmllLog
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.asSkiaBitmap
 import org.jetbrains.skia.BlendMode
@@ -172,7 +173,7 @@ internal class ArtworkFlowRenderer(effect: RuntimeEffect) : AutoCloseable {
         private val FIELD_INFO = ImageInfo(FLOW_FIELD_SIZE, FLOW_FIELD_SIZE, ColorType.RGBA_8888, ColorAlphaType.OPAQUE)
         val shader = PlayerRenderResource {
             runCatching { RuntimeEffect.makeForShader(SOURCE) }.onFailure {
-                System.err.println("AMLL: 流动背景着色器不可用：${it.message}")
+                AmllLog.warn("流动背景着色器不可用", it)
             }.getOrThrow()
         }
 

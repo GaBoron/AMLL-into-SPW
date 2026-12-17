@@ -1,5 +1,6 @@
 package io.github.gaboron.amllspw.romanization
 
+import io.github.gaboron.amllspw.diagnostics.AmllLog
 import io.github.gaboron.amllspw.lyrics.*
 import java.util.Locale
 
@@ -27,7 +28,7 @@ internal class CantoneseAnnotations(private val readings: CantoneseReadings = Ca
             val generated = cache.getOrPut(line) {
                 runCatching { annotate(line) }.getOrElse {
                     if (!failureReported) {
-                        System.err.println("AMLL: 粤语注音分析失败: ${it.message}")
+                        AmllLog.warn("粤语注音分析失败", it)
                         failureReported = true
                     }
                     emptyList()

@@ -1,5 +1,6 @@
 package io.github.gaboron.amllspw.ui
 
+import io.github.gaboron.amllspw.diagnostics.AmllLog
 import androidx.compose.runtime.*
 import androidx.compose.ui.unit.IntSize
 import io.github.gaboron.amllspw.cover.ImmersiveBackdropPlate
@@ -84,7 +85,7 @@ internal fun rememberImmersiveBackdropCache(artwork: ImmersiveArtwork, size: Int
         } catch (cancelled: CancellationException) {
             throw cancelled
         } catch (error: Exception) {
-            System.err.println("AMLL: 沉浸背景缓存生成失败：${error.message}")
+            AmllLog.warn("沉浸背景缓存生成失败", error)
         } finally {
             prepared?.close()
         }

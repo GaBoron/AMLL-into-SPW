@@ -1,5 +1,6 @@
 package io.github.gaboron.amllspw.lyrics
 
+import io.github.gaboron.amllspw.diagnostics.AmllLog
 import org.w3c.dom.Element
 import org.w3c.dom.Node
 import org.xml.sax.InputSource
@@ -33,7 +34,7 @@ class TtmlReader {
         val root = parser.parse(InputSource(StringReader(text.trimStart('\uFEFF')))).documentElement
         if (root.local() != "tt" || root.namespaceURI !in setOf(null, "", TTML)) return null
         Parser(root).read(text)
-    }.getOrNull()
+    }.onFailure { AmllLog.warn("TTML 解析失败", it) }.getOrNull()
 
     private class Parser(val root: Element) {
         val result = mutableListOf<LyricLine>()

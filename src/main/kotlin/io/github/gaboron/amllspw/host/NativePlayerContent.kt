@@ -1,6 +1,7 @@
 @file:OptIn(androidx.compose.runtime.InternalComposeApi::class)
 package io.github.gaboron.amllspw.host
 
+import io.github.gaboron.amllspw.diagnostics.AmllLog
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.*
@@ -74,11 +75,11 @@ internal class NativePlayerContent(val target: NativePlayerTarget,
     private val original = method(target.page)
     private val theme = method(target.theme)
     private val queue = runCatching { NativePlayerQueue(loader) }.onFailure { error ->
-        System.err.println("AMLL: 播放列表不可用：${error.message}")
+        AmllLog.warn("播放列表不可用", error)
     }.getOrNull()
     private val moreMenu = target.moreMenu?.let { menu ->
         runCatching { NativeMoreMenu(menu, loader, ::method) }.onFailure { error ->
-            System.err.println("AMLL: 播放器更多菜单不可用：${error.message}")
+            AmllLog.warn("播放器更多菜单不可用", error)
         }.getOrNull()
     }
     private val chrome = target.chrome.associateWith { method(it.member) }
@@ -90,7 +91,7 @@ internal class NativePlayerContent(val target: NativePlayerTarget,
     private val actions = runCatching { NativePlayerActions(loader) }.getOrNull()
     private val extensions = PlayerExtensionClient()
     private val spectrum = runCatching { NativePlayerSpectrum(loader, extensions) }.onFailure {
-        System.err.println("AMLL: 播放频谱不可用：${it.message}")
+        AmllLog.warn("播放频谱不可用", it)
     }.getOrNull()
     private val handles = mutableListOf<HookHandle>()
     private val callStack = StackWalker.getInstance(StackWalker.Option.RETAIN_CLASS_REFERENCE)
@@ -140,7 +141,7 @@ internal class NativePlayerContent(val target: NativePlayerTarget,
                     member.name, caller.owner.replace('/', '.'), member.parameters) { call ->
                     CaptionTheme(runtime, call.arguments)
                 }
-            }.onFailure { System.err.println("AMLL: 无法接管播放页顶部按钮配色：${it.message}") }
+            }.onFailure { AmllLog.warn("无法接管播放页顶部按钮配色", it) }
         }
         target.fullscreenCaption?.let { fullscreen ->
             runCatching {
@@ -149,7 +150,7 @@ internal class NativePlayerContent(val target: NativePlayerTarget,
                     fullscreen.caller.owner.replace('/', '.'), icon.parameters) { call ->
                     FullscreenIcon(runtime, call.arguments)
                 }
-            }.onFailure { System.err.println("AMLL: 无法接管全屏按钮配色：${it.message}") }
+            }.onFailure { AmllLog.warn("无法接管全屏按钮配色", it) }
         }
         // Workshop rejects ordinary method hooks on composables. Override the native
         // material-mode getter so the host keeps its layout and content composition intact.
@@ -171,7 +172,7 @@ internal class NativePlayerContent(val target: NativePlayerTarget,
                     }
                 }
                 ownsPointer = true
-            }.onFailure { System.err.println("AMLL: 无法接管播放页鼠标隐藏：${it.message}") }
+            }.onFailure { AmllLog.warn("无法接管播放页鼠标隐藏", it) }
         }
         handles += WorkshopApi.hookRegistrar.replaceComposable(target.page.owner.replace('/', '.'),
             target.page.name, target.caller.replace('/', '.'), target.parameters) { call ->
@@ -185,7 +186,7 @@ internal class NativePlayerContent(val target: NativePlayerTarget,
         }
         ready = true
         pageBridge = runCatching { RebuiltPlayerBridge(active = { rebuilding(runtime) && windowPlayer != null }) }.onFailure {
-            System.err.println("AMLL: 播放页联动接口不可用：" + it.message)
+            AmllLog.warn("播放页联动接口不可用", it)
         }.getOrNull()
     }
 

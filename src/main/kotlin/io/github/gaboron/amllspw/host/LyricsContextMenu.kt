@@ -2,6 +2,7 @@
     androidx.compose.ui.ExperimentalComposeUiApi::class)
 package io.github.gaboron.amllspw.host
 
+import io.github.gaboron.amllspw.diagnostics.AmllLog
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.*
@@ -56,7 +57,7 @@ internal fun LyricsContextMenu(runtime: AmllRuntime, presentation: LyricsPresent
             fun save(action: () -> Unit) {
                 try { action() }
                 catch (failure: Exception) {
-                    reportMenuFailure("歌词设置保存失败：${failure.message ?: failure.javaClass.simpleName}")
+                    reportMenuFailure("歌词设置保存失败", failure)
                 }
             }
             val entries = listOf(
@@ -77,7 +78,7 @@ internal fun LyricsContextMenu(runtime: AmllRuntime, presentation: LyricsPresent
                         host.open(checkNotNull(navigator), route)
                     }.onFailure { failure ->
                         val cause = failure.cause ?: failure
-                        reportMenuFailure("无法打开插件设置：${cause.message ?: cause.javaClass.simpleName}")
+                        reportMenuFailure("无法打开插件设置", cause)
                     }
                 },
             )
@@ -135,7 +136,10 @@ internal fun lyricMenuPosition(point: IntOffset): PopupPositionProvider = object
     }
 }
 
-private fun reportMenuFailure(message: String) {
-    System.err.println("AMLL: $message")
-    runCatching { WorkshopApi.ui.toast(message, WorkshopApi.Ui.ToastType.Error) }
+private fun reportMenuFailure(message: String, cause: Throwable) {
+    AmllLog.error(message, cause)
+    runCatching {
+        WorkshopApi.ui.toast("$message：${cause.message ?: cause.javaClass.simpleName}。${DiagnosticActions.HINT}",
+            WorkshopApi.Ui.ToastType.Error)
+    }
 }

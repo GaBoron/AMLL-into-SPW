@@ -1,5 +1,6 @@
 package io.github.gaboron.amllspw.cover
 
+import io.github.gaboron.amllspw.diagnostics.AmllLog
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.asSkiaBitmap
 import kotlinx.coroutines.CancellationException
@@ -8,6 +9,7 @@ import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.channels.ReceiveChannel
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.isActive
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
 import java.nio.file.Files
@@ -49,8 +51,8 @@ internal suspend fun <T> readCoverFrames(video: CoverVideo, still: Boolean, edge
             }
         } catch (cancelled: CancellationException) {
             throw cancelled
-        } catch (_: Exception) {
-            // A missing or unreadable file is handled by the caller.
+        } catch (error: Exception) {
+            if (isActive) AmllLog.warn("动态封面解码失败", error)
         } finally {
             frames.close()
         }

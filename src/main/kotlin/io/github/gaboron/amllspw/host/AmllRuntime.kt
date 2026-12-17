@@ -1,5 +1,6 @@
 package io.github.gaboron.amllspw.host
 
+import io.github.gaboron.amllspw.diagnostics.AmllLog
 import com.xuncorp.spw.workshop.api.PlaybackExtensionPoint
 import com.xuncorp.spw.workshop.api.WorkshopApi
 import com.xuncorp.spw.workshop.api.PluginPermission
@@ -38,8 +39,7 @@ import java.util.concurrent.atomic.AtomicReference
 import kotlin.math.roundToInt
 
 /** Serial ownership of track selection and lyric IO; UI reads immutable presentations. */
-internal class AmllRuntime(val pluginId: String) : AutoCloseable {
-    val preferences = AmllPreferences()
+internal class AmllRuntime(val pluginId: String, val preferences: AmllPreferences) : AutoCloseable {
     private val worker = Executors.newSingleThreadScheduledExecutor { r -> Thread(r, "amll-lyrics-io").apply { isDaemon = true } }
     private val seekWorker = Executors.newSingleThreadScheduledExecutor { task ->
         Thread(task, "amll-playback-seek").apply { isDaemon = true }
@@ -63,7 +63,7 @@ internal class AmllRuntime(val pluginId: String) : AutoCloseable {
     @Volatile private var externalTrack: ExternalPlayback? = null
     private val together by lazy {
         runCatching { NativeTogetherPlayback(WorkshopApi::class.java.classLoader) }
-            .onFailure { if (it !is ClassNotFoundException) System.err.println("AMLL: 一起听接口不可用：${it.message}") }
+            .onFailure { if (it !is ClassNotFoundException) AmllLog.warn("一起听接口不可用", it) }
             .getOrNull()
     }
     // A listener can be waiting for the first track. Ignore local callbacks in that gap too.
@@ -117,7 +117,7 @@ internal class AmllRuntime(val pluginId: String) : AutoCloseable {
         if (closed) return
         runCatching {
             if (!updateTogether()) external.poll(externalTrack) { updatePlayback(it) }
-        }.onFailure { System.err.println("AMLL: 当前歌曲读取失败: ${it.message}") }
+        }.onFailure { AmllLog.warn("当前歌曲读取失败", it) }
         // The local decoder callbacks do not follow the listener's playout clock.
         if (!closed) worker.schedule(::pollPlayback, if (listener != null) 200L else 1_000L, TimeUnit.MILLISECONDS)
     }
@@ -183,6 +183,7 @@ internal class AmllRuntime(val pluginId: String) : AutoCloseable {
         if (event.durationMs <= 0 || event.outgoingId.isBlank() || event.incomingId.isBlank() ||
             event.outgoingId == event.incomingId ||
             previous.trackKey.substringBeforeLast('|') != event.outgoingId || mixToken === event.token) return@enqueue
+        AmllLog.detail { "混音开始 durationMs=${event.durationMs}" }
         mixToken = event.token
         mixHandoff = null
         val sequence = ++mixSequence
@@ -199,6 +200,7 @@ internal class AmllRuntime(val pluginId: String) : AutoCloseable {
     fun onMixHandoff(token: Any, position: Long, playing: Boolean?) = enqueue {
         val current = mutableMix.value?.takeIf { mixToken === token && it.phase == MixPhase.Started } ?: return@enqueue
         if (listener != null || externalTrack != null || external.snapshot() != null) return@enqueue
+        AmllLog.debug { "混音交接 positionMs=$position playing=$playing" }
         mixHandoff = position to playing
         mutableMix.value = current.copy(phase = MixPhase.Handoff)
         hostMediaItem()?.takeIf { it.id == current.incomingId }?.let(::select)
@@ -206,6 +208,7 @@ internal class AmllRuntime(val pluginId: String) : AutoCloseable {
 
     fun onMixFinish(token: Any) = enqueue {
         val current = mutableMix.value?.takeIf { mixToken === token } ?: return@enqueue
+        AmllLog.detail { "混音完成" }
         mutableMix.value = current.copy(phase = MixPhase.Finished)
         mixToken = null
         worker.schedule({
@@ -229,6 +232,7 @@ internal class AmllRuntime(val pluginId: String) : AutoCloseable {
             currentIdentity()?.let { clock.sync("${it.id}|${it.path}", position, seek) }
     }
     fun playingChanged(playing: Boolean) = enqueue {
+        AmllLog.debug { "宿主播放状态 playing=$playing" }
         if (listener == null && externalTrack == null && external.snapshot() == null)
             currentIdentity()?.let { clock.playing("${it.id}|${it.path}", playing) }
     }
@@ -251,6 +255,7 @@ internal class AmllRuntime(val pluginId: String) : AutoCloseable {
         clearLoop()
         if (index == null) return
         val loop = previous?.pick(index, scene.document) ?: LyricLoop(index)
+        AmllLog.debug { "歌词循环 A=${loop.a} B=${loop.b}" }
         mutableLoop.value = loop
         if (loop.b == null) return
 
@@ -293,8 +298,9 @@ internal class AmllRuntime(val pluginId: String) : AutoCloseable {
 
     private fun performSeek(trackKey: String, position: Long, loop: LyricLoop? = null): Boolean =
         runCatching { seekCurrent(trackKey, position, loop) }.onFailure { error ->
+            AmllLog.error("播放跳转失败", error)
             runCatching {
-                WorkshopApi.ui.toast("播放跳转失败：${error.message}", WorkshopApi.Ui.ToastType.Warning)
+                WorkshopApi.ui.toast("播放跳转失败：${error.message}。${DiagnosticActions.HINT}", WorkshopApi.Ui.ToastType.Warning)
             }
         }.isSuccess
 
@@ -308,6 +314,7 @@ internal class AmllRuntime(val pluginId: String) : AutoCloseable {
         if (loop != null && mutableLoop.value !== loop) return
         val target = if (track == null) nativeEndSeek.target(trackKey, position, scene.durationMs) ?: return
             else position.coerceAtLeast(0L)
+        AmllLog.debug { "跳转 targetMs=$target loop=${loop != null} external=${track != null}" }
         clock.expectSeek(trackKey, target)
         try {
             if (track == null) WorkshopApi.playback.seekTo(target)
@@ -373,7 +380,7 @@ internal class AmllRuntime(val pluginId: String) : AutoCloseable {
             worker.schedule({
                 val latest = pendingVolume.getAndSet(null)
                 if (latest != null) runCatching { applyVolume(latest) }
-                    .onFailure { System.err.println("AMLL: ${it.message}") }
+                    .onFailure { AmllLog.error("调整音量失败", it) }
             }, 16L, TimeUnit.MILLISECONDS)
         } catch (_: RejectedExecutionException) {
             pendingVolume.set(null)
@@ -489,6 +496,10 @@ internal class AmllRuntime(val pluginId: String) : AutoCloseable {
             return
         }
         audioLanguages = languages
+        AmllLog.detail {
+            val source = if (externalTrack != null) "external" else if (listener != null) "together" else "host"
+            "加载曲目 source=$source reload=$reload metadataChanged=$metadataChanged"
+        }
         initialized = true
         key = next
         selectedMedia = media
@@ -513,7 +524,11 @@ internal class AmllRuntime(val pluginId: String) : AutoCloseable {
             lyricGlowColor = colors?.glow ?: if (ready) 0xffffffff.toInt() else previous.lyricGlowColor,
             footer = footerInbox.current(playbackIdentityFor(media))))
         artwork.thenAccept { loaded -> enqueue { applyCover(media, next, artworkKey, loaded) } }
-        localDocument = audio?.let { runCatching { local.readTtml(it) }.getOrNull() }
+        val started = System.nanoTime()
+        localDocument = audio?.let { path ->
+            runCatching { local.readTtml(path) }.onFailure { AmllLog.warn("本地歌词读取失败", it) }.getOrNull()
+        }
+        AmllLog.debug { "本地歌词 source=${localDocument?.source} elapsedMs=${(System.nanoTime() - started) / 1_000_000}" }
         if (closed) return
         // A fast cover decode can finish while local lyrics are read; publish both together.
         if (artwork.isDone) applyCover(media, next, artworkKey, artwork.getNow(null))
@@ -536,6 +551,7 @@ internal class AmllRuntime(val pluginId: String) : AutoCloseable {
         if (mutablePresentation.value.trackKey != mediaKey(media) ||
             currentIdentity()?.matches(identityFor(media)) != true) return
         val options = preferences.options.value
+        val started = System.nanoTime()
         val received = inbox.current(identityFor(media))
         val remoteLyrics = externalTrack?.lyrics
         val frame = togetherFrame
@@ -563,6 +579,8 @@ internal class AmllRuntime(val pluginId: String) : AutoCloseable {
             val next = current.copy(document = document, offsetMs = offset,
                 footer = footerInbox.current(playbackIdentityFor(media)),
                 loading = !followsHost && document.lines.isEmpty() && current.loading && !hostUpdated)
+            AmllLog.detail { "更新歌词 source=${document.source} lines=${document.lines.size} loading=${next.loading}" }
+            AmllLog.debug { "歌词处理 offsetMs=$offset hostUpdated=$hostUpdated elapsedMs=${(System.nanoTime() - started) / 1_000_000}" }
             publishLyrics(next.copy(poem = if (next.isInstrumental) poems.forTrack(key) else null))
         }
     }
@@ -610,7 +628,15 @@ internal class AmllRuntime(val pluginId: String) : AutoCloseable {
     }
     private fun enqueue(action: () -> Unit) {
         if (closed) return
-        runCatching { worker.execute { if (!closed) runCatching(action).onFailure { System.err.println("AMLL: ${it.message}") } } }
+        try {
+            worker.execute {
+                if (!closed) runCatching(action).onFailure {
+                    if (!closed) AmllLog.error("播放任务执行失败", it)
+                }
+            }
+        } catch (failure: RejectedExecutionException) {
+            if (!closed) AmllLog.error("播放任务提交失败", failure)
+        }
     }
     @Synchronized
     override fun close() {

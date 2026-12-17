@@ -1,5 +1,6 @@
 package io.github.gaboron.amllspw.host
 
+import io.github.gaboron.amllspw.diagnostics.AmllLog
 import io.github.gaboron.amllspw.lyrics.LyricLine
 import io.github.gaboron.amllspw.romanization.HostRomanization
 import io.github.gaboron.amllspw.romanization.JapaneseReadings
@@ -66,7 +67,7 @@ internal class HostSecondaryLyrics(
         val japaneseReading by lazy {
             runCatching { readings.analyze(line.text) }.getOrElse {
                 if (!readingFailureReported) {
-                    System.err.println("AMLL: 宿主音译识别失败: ${it.message}")
+                    AmllLog.warn("宿主音译识别失败", it)
                     readingFailureReported = true
                 }
                 emptyList()

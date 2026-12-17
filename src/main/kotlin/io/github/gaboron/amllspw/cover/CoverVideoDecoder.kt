@@ -1,5 +1,6 @@
 package io.github.gaboron.amllspw.cover
 
+import io.github.gaboron.amllspw.diagnostics.AmllLog
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.toComposeImageBitmap
 import org.jetbrains.skia.ColorAlphaType
@@ -105,7 +106,7 @@ internal class CoverVideoDecoder : AutoCloseable {
 /** Content-addressed executable cache so plugin upgrades can coexist with a draining decoder. */
 internal object CoverFfmpeg {
     val executable: Path? by lazy {
-        runCatching { prepare() }.onFailure { System.err.println("AMLL: 无法准备动态封面解码器：${it.message}") }.getOrNull()
+        runCatching { prepare() }.onFailure { AmllLog.warn("无法准备动态封面解码器", it) }.getOrNull()
     }
 
     private fun prepare(): Path? {

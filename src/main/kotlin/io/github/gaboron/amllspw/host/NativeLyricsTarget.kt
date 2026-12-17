@@ -1,5 +1,6 @@
 package io.github.gaboron.amllspw.host
 
+import io.github.gaboron.amllspw.diagnostics.AmllLog
 import com.xuncorp.spw.workshop.api.WorkshopApi
 import org.objectweb.asm.*
 import java.io.File
@@ -25,6 +26,7 @@ internal data class NativeLyricsTarget(val owner: String, val method: String, va
             val fingerprint = cache.fingerprint(path)
             return JarFile(host).use { jar ->
                 val cached = cache.read(fingerprint)?.let { index -> runCatching { resolve(jar, index) }.getOrNull() }
+                AmllLog.debug { "原生歌词入口缓存 hit=${cached != null}" }
                 if (cached != null) {
                     check(revision(path) == before) { "宿主代码在定位期间发生变化，请重新启用插件" }
                     return@use cached

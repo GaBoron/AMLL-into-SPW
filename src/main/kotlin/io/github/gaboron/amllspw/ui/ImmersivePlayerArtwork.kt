@@ -1,5 +1,6 @@
 package io.github.gaboron.amllspw.ui
 
+import io.github.gaboron.amllspw.diagnostics.AmllLog
 import androidx.compose.animation.core.animate
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
@@ -304,7 +305,7 @@ internal fun ImmersivePlayerReveal(reveal: ImmersiveArtworkReveal, anchor: Rect,
         } catch (cancelled: CancellationException) {
             throw cancelled
         } catch (failure: Exception) {
-            System.err.println("AMLL: 沉浸封面过渡预渲染失败：${failure.message}")
+            AmllLog.warn("沉浸封面过渡预渲染失败", failure)
             reveal.textures.prepared(spatial = false)
             null
         }
@@ -312,7 +313,7 @@ internal fun ImmersivePlayerReveal(reveal: ImmersiveArtworkReveal, anchor: Rect,
     val ready = textures
     val shaders = if (transition != null && ready != null && layoutSettled) remember(ready, width, height) {
         runCatching { ImmersiveRevealShaders(ready.first, ready.second, width, height) }.onFailure {
-            System.err.println("AMLL: 沉浸封面过渡贴图不可用：${it.message}")
+            AmllLog.warn("沉浸封面过渡贴图不可用", it)
         }.getOrNull()
     } else null
     DisposableEffect(shaders) { onDispose { shaders?.close() } }
@@ -367,7 +368,7 @@ private fun rememberPreparedArtwork(input: MixArtwork?, effect: RuntimeEffect,
             } catch (cancelled: CancellationException) {
                 throw cancelled
             } catch (failure: Exception) {
-                System.err.println("AMLL: 沉浸式封面生成失败：${failure.message}")
+                AmllLog.warn("沉浸式封面生成失败", failure)
                 null
             }
             cache[image] = prepared

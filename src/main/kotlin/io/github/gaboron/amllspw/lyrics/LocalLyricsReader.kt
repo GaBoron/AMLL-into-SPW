@@ -1,5 +1,6 @@
 package io.github.gaboron.amllspw.lyrics
 
+import io.github.gaboron.amllspw.diagnostics.AmllLog
 import java.nio.file.Files
 import java.nio.file.Path
 import org.jaudiotagger.audio.AudioFileIO
@@ -32,7 +33,7 @@ private fun readSidecar(audio: Path, extension: String): String? = runCatching {
         val stem = audio.fileName.toString().substringBeforeLast('.', audio.fileName.toString())
         val path = audio.resolveSibling("$stem.$extension")
         if (!Files.isRegularFile(path) || Files.size(path) > TtmlReader.MAX_CHARS) null else Files.readString(path)
-}.getOrNull()
+}.onFailure { AmllLog.warn("外置歌词读取失败", it) }.getOrNull()
 
 private fun embeddedLyrics(audio: Path): List<String> = runCatching {
     val tag = AudioFileIO.read(audio.toFile()).tag ?: return emptyList()
@@ -51,6 +52,6 @@ private fun embeddedLyrics(audio: Path): List<String> = runCatching {
             if (!text.isNullOrBlank() && text.length <= TtmlReader.MAX_CHARS) add(text)
         }
     }.filter { it.length <= TtmlReader.MAX_CHARS }.distinct()
-}.getOrDefault(emptyList())
+}.onFailure { AmllLog.debug { "内嵌歌词不可读 type=${it.javaClass.simpleName}" } }.getOrDefault(emptyList())
 
 private val LYRIC_TAGS = setOf("LYRICS", "UNSYNCEDLYRICS", "SYNCEDLYRICS", "TTML", "TTMLLYRIC", "TTML_LYRICS")

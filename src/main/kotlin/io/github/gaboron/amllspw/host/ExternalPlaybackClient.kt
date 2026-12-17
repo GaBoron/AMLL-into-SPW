@@ -1,5 +1,6 @@
 package io.github.gaboron.amllspw.host
 
+import io.github.gaboron.amllspw.diagnostics.AmllLog
 import io.github.gaboron.amllspw.interop.PlaybackIdentity
 import io.github.gaboron.amllspw.spectrum.SpectrumFrame
 import io.github.gaboron.amllspw.ui.PlayerQueue
@@ -65,7 +66,7 @@ internal class ExternalPlaybackClient(private val server: MBeanServer = Manageme
         if (value.number("offsetMs") !in -600_000L..600_000L) return null
         ExternalLyrics(value.text("format"), value.text("content"), value.text("spl"),
             value.number("offsetMs"), value.number("revision"))
-    }.getOrNull()
+    }.onFailure { AmllLog.debug { "外部歌词读取失败 type=${it.javaClass.simpleName}" } }.getOrNull()
 
     fun seek(track: ExternalPlayback, positionMs: Long): Boolean = runCatching {
         val operations = server.getMBeanInfo(track.sourceName).operations

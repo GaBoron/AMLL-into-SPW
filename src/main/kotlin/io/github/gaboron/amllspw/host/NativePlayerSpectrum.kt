@@ -1,5 +1,6 @@
 package io.github.gaboron.amllspw.host
 
+import io.github.gaboron.amllspw.diagnostics.AmllLog
 import com.xuncorp.spw.workshop.api.WorkshopApi
 import io.github.gaboron.amllspw.interop.PlayerExtensionClient
 import io.github.gaboron.amllspw.spectrum.SpectrumFrame
@@ -21,7 +22,7 @@ internal class NativePlayerSpectrum(loader: ClassLoader = WorkshopApi::class.jav
     private val path = itemType.getMethod("\u052c").also { require(it.returnType == String::class.java) }
     private val decoder = lazy {
         runCatching { NativeSpectrumDecoder(loader) }.onFailure {
-            System.err.println("AMLL: 原曲频谱解码不可用：" + (it.cause ?: it))
+            AmllLog.warn("原曲频谱解码不可用", it)
         }.getOrNull()
     }
     private var closed = false

@@ -1,5 +1,6 @@
 package io.github.gaboron.amllspw.host
 
+import io.github.gaboron.amllspw.diagnostics.AmllLog
 import com.xuncorp.spw.workshop.api.*
 import com.xuncorp.spw.workshop.api.hook.HookHandle
 import androidx.compose.runtime.CompositionLocalProvider
@@ -23,11 +24,28 @@ class AmllPlugin(context: PluginContext) : SpwPlugin(context) {
     @Synchronized
     override fun start() {
         if (active != null) return
+        AmllLog.start(pluginContext.pluginVersion, pluginContext.spwVersion)
+        val started = System.nanoTime()
+        try {
+            install()
+            AmllLog.info("插件启动完成 elapsedMs=" + (System.nanoTime() - started) / 1_000_000)
+        } catch (failure: Throwable) {
+            AmllLog.error("插件启动失败", failure)
+            AmllLog.stop()
+            runCatching { WorkshopApi.ui.toast("AMLL 启动失败，${DiagnosticActions.HINT}", WorkshopApi.Ui.ToastType.Error) }
+            throw failure
+        }
+    }
+
+    private fun install() {
         check(cleanupFailure == null) { "上次停用未能完整清理，请重启 SPW 后再启用 AMLL into SPW" }
         require(WorkshopApi.manager.isPermissionGranted(PluginPermission.CLASS_TRANSFORM) &&
             WorkshopApi.manager.isPermissionGranted(PluginPermission.LIBRARY_READ)) { "请授权修改宿主界面和读取曲库后启用 AMLL into SPW" }
+        val config = WorkshopApi.manager.createConfigManager()
+        AmllPreferences.configureLog(config.getConfig(AmllPreferences.FILE))
         val target = NativeLyricsTarget.discover()
-        val created = AmllRuntime(pluginContext.pluginId)
+        AmllLog.detail { "已定位原生歌词入口" }
+        val created = AmllRuntime(pluginContext.pluginId, AmllPreferences(config))
         try {
             handle = WorkshopApi.hookRegistrar.replaceComposable(target.owner, target.method, target.caller, target.parameters) { call ->
                 val arguments = NativeLyricsArguments.read(call.arguments)
@@ -39,6 +57,7 @@ class AmllPlugin(context: PluginContext) : SpwPlugin(context) {
                 val mix = NativeMixHooks()
                 mixHandle = mix
                 mix.install(created)
+                AmllLog.detail { "混音监听已挂载" }
             }.onFailure {
                 val failed = mixHandle
                 mixHandle = null
@@ -48,12 +67,13 @@ class AmllPlugin(context: PluginContext) : SpwPlugin(context) {
                     cleanupFailure = it.suppressed.last()
                     throw it
                 }
-                System.err.println("AMLL: 宿主混音动画不可用：${it.message}")
+                AmllLog.warn("宿主混音动画不可用", it)
             }
             runCatching {
                 val player = NativePlayerContent(NativePlayerTarget.discover())
                 playerHandle = player
                 player.install(created)
+                AmllLog.detail { "播放页入口已挂载" }
             }.onFailure {
                 val failed = playerHandle
                 playerHandle = null
@@ -64,10 +84,9 @@ class AmllPlugin(context: PluginContext) : SpwPlugin(context) {
                     it.addSuppressed(cleanup)
                     throw it
                 }
-                System.err.println("AMLL: 播放页重构入口不可用，保留原版页面：${it.message}")
-                it.printStackTrace(System.err)
+                AmllLog.warn("播放页重构入口不可用，保留原版页面", it)
                 if (created.preferences.options.value.rebuildPlayerPage) runCatching {
-                    WorkshopApi.ui.toast("播放页面重构未启用：${it.message ?: it.javaClass.simpleName}", WorkshopApi.Ui.ToastType.Warning)
+                    WorkshopApi.ui.toast("播放页面重构未启用，${DiagnosticActions.HINT}", WorkshopApi.Ui.ToastType.Warning)
                 }
             }
             active = created
@@ -85,7 +104,15 @@ class AmllPlugin(context: PluginContext) : SpwPlugin(context) {
     @Synchronized
     override fun stop() {
         val old = active ?: return
-        release(old)
+        try {
+            release(old)
+            AmllLog.info("插件已停用")
+        } catch (failure: Throwable) {
+            AmllLog.error("插件停用失败", failure)
+            throw failure
+        } finally {
+            AmllLog.stop()
+        }
     }
 
     private fun release(runtime: AmllRuntime, failure: Throwable? = null) {

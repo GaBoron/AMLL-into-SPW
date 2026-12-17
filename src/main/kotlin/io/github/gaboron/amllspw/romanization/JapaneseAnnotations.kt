@@ -1,5 +1,6 @@
 package io.github.gaboron.amllspw.romanization
 
+import io.github.gaboron.amllspw.diagnostics.AmllLog
 import io.github.gaboron.amllspw.lyrics.*
 
 /** Load-time enrichment only. Originals, source words and all base timestamps remain intact. */
@@ -32,7 +33,7 @@ internal class JapaneseAnnotations(private val readings: JapaneseReadings = Japa
             remaining -= line.text.length
             val key = CacheKey(line, document.origin == LyricDocument.Origin.HOST)
             val generated = cache.getOrPut(key) { runCatching { annotate(line, key.fromHost) }.getOrElse {
-                if (!failureReported) { System.err.println("AMLL: 日语注音分析失败: ${it.message}"); failureReported = true }
+                if (!failureReported) { AmllLog.warn("日语注音分析失败", it); failureReported = true }
                 emptyList()
             } }
             if (generated.isEmpty()) display else display.copy(annotations = line.annotations + generated)

@@ -1,6 +1,7 @@
 @file:OptIn(com.xuncorp.spw.workshop.api.UnstableSpwWorkshopApi::class)
 package io.github.gaboron.amllspw.host
 
+import io.github.gaboron.amllspw.diagnostics.AmllLog
 import androidx.compose.ui.awt.ComposeDialog
 import androidx.compose.ui.awt.ComposeWindow
 import com.xuncorp.spw.workshop.api.WorkshopApi
@@ -108,7 +109,7 @@ object FontSettingsActions {
 
     private fun reportFailure(failure: Exception) {
         val message = "歌词字体选择失败：${failure.message ?: failure.javaClass.simpleName}"
-        System.err.println("AMLL: $message")
-        runCatching { WorkshopApi.ui.toast(message, WorkshopApi.Ui.ToastType.Error) }
+        AmllLog.error("歌词字体选择失败", failure)
+        runCatching { WorkshopApi.ui.toast("$message。${DiagnosticActions.HINT}", WorkshopApi.Ui.ToastType.Error) }
     }
 }

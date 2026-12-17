@@ -143,6 +143,24 @@
       ]
     },
     {
+      "title": "日志与诊断",
+      "config": "amll.json",
+      "preferences": [
+        {
+          "type": "list", "key": "log_level", "title": "日志级别",
+          "entries": ["普通", "详细", "调试"],
+          "entry_values": ["normal", "detailed", "debug"],
+          "default_value": "normal",
+          "summary": "普通记录启停和异常，详细增加播放与歌词加载过程，调试增加耗时、状态变化和更长的异常堆栈。切换后生效。"
+        },
+        {
+          "type": "button", "title": "导出日志", "arrow_type": "none",
+          "summary": "将最近 7 天的日志打包为 ZIP 并打开所在文件夹，不会自动上传。日志最多保留 8 份，每份 2 MiB，过期或超量时自动删除。导出的 ZIP 由你保管。",
+          "on_click": "io.github.gaboron.amllspw.host.DiagnosticActions.exportLogs"
+        }
+      ]
+    },
+    {
       "title": "支持开发",
       "config": "amll.json",
       "preferences": [

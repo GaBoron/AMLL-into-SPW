@@ -1,5 +1,6 @@
 package io.github.gaboron.amllspw.host
 
+import io.github.gaboron.amllspw.diagnostics.AmllLog
 import com.xuncorp.spw.workshop.api.WorkshopApi
 import io.github.gaboron.amllspw.cover.CoverLyricColor
 import io.github.gaboron.amllspw.cover.FlowArtwork
@@ -55,6 +56,8 @@ internal class CoverPaletteReader(
             // Missing artwork is cacheable; failed/timed-out requests may be retried later.
             if (!closed && error == null) cache[trackId] = colors
         }
+        if (error != null) AmllLog.warn("封面加载失败", error)
+        else AmllLog.debug { "封面加载完成 available=${colors != null}" }
         result.complete(colors)
     }
 

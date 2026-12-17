@@ -1,5 +1,6 @@
 package io.github.gaboron.amllspw.host
 
+import io.github.gaboron.amllspw.diagnostics.AmllLog
 import androidx.compose.runtime.*
 import io.github.gaboron.amllspw.ui.PlayerQueue
 import io.github.gaboron.amllspw.ui.PlayerQueuePanel
@@ -21,7 +22,7 @@ internal fun NativeQueueContent(host: NativePlayerQueue, runtime: AmllRuntime, r
             throw failure
         } catch (failure: Exception) {
             loadFailed = true
-            System.err.println("AMLL: 播放列表读取失败：${failure.message}")
+            AmllLog.error("播放列表读取失败", failure)
         }
     }
 
@@ -37,7 +38,7 @@ internal fun NativeQueueContent(host: NativePlayerQueue, runtime: AmllRuntime, r
                 throw failure
             } catch (failure: Exception) {
                 error = "播放列表操作未完成，请重试"
-                System.err.println("AMLL: 播放列表操作失败：${failure.message}")
+                AmllLog.error("播放列表操作失败", failure)
             } finally {
                 busy = false
             }
@@ -51,7 +52,7 @@ internal fun NativeQueueContent(host: NativePlayerQueue, runtime: AmllRuntime, r
                 error = null
             } catch (failure: Exception) {
                 error = "无法保存播放列表顺序，请重试"
-                System.err.println("AMLL: 播放列表顺序保存失败：${failure.message}")
+                AmllLog.error("播放列表顺序保存失败", failure)
             }
         },
         onPlay = { id -> run { host.play(id) } },

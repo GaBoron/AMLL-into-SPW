@@ -1,5 +1,6 @@
 package io.github.gaboron.amllspw.host
 
+import io.github.gaboron.amllspw.diagnostics.AmllLog
 import com.xuncorp.spw.workshop.api.UnstableSpwWorkshopApi
 import com.xuncorp.spw.workshop.api.WorkshopApi
 import com.xuncorp.spw.workshop.api.hook.MethodHookParam
@@ -85,7 +86,7 @@ internal class NativeMixHooks(loader: ClassLoader = WorkshopApi::class.java.clas
     }
 
     private fun safely(action: () -> Unit) {
-        runCatching(action).onFailure { System.err.println("AMLL: 读取宿主混音状态失败：${it.message}") }
+        runCatching(action).onFailure { AmllLog.warn("读取宿主混音状态失败", it) }
     }
 
     override fun close() = closePluginResources(*handles.reversed().toTypedArray())

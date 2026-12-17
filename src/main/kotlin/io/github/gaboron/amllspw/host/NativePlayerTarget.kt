@@ -1,5 +1,6 @@
 package io.github.gaboron.amllspw.host
 
+import io.github.gaboron.amllspw.diagnostics.AmllLog
 import com.xuncorp.spw.workshop.api.WorkshopApi
 import org.objectweb.asm.*
 import java.io.File
@@ -293,7 +294,7 @@ internal data class NativePlayerTarget(
                 it.target.owner.startsWith("com/xuncorp/pisces/") &&
                 it.target.descriptor == "()Lkotlinx/coroutines/flow/StateFlow;" }.target
             MoreMenu(builder, artistNames(jar, bodies), library, trackFlow, mediaId, playerState)
-        }.onFailure { System.err.println("AMLL: 播放器更多菜单不可用：${it.message}") }.getOrNull()
+        }.onFailure { AmllLog.warn("播放器更多菜单不可用", it) }.getOrNull()
 
         private fun artistNames(jar: JarFile, bodies: List<Body>): Member? = runCatching {
             val libraryMenu = bodies.marked(LIBRARY_MENU)
@@ -308,7 +309,7 @@ internal data class NativePlayerTarget(
                         it.target == Member("com/xuncorp/voxzen/data/entity/Track", "getArtist", "()Ljava/lang/String;")
                     }
                 }
-        }.onFailure { System.err.println("AMLL: 播放器歌手导航不可用：${it.message}") }.getOrNull()
+        }.onFailure { AmllLog.warn("播放器歌手导航不可用", it) }.getOrNull()
 
         private fun List<Body>.marked(marker: String): Body =
             singleOrNull { body -> body.markers.any { it.startsWith(marker) } } ?: error("无法唯一确认原生页面组件：$marker")

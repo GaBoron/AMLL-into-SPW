@@ -1,5 +1,6 @@
 package io.github.gaboron.amllspw.ui
 
+import io.github.gaboron.amllspw.diagnostics.AmllLog
 import androidx.compose.foundation.*
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.*
@@ -91,6 +92,7 @@ private fun LyricSharePanel(song: LyricsPresentation, language: String, dismiss:
         } catch (cancelled: CancellationException) {
             throw cancelled
         } catch (failure: Exception) {
+            AmllLog.error("歌词分享图片生成失败", failure)
             Result.failure(failure)
         }
     }
@@ -103,6 +105,7 @@ private fun LyricSharePanel(song: LyricsPresentation, language: String, dismiss:
             } catch (cancelled: CancellationException) {
                 throw cancelled
             } catch (failure: Exception) {
+                AmllLog.error("歌词分享复制失败", failure)
                 failure.message ?: "复制失败，请重试"
             } finally {
                 copying = false

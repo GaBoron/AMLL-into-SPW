@@ -1,5 +1,6 @@
 package io.github.gaboron.amllspw.host
 
+import io.github.gaboron.amllspw.diagnostics.AmllLog
 import com.xuncorp.spw.workshop.api.WorkshopApi
 import java.awt.Desktop
 import java.net.URI
@@ -18,9 +19,9 @@ object SponsorshipActions {
                 }
                 Desktop.getDesktop().browse(URI.create(URL))
             } catch (failure: Exception) {
-                System.err.println("AMLL: 赞助页面打开失败：${failure.message}")
+                AmllLog.error("赞助页面打开失败", failure)
                 runCatching {
-                    WorkshopApi.ui.toast("无法打开赞助页面，请手动访问 $URL", WorkshopApi.Ui.ToastType.Error)
+                    WorkshopApi.ui.toast("无法打开赞助页面，请手动访问 $URL。${DiagnosticActions.HINT}", WorkshopApi.Ui.ToastType.Error)
                 }
             }
         }

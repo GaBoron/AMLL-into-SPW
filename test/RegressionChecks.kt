@@ -16,6 +16,7 @@ private fun verifyExternalSources() {
 object RegressionChecks {
     @JvmStatic
     fun main(args: Array<String>) {
+        verifyDiagnostics()
         verifyExternalSources()
         verifySpectrumEnvelope()
         verifyFooterProtocol()

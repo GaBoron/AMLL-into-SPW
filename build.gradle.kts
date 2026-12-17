@@ -104,6 +104,8 @@ tasks.named<Zip>("plugin") {
 kotlin.sourceSets.named("test") { kotlin.setSrcDirs(listOf("test")) }
 dependencies {
     testImplementation(kotlin("stdlib"))
+    // Exercise log rotation and symlink boundaries without touching the user's diagnostic files.
+    testImplementation("com.google.jimfs:jimfs:1.3.0")
     // Run the offscreen artwork check with native Skia without bundling it in the plugin.
     testRuntimeOnly(composeDesktop)
     // Salt's icon renderer initializes platform dimensions through JNA on Windows.

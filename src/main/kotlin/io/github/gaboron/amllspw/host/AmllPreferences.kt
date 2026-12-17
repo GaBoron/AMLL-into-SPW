@@ -1,8 +1,10 @@
 @file:OptIn(com.xuncorp.spw.workshop.api.UnstableSpwWorkshopApi::class)
 package io.github.gaboron.amllspw.host
 
+import io.github.gaboron.amllspw.diagnostics.AmllLog
 import com.xuncorp.spw.workshop.api.WorkshopApi
 import com.xuncorp.spw.workshop.api.config.ConfigHelper
+import com.xuncorp.spw.workshop.api.config.ConfigManager
 import io.github.gaboron.amllspw.ui.LyricFontWeight
 import io.github.gaboron.amllspw.ui.LyricTypography
 import io.github.gaboron.amllspw.ui.RenderOptions
@@ -14,8 +16,7 @@ import java.nio.file.Path
 import java.util.concurrent.Executors
 import java.util.function.Consumer
 
-internal class AmllPreferences : AutoCloseable {
-    private val manager = WorkshopApi.manager.createConfigManager()
+internal class AmllPreferences(private val manager: ConfigManager) : AutoCloseable {
     private val fontSettings = LyricFontSettings(manager)
     private val mutable = MutableStateFlow(decode(manager.getConfig(FILE)))
     val options = mutable.asStateFlow()
@@ -77,12 +78,17 @@ internal class AmllPreferences : AutoCloseable {
         val previous: RenderOptions
         synchronized(gate) {
             if (closed) return
+            configureLog(config)
+            AmllLog.debug {
+                "配置刷新 rebuild=${next.rebuildPlayerPage} immersive=${next.immersiveCover} animated=${next.animatedCover} " +
+                    "reducedMotion=${next.reducedMotion} blur=${next.blur} spring=${next.spring}"
+            }
             mutableQueueActualOrder.value = config.get(QUEUE_ACTUAL_ORDER, false)
             previous = mutable.value
             val path = try {
                 fontSettings.read()
             } catch (failure: Exception) {
-                System.err.println("AMLL: 字体设置读取失败，保留当前字体：${failure.message}")
+                AmllLog.warn("字体设置读取失败，保留当前字体", failure)
                 requestedFontPath
             }
             val hadFont = requestedFontPath.isNotBlank()
@@ -100,21 +106,22 @@ internal class AmllPreferences : AutoCloseable {
                 val loaded = if (path.isNotBlank()) runCatching { fontLoader.load(Path.of(path), pending.weight) } else null
                 val custom = loaded?.getOrNull()
                 val bundled = pending.bundledFamily ?: if (custom == null) runCatching { pending.weight.family }
-                    .onFailure { System.err.println("AMLL: 内置歌词字体加载失败：${it.message}") }.getOrNull() else null
-                var warning: String? = null
+                    .onFailure { AmllLog.warn("内置歌词字体加载失败", it) }.getOrNull() else null
+                var warning: Throwable? = null
                 synchronized(gate) {
                     if (!closed && generation == request) {
                         mutable.value = next.copy(typography = pending.copy(customFont = custom, bundledFamily = bundled))
                         if (loaded?.isSuccess == true) lastFontFailure = null
                         else if (loaded != null && lastFontFailure != path) {
                             lastFontFailure = path
-                            warning = "自定义歌词字体无法加载，已使用内置字体：${loaded.exceptionOrNull()?.message}"
+                            warning = loaded.exceptionOrNull()
                         }
                     }
                 }
-                warning?.let { message ->
-                    System.err.println("AMLL: $message")
-                    runCatching { WorkshopApi.ui.toast(message, WorkshopApi.Ui.ToastType.Warning) }
+                warning?.let { failure ->
+                    val message = "自定义歌词字体无法加载，已使用内置字体"
+                    AmllLog.warn(message, failure)
+                    runCatching { WorkshopApi.ui.toast("$message。${DiagnosticActions.HINT}", WorkshopApi.Ui.ToastType.Warning) }
                 }
             }
         }
@@ -164,6 +171,7 @@ internal class AmllPreferences : AutoCloseable {
         typography = LyricTypography.fromPreferences(c.get("font_weight", LyricFontWeight.DEFAULT.value), c.get("font_size", "auto")),
     )
     companion object {
+        fun configureLog(config: ConfigHelper) = AmllLog.configure(config.get("log_level", "normal"))
         internal const val FILE = "amll.json"
         private const val QUEUE_ACTUAL_ORDER = "queue_actual_order"
     }
