@@ -16,7 +16,7 @@ private fun verifyBeats() {
     val rate = 44100
     val startMs = 12345L
     val period = 60000.0 / 128
-    val offset = 137.0
+    val offset = 1637.0
     var frame = 0L
     val grid = checkNotNull(BeatDetector.detect(rate, 2, startMs) { samples ->
         for (i in samples.indices step 2) {
@@ -29,24 +29,35 @@ private fun verifyBeats() {
         samples.size
     })
     check(abs(grid.periodMs - period) < 1.0)
-    val phase = (grid.anchorMs - startMs - offset) / period
-    check(abs(phase - round(phase)) * period < 8)
+    check(abs(grid.firstBeatMs - startMs - offset) < 8)
     check(BeatDetector.detect(rate, 1, 0) { it.size } == null)
 
     val exact = BeatGrid(60000.0 / 137, 207.5)
-    var last = 0L
+    var last = -1L
     repeat(10000) { index ->
-        last = exact.nextFrame(last, rate)
-        check(last == ((exact.anchorMs + index * exact.periodMs) * rate / 1000).roundToLong())
+        last = exact.frameAtOrAfter(last + 1, rate)
+        check(last == ((exact.firstBeatMs + index * exact.periodMs) * rate / 1000).roundToLong())
     }
+
+    val cursor = BeatCursor(1000)
+    val delayed = BeatGrid(500.0, 1637.0)
+    check(!cursor.due(delayed, 0) && !cursor.due(delayed, 1137))
+    check(cursor.due(delayed, 1637))
+    val adjusted = delayed.copy(firstBeatMs = 1641.0)
+    check(!cursor.due(adjusted, 1638) && !cursor.due(adjusted, 1641))
+    check(cursor.due(adjusted, 2141))
+    cursor.reset()
+    check(!cursor.due(delayed, 7120) && cursor.due(delayed, 7137))
+    cursor.reset()
+    check(!cursor.due(delayed, 7150) && cursor.due(delayed, 7637))
 }
 
 private fun verifyWaveform(rate: Int) {
-    val steps = ArrayDeque(listOf(0f, 1f, .25f))
+    val steps = ArrayDeque(listOf(1f, .25f))
     val gain = PcmGain(rate, 2, steps::removeFirst)
-    val grid = BeatGrid(60000.0 / 127, 7300.0)
-    gain.reset(7100)
-    val up = rate / 5
+    val grid = BeatGrid(60000.0 / 127, 7150.0)
+    gain.reset(7100, 0f)
+    val up = rate / 20
     val down = up + (rate * grid.periodMs / 1000).roundToInt()
     val input = FloatArray(2 * (down + 2 * (rate / 2000))) { if (it % 2 == 0) .8f else -.8f }
     val pcm = ByteArray(input.size * 2)
@@ -105,13 +116,16 @@ private fun verifyPluginTransport() {
             Thread.sleep(2)
         }
     }
-    val owner = DynamicVolume(stored::get, { writes.add(it) }, openAudio = { audio }, nextPercent = { 80 }) { errors.add(it) }
+    val owner = DynamicVolume(stored::get, { writes.add(it) }, openAudio = { audio },
+        detectBeats = { _, _ -> BeatGrid(500.0, 2075.0) }, nextPercent = { 80 }) { errors.add(it) }
     val session = checkNotNull(owner.start("id|test.wav", position::get))
     try {
+        session.tick()
         await { audio.packets >= 32 }
         check(writes == listOf(0f) && audio.seeks.single() == 2000L)
         check(session.level.value == .8f)
         position.set(PlaybackClock.Sample(7000, true, 1, 1f))
+        session.tick()
         await { audio.seeks.size == 2 }
         check(audio.seeks.last() in 7000..7004)
         position.updateAndGet { it.copy(playing = false) }
@@ -128,13 +142,16 @@ private fun verifyPluginTransport() {
     await { audio.closed }
     check(audio.flushed && writes.last() == .36f && errors.isEmpty())
     val failed = DynamicVolume(stored::get, { writes.add(it) },
-        openAudio = { error("No output line") }, nextPercent = { 79 }) { errors.add(it) }
+        openAudio = { error("No output line") }, detectBeats = { _, ms -> BeatGrid(500.0, ms.toDouble()) },
+        nextPercent = { 79 }) { errors.add(it) }
     failed.use {
         val fallback = checkNotNull(it.start("id|test.wav", position::get))
         await { errors.isNotEmpty() }
         check(writes.last() == .36f)
-        fallback.tick()
-        check(writes.last() == .79f)
+        await {
+            fallback.tick()
+            writes.last() == .79f
+        }
     }
     check(writes.last() == .36f)
 }

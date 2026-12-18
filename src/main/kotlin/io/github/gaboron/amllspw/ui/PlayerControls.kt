@@ -34,9 +34,7 @@ import androidx.compose.ui.unit.sp
 import androidx.compose.ui.zIndex
 import androidx.compose.ui.util.lerp
 import io.github.gaboron.amllspw.timeline.PlaybackClock
-import kotlinx.coroutines.cancelChildren
 import kotlinx.coroutines.delay
-import kotlinx.coroutines.launch
 import kotlin.math.roundToInt
 import kotlin.math.roundToLong
 
@@ -196,22 +194,8 @@ internal fun PlayerControls(presentation: LyricsPresentation, style: AmllPlayerS
 @Composable
 private fun DynamicVolumeSlider(stored: Float, enabled: Boolean, options: RenderOptions,
     spectrum: PlayerSpectrumMotion?, modifier: Modifier) {
-    val session = spectrum?.volumeSession
-    val extraDelay = options.volumeDisplayDelayMs
-    val level by produceState<Float?>(null, session, extraDelay) {
-        value = null
-        session?.level?.collect { target ->
-            if (target == null || extraDelay == 0) {
-                coroutineContext.cancelChildren()
-                value = target
-            } else launch {
-                // Wireless device latency is downstream of the measurable output queue.
-                delay(extraDelay.toLong())
-                value = target
-            }
-        }
-    }
-    PlayerSlider(level ?: stored, enabled, "音量", options.reducedMotion, modifier,
+    val level = spectrum?.volumeSession?.level?.collectAsState()?.value ?: stored
+    PlayerSlider(level, enabled, "音量", options.reducedMotion, modifier,
         spectrum = spectrum.takeIf { options.original == null }, readOnly = true,
         formatValue = { "${(it * 100).roundToInt()}%" }, onCommit = { _, _ -> })
 }

@@ -88,7 +88,4 @@ internal data class OriginalSettings(
 }
 
 internal fun RenderOptions.forSession(original: OriginalSettings?): RenderOptions =
-    original?.renderOptions()?.copy(
-        dynamicVolume = dynamicVolume,
-        volumeDisplayDelayMs = volumeDisplayDelayMs,
-    ) ?: this
+    original?.renderOptions()?.copy(dynamicVolume = dynamicVolume) ?: this

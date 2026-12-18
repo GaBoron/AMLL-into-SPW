@@ -15,9 +15,12 @@ internal object BeatDetector {
         if (attacks.size < 4) return null
         val threshold = max(.05, attacks.average() * 1.5)
         val peaks = ArrayList<Onset>()
-        for (i in 1 until attacks.lastIndex) {
+        // Only the start of the file has silence before it. A seek into the
+        // middle of a sustained note would otherwise manufacture an attack.
+        val firstWindow = if (startMs == 0L) 0 else 1
+        for (i in firstWindow until attacks.lastIndex) {
             val strength = attacks[i]
-            if (strength <= threshold || strength <= attacks[i - 1] || strength < attacks[i + 1]) continue
+            if (strength <= threshold || (i > 0 && strength <= attacks[i - 1]) || strength < attacks[i + 1]) continue
             // Timestamp the centre of the analysis window, allowing 1 ms for the bass filter.
             val onset = Onset((i + .5) * hop(rate) * 1000.0 / rate - 1.0, sqrt(strength))
             val previous = peaks.lastOrNull()
@@ -27,7 +30,7 @@ internal object BeatDetector {
         if (peaks.size < 4) return null
         val period = estimatePeriod(peaks)
         val fit = fitBeats(peaks, period) ?: return null
-        return BeatGrid(fit.periodMs, startMs + fit.anchorMs)
+        return BeatGrid(fit.periodMs, startMs + fit.firstBeatMs)
     }
 
     private fun hop(rate: Int) = (rate + 100) / 200
@@ -61,7 +64,9 @@ internal object BeatDetector {
                 if (++frames < hop) continue
                 val logBass = ln1p(low * 100000 / (hop * channels))
                 val logFull = ln1p(full * 100000 / (hop * channels))
-                result[index++] = max(0.0, logBass - previousLow) + .6 * max(0.0, logFull - previousFull)
+                val attack = max(0.0, logBass - previousLow) + .6 * max(0.0, logFull - previousFull)
+                // Prefer a kick over a quiet offbeat with a similarly sharp attack.
+                result[index++] = attack * (1 + .2 * logBass)
                 previousLow = max(logBass, previousLow * .92)
                 previousFull = max(logFull, previousFull * .92)
                 full = 0.0
@@ -96,33 +101,36 @@ internal object BeatDetector {
     private fun fitBeats(peaks: List<Onset>, period: Double): BeatGrid? {
         fun error(ms: Double): Double = abs(ms - round(ms / period) * period)
         val phase = peaks.maxBy { candidate ->
-            peaks.sumOf { it.weight * max(0.0, TOLERANCE_MS - error(it.ms - candidate.ms)) }
+            peaks.sumOf { it.weight * it.weight * max(0.0, TOLERANCE_MS - error(it.ms - candidate.ms)) }
         }.ms
+        val aligned = peaks.filter { error(it.ms - phase) <= TOLERANCE_MS }
+        if (aligned.size < 4 || aligned.size < .35 * (peaks.last().ms - peaks.first().ms) / period) return null
         // A weighted line through the matching attacks refines both phase and
         // fractional tempo, so the timing error does not grow across the window.
-        var hits = 0
         var weight = 0.0
         var x = 0.0
         var y = 0.0
         var xx = 0.0
         var xy = 0.0
-        for (peak in peaks) {
-            if (error(peak.ms - phase) > TOLERANCE_MS) continue
+        for (peak in aligned) {
             val beat = round((peak.ms - phase) / period)
-            hits++
             weight += peak.weight
             x += beat * peak.weight
             y += peak.ms * peak.weight
             xx += beat * beat * peak.weight
             xy += beat * peak.ms * peak.weight
         }
-        if (hits < 4 || hits < .35 * (peaks.last().ms - peaks.first().ms) / period) return null
         // Dense, irregular attacks can fill many beats by chance. Keep the old
         // grid unless the chosen phase carries substantially more than its share.
         val expected = peaks.sumOf { it.weight } * (2 * TOLERANCE_MS / period)
         if (weight < 1.65 * expected) return null
         val refined = (xy - x * y / weight) / (xx - x * x / weight)
         if (abs(refined - period) > 10.0) return null
-        return BeatGrid(refined, (y - refined * x) / weight)
+        // The fitted phase alone repeats backwards indefinitely. Retain the first
+        // supported accent so a long intro cannot acquire imaginary earlier beats.
+        val first = aligned.first { it.weight >= .7 * weight / aligned.size }
+        val firstIndex = round((first.ms - phase) / period)
+        val firstBeatMs = (y - refined * x) / weight + firstIndex * refined
+        return BeatGrid(refined, firstBeatMs.coerceAtLeast(0.0))
     }
 }

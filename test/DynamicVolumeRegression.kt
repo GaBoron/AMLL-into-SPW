@@ -8,6 +8,7 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.input.pointer.PointerEventType
 import androidx.compose.ui.input.pointer.PointerType
 import androidx.compose.ui.semantics.*
+import io.github.gaboron.amllspw.spectrum.BeatGrid
 import io.github.gaboron.amllspw.spectrum.DynamicVolume
 import io.github.gaboron.amllspw.spectrum.nextVolumePercent
 import io.github.gaboron.amllspw.timeline.PlaybackClock
@@ -27,23 +28,37 @@ internal fun verifyDynamicVolume() {
     var playing = true
     val writes = mutableListOf<Float>()
     val steps = ArrayDeque(listOf(0, 100, 26, 84, 45))
-    val volume = DynamicVolume({ stored }, { writes += it }, nextPercent = { steps.removeFirst() }) { throw it }
+    val volume = DynamicVolume({ stored }, { writes += it },
+        detectBeats = { _, _ -> BeatGrid(500.0, 137.0) },
+        nextPercent = { steps.removeFirst() }) { throw it }
     fun start() = volume.start("id|song") { PlaybackClock.Sample(position, playing, 0, 1f) }
     val session = checkNotNull(start())
     fun tick(ms: Long) {
         position = ms
         session.tick()
     }
+    fun awaitBeat(active: DynamicVolume.Session) {
+        val deadline = System.nanoTime() + 2_000_000_000L
+        while (active.level.value == null) {
+            check(System.nanoTime() < deadline)
+            active.tick()
+            Thread.sleep(2)
+        }
+    }
     tick(0)
+    tick(136)
+    check(writes.isEmpty())
+    tick(137)
+    awaitBeat(session)
     check(session.level.value == 0f && writes.single() == 0f)
-    tick(499)
+    tick(636)
     check(writes.size == 1)
-    tick(500)
+    tick(637)
     check(session.level.value == 1f && writes.last() == 1f)
     stored = .92f
-    tick(999)
+    tick(1136)
     check(writes == listOf(0f, 1f, 1f))
-    tick(1000)
+    tick(1137)
     check(writes.last() == .26f)
     playing = false
     tick(1510)
@@ -54,10 +69,12 @@ internal fun verifyDynamicVolume() {
     check(session.level.value == null && steps.size == 2)
     stored = .43f
     tick(2010)
+    check(session.level.value == null)
+    tick(2137)
     check(writes.last() == .84f)
     val next = checkNotNull(start())
     check(writes.last() == stored)
-    next.tick()
+    awaitBeat(next)
     session.close()
     tick(4000)
     check(writes.last() == .45f)
@@ -79,7 +96,8 @@ private fun verifyVolumePage(original: OriginalSettings?) {
     val live = AtomicReference(stored)
     val percent = AtomicReference(100)
     val position = AtomicReference(2000L)
-    val volume = DynamicVolume({ stored }, live::set, nextPercent = { percent.get() }) { throw it }
+    val volume = DynamicVolume({ stored }, live::set, detectBeats = { _, _ -> BeatGrid(500.0, 0.0) },
+        nextPercent = { percent.get() }) { throw it }
     val scene = ImageComposeScene(width = 900, height = 540) {
         PlayerPage(LyricsPresentation(trackKey = "test|song", durationMs = 45000, externalPlayback = external.value),
             RenderOptions(dynamicVolume = active.value, reducedMotion = true).forSession(original), Modifier,

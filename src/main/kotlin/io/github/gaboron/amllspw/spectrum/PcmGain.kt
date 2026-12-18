@@ -12,8 +12,7 @@ internal class PcmGain(
     private val rampFrames = (rate / 2000).coerceAtLeast(1)
     private var origin = 0L
     private var frame = 0L
-    private var nextBeat = 0L
-    private var grid: BeatGrid? = null
+    private val cursor = BeatCursor(rate)
     var changeFrame = 0L
         private set
     private var rampLeft = 0
@@ -21,28 +20,29 @@ internal class PcmGain(
     private var target = 0f
     private var increment = 0f
 
-    fun reset(positionMs: Long) {
+    fun reset(positionMs: Long, initialLevel: Float) {
         origin = (positionMs * rate / 1000.0).roundToLong()
         frame = 0
-        nextBeat = 0
+        changeFrame = 0
+        cursor.reset()
         gain = 0f
+        rampTo(initialLevel)
+    }
+
+    private fun rampTo(level: Float) {
+        target = level
+        rampLeft = rampFrames
+        increment = (target - gain) / rampFrames
     }
 
     /** Ramp over half a millisecond to avoid clicks, with a shared gain for all channels. */
     fun render(samples: FloatArray, count: Int, output: ByteArray, beats: BeatGrid): Float {
         require(count in 1..samples.size && count % channels == 0 && output.size >= count * 2)
-        if (grid != beats) {
-            grid = beats
-            if (frame > 0) nextBeat = beats.nextFrame(origin + changeFrame, rate) - origin
-        }
         var i = 0
         while (i < count) {
-            if (frame >= nextBeat) {
+            if (cursor.due(beats, origin + frame)) {
                 changeFrame = frame
-                nextBeat = beats.nextFrame(origin + frame, rate) - origin
-                target = nextLevel()
-                rampLeft = rampFrames
-                increment = (target - gain) / rampFrames
+                rampTo(nextLevel())
             }
             if (rampLeft > 0) {
                 rampLeft--
