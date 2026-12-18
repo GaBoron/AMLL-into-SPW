@@ -33,6 +33,7 @@ import io.github.gaboron.amllspw.ui.WindowPlayerPage
 import io.github.gaboron.amllspw.ui.PlayerExtensionButtons
 import io.github.gaboron.amllspw.ui.PlayerMediaButton
 import io.github.gaboron.amllspw.ui.LocalPlayerGlassDark
+import io.github.gaboron.amllspw.ui.LocalHdrVisible
 import io.github.gaboron.amllspw.ui.ArtworkFlowRenderer
 import io.github.gaboron.amllspw.ui.immersivePlayerShader
 import io.github.gaboron.amllspw.ui.immersiveRevealShader
@@ -271,7 +272,12 @@ internal class NativePlayerContent(val target: NativePlayerTarget,
                 return
             }
         }
-        original.invoke(null, *(arguments + currentComposer + listOf(0, 0)).toTypedArray())
+        // The stock sheet can stay composed below the fold while only the mini player is visible.
+        val sheet = currentComposer.consume(sheetLocal)
+        val expanded = runCatching { sheetExpanded.invoke(sheet) == true }.getOrDefault(false)
+        CompositionLocalProvider(LocalHdrVisible provides expanded) {
+            original.invoke(null, *(arguments + currentComposer + listOf(0, 0)).toTypedArray())
+        }
     }
 
     @OptIn(ExperimentalComposeUiApi::class)

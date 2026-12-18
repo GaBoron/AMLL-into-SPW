@@ -28,7 +28,10 @@ internal data class RenderOptions(
     val reducedMotion: Boolean = false,
     val coloredLyrics: Boolean = false,
     val rainbowLyrics: Boolean = false,
+    val hdrLyrics: Boolean = true,
+    val brightHdrLyrics: Boolean = false,
     val typography: LyricTypography = LyricTypography(),
 ) {
     val usesColoredInk: Boolean get() = coloredLyrics || rainbowLyrics
+    val requestsHdr: Boolean get() = hdrLyrics || brightHdrLyrics
 }

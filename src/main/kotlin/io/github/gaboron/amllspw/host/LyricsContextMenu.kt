@@ -40,7 +40,8 @@ internal fun LyricsContextMenu(runtime: AmllRuntime, presentation: LyricsPresent
         .lyricContextMenuGesture(presentation.trackKey to presentation.document) {
             open(IntOffset(it.x.roundToInt(), it.y.roundToInt()))
         }) {
-        content()
+        val visible = LocalHdrVisible.current && anchor == null && !sharing && glassHost?.active != true
+        CompositionLocalProvider(LocalHdrVisible provides visible) { content() }
         if (sharing && runtime.isActive) {
             LyricSharePopup(presentation, options.translationLanguage, dismiss = { sharing = false },
                 copyText = { LyricClipboard.copy(it, clipboard) },

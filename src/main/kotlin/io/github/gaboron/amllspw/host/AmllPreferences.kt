@@ -170,6 +170,8 @@ internal class AmllPreferences(private val manager: ConfigManager) : AutoCloseab
         flowBassDisturbance = c.get("flow_bass_disturbance", false),
         coloredLyrics = c.get("colored_lyrics", false),
         rainbowLyrics = c.get("rainbow_lyrics", false),
+        hdrLyrics = c.get("hdr_lyrics", true),
+        brightHdrLyrics = c.get("bright_hdr_lyrics", false),
         typography = LyricTypography.fromPreferences(c.get("font_weight", LyricFontWeight.DEFAULT.value), c.get("font_size", "auto")),
     )
     companion object {

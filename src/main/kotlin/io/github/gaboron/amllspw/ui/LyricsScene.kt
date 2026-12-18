@@ -6,6 +6,7 @@ import androidx.compose.animation.core.tween
 import androidx.compose.animation.core.updateTransition
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
@@ -56,7 +57,8 @@ internal fun LyricsScene(presentation: LyricsPresentation, options: RenderOption
             InstrumentalPoetrySurface(poem, options, color,
                 Modifier.fillMaxSize(), footer, horizontalPaddingDp) { onNextPoem(scene.trackKey) }
         } else {
-            lyrics(scene)
+            val visible = LocalHdrVisible.current && !transition.isRunning && transition.currentState == displayed
+            CompositionLocalProvider(LocalHdrVisible provides visible) { lyrics(scene) }
         }
     }
 }

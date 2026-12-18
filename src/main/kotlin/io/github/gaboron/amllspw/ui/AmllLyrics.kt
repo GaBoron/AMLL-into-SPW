@@ -12,6 +12,8 @@ import androidx.compose.ui.graphics.*
 import androidx.compose.ui.graphics.drawscope.*
 import androidx.compose.ui.input.key.*
 import androidx.compose.ui.input.pointer.*
+import androidx.compose.ui.layout.boundsInWindow
+import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalLayoutDirection
@@ -20,6 +22,7 @@ import androidx.compose.ui.semantics.*
 import androidx.compose.ui.text.*
 import androidx.compose.ui.text.font.createFontFamilyResolver
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.sp
 import io.github.gaboron.amllspw.timeline.LyricLoop
@@ -46,7 +49,7 @@ internal fun NativeLyricsSurface(presentation: LyricsPresentation, options: Rend
     onPlaybackSample: (() -> PlaybackClock.Sample)? = null,
     alignPosition: Float = .35f, alignAnchor: Float = .35f, foregroundColor: Color? = null,
     horizontalPaddingDp: Float? = null, adaptiveInk: Boolean = false,
-    loop: LyricLoop? = null, onLoopPoint: (Int?) -> Unit = {}) {
+    loop: LyricLoop? = null, onLoopPoint: (Int?) -> Unit = {}, hdr: HdrLyricLayer? = null) {
     val measurer = rememberTextMeasurer(cacheSize = 1_024)
     val painter = remember(measurer) { LyricLinePainter(measurer) }
     DisposableEffect(painter) { onDispose { painter.close() } }
@@ -138,7 +141,17 @@ internal fun NativeLyricsSurface(presentation: LyricsPresentation, options: Rend
     val hovering = pointer.position?.let { point ->
         viewport.hits.any { it.bounds.contains(point) || it.marker?.contains(point) == true }
     } == true
-    Canvas(modifier.fillMaxSize().onSizeChanged { canvasSize = it }.clipToBounds().lyricHover(pointer)
+    var origin by remember(hdr) { mutableStateOf<IntOffset?>(null) }
+    val hdrPosition = if (hdr == null) Modifier else Modifier.onGloballyPositioned { coordinates ->
+        val bounds = coordinates.boundsInWindow()
+        // Leave transformed or clipped pages to Compose until the full column is visible.
+        origin = if (abs(bounds.width - coordinates.size.width) < 1f &&
+            abs(bounds.height - coordinates.size.height) < 1f)
+            IntOffset(bounds.left.roundToInt(), bounds.top.roundToInt()) else null
+        if (origin == null) hdr.hide()
+    }
+    DisposableEffect(hdr) { onDispose { hdr?.hide() } }
+    Canvas(modifier.fillMaxSize().then(hdrPosition).onSizeChanged { canvasSize = it }.clipToBounds().lyricHover(pointer)
         .pointerHoverIcon(idleIcon ?: if (hovering) PointerIcon.Hand else PointerIcon.Default)
         .lyricLoopClicks(viewport) { selectLoop(it) }
         .scrollable(scroll, Orientation.Vertical)
@@ -176,6 +189,7 @@ internal fun NativeLyricsSurface(presentation: LyricsPresentation, options: Rend
         val seek = clock.discontinuity
         val layout = cache.layout
         if (layout == null) {
+            hdr?.hide()
             viewport.hits = emptyList()
             if (options.background) drawFluidBackground(presentation.palette, 0f)
             return@Canvas
@@ -255,13 +269,15 @@ internal fun NativeLyricsSurface(presentation: LyricsPresentation, options: Rend
                         motion.scale.value * voice.scale.value * motion.overflowScale
                     val pivot = Offset(if (row.line.duet) row.main.size.width.toFloat() else 0f, rowHeight / 2)
                     val rowViewport = lyricViewportInRow(size, Offset(margin + row.inset, paintY), scale, pivot)
-                    withTransform({
+                    val live = hdr?.takeIf { it.available && origin != null && voice.highlight.value > .001f }
+                    val bright = live != null && options.brightHdrLyrics
+                    drawLyricRow(live, bounds, row.emPx, {
                         translate(margin + row.inset, paintY)
                         scale(scale, scale, pivot)
                     }) {
                         val content = lyricRowContent(layers, index, voiceIndex)
                         with(painter) {
-                            paintRow(row, rowHeight, layers.size > 1, lyricColor, glowColor, darkInk) { ink, glow ->
+                            paintRow(row, rowHeight, layers.size > 1, lyricColor, glowColor, darkInk && !bright) { ink, glow ->
                                 layers.forEachIndexed { layerIndex, layer ->
                                     val layout = layer.groups[index].rows[voiceIndex]
                                     val top = content.baseline - layout.rubyHeight - layout.main.firstBaseline
@@ -296,6 +312,7 @@ internal fun NativeLyricsSurface(presentation: LyricsPresentation, options: Rend
                 paintInterlude(interlude.snapshot, y, x, fontSize * density.density, hits.map { it.bounds }, options.reducedMotion, lyricColor)
             }
         }
+        hdr?.present(origin, size, options)
         if (idleIcon == null) {
             val point = pointer.position
             val hit = pointer.timeHint(hits, nanos)

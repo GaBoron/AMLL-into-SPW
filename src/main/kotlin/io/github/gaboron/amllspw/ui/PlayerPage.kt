@@ -246,7 +246,8 @@ internal fun PlayerPage(presentation: LyricsPresentation, options: RenderOptions
                     val wideHeight = (wide.lyricBottom - wide.lyricTop).coerceAtLeast(1f)
                     val position = blend(((wide.coverCenter - wide.lyricTop) / wideHeight).coerceIn(0f, 1f), .1f)
                     val fontSize = maxOf(style.height * .05f, style.width * .025f, 14f).toInt()
-                    CompositionLocalProvider(LocalPlayerLyricFraming provides PlayerLyricFraming(position,
+                    CompositionLocalProvider(LocalHdrVisible provides (pageExpanded && settled && !hiddenLyrics),
+                        LocalPlayerLyricFraming provides PlayerLyricFraming(position,
                         blend(.5f, 0f), fontSize, Color(ink.primary),
                         blend(wide.lyricDrawingPadding, tall.lyricDrawingPadding), adaptiveInk = true)) {
                         Box(Modifier.offset(blend(wide.lyricCanvasLeft, tall.lyricCanvasLeft).dp, top.dp)

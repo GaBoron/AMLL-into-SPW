@@ -6,6 +6,7 @@ import androidx.compose.ui.Modifier
 import io.github.gaboron.amllspw.ui.NativeLyricsSurface
 import io.github.gaboron.amllspw.ui.LyricsScene
 import io.github.gaboron.amllspw.ui.LocalPlayerLyricFraming
+import io.github.gaboron.amllspw.ui.LocalHdrVisible
 import io.github.gaboron.amllspw.timeline.PlaybackClock
 
 /** Host adapter only: the drawing layer receives values and callbacks, never Workshop API objects. */
@@ -16,6 +17,7 @@ internal fun NativeLyricsContent(runtime: AmllRuntime, modifier: Modifier, showS
     val mix by runtime.mix.collectAsState()
     val options by runtime.preferences.options.collectAsState()
     val framing = LocalPlayerLyricFraming.current
+    val hdr = rememberHdrLyrics(options.requestsHdr && LocalHdrVisible.current)
     val sceneOptions = if (options.typography.fontSizeSp == null && framing.fontSize != null)
         options.copy(typography = options.typography.copy(fontSizeSp = framing.fontSize)) else options
     // The surrounding page owns the backdrop; this surface only draws the lyrics column.
@@ -34,7 +36,7 @@ internal fun NativeLyricsContent(runtime: AmllRuntime, modifier: Modifier, showS
                 { readPlayback().positionMs }, { runtime.seekTo(scene.trackKey, it) }, showSecondary,
                 onPlaybackSample = readPlayback, alignPosition = framing.position, alignAnchor = framing.anchor,
                 foregroundColor = framing.color, horizontalPaddingDp = framing.horizontalPaddingDp,
-                adaptiveInk = framing.adaptiveInk,
+                adaptiveInk = framing.adaptiveInk, hdr = if (LocalHdrVisible.current) hdr else null,
                 loop = loop.takeIf { scene.trackKey == presentation.trackKey && scene.document == presentation.document },
                 onLoopPoint = { runtime.selectLoop(scene, it) })
         }

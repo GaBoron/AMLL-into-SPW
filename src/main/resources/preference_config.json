@@ -117,6 +117,10 @@
         {
           "type": "switch", "key": "colored_lyrics", "title": "彩色歌词", "default_value": false,
           "summary": "使用封面主色为歌词着色；没有封面时使用白色。"
+        },
+        {
+          "type": "switch", "key": "hdr_lyrics", "title": "HDR 歌词", "default_value": true,
+          "summary": "在已开启 HDR 的 Windows 屏幕上，适度提亮正在演唱的歌词。跟随屏幕的 SDR 白位，其他屏幕保持原样。"
         }
       ]
     },
@@ -153,6 +157,10 @@
         {
           "type": "switch", "key": "rainbow_lyrics", "title": "彩虹歌词", "default_value": false,
           "summary": "播放时，彩虹沿歌词、翻译和注音流动。优先于「彩色歌词」和「减少动态效果」，关闭后恢复原配色。"
+        },
+        {
+          "type": "switch", "key": "bright_hdr_lyrics", "title": "超亮 HDR 歌词", "default_value": false,
+          "summary": "亮度极高，请留意环境光。Windows 已开启 HDR 时，唱到的字会冲到屏幕峰值亮度。优先于「HDR 歌词」、封面配色和自适应深色，可叠加「彩虹歌词」。"
         }
       ]
     },
