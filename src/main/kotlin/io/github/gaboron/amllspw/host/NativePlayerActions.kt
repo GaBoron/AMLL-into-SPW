@@ -32,7 +32,8 @@ internal class NativePlayerActions(loader: ClassLoader = WorkshopApi::class.java
         }
     }
 
-    val dynamicVolume = DynamicVolume(::volume, { changeVolume.invoke(controller, it) }) {
+    val dynamicVolume = DynamicVolume(::volume, { changeVolume.invoke(controller, it) },
+        openMeter = if (System.getProperty("os.name").startsWith("Windows")) ::WindowsSessionMeter else null) {
         AmllLog.warn("动态音量调节失败", it)
     }
 

@@ -165,7 +165,7 @@
         },
         {
           "type": "switch", "key": "dynamic_volume", "title": "响度动态调节", "default_value": false,
-          "summary": "让音量条蹦迪！在重构播放页和原生 AMLL 中按固定响度调节本地歌曲，音量气泡常显，不能手调。音量最高可达 85%，暂停或收起播放页后恢复原音量。需要曲目提供频谱。"
+          "summary": "让音量条蹦迪！在重构播放页和原生 AMLL 中，跟随 SPW 实时输出调节本地歌曲，最高可达 85%。读不到输出时使用原曲频谱。气泡常显，不能手调，暂停或收起后恢复原音量。"
         },
         {
           "type": "switch", "key": "rainbow_lyrics", "title": "彩虹歌词", "default_value": false,

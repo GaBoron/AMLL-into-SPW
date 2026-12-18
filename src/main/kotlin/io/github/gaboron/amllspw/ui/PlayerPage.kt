@@ -116,7 +116,7 @@ internal fun PlayerPage(presentation: LyricsPresentation, options: RenderOptions
         val spectrum = rememberPlayerSpectrum(readSpectrum, onSpectrumActive, onSpectrumIdle, pageExpanded,
             original.controls == OriginalControls.SPECTRUM || !original.staticBackground &&
                 original.background in listOf(OriginalBackground.MESH, OriginalBackground.TITANIUM),
-            volume, presentation.trackKey)
+            volume, presentation.trackKey, onPlayback)
         CompositionLocalProvider(LocalPlayerGlassPopups provides glassPopups) {
             Box(modifier.fillMaxSize()) {
                 val surface = if (glassPopups.active && pageExpanded) Modifier.playerGlassBackdrop(backdrop) else Modifier
@@ -154,7 +154,8 @@ internal fun PlayerPage(presentation: LyricsPresentation, options: RenderOptions
     val flowPointer = if (canDisturbFlow && options.flowMouseDisturbance) remember { ArtworkFlowFluid() } else null
     val flowBass = canDisturbFlow && options.flowBassDisturbance
     val spectrum = rememberPlayerSpectrum(readSpectrum, onSpectrumActive, onSpectrumIdle,
-        pageExpanded = pageExpanded, detectBass = flowBass, dynamicVolume = volume, trackKey = presentation.trackKey)
+        pageExpanded = pageExpanded, detectBass = flowBass, dynamicVolume = volume,
+        trackKey = presentation.trackKey, playback = onPlayback)
     val flowInput = if (flowPointer == null) Modifier else Modifier.trackArtworkFlowPointer(flowPointer)
     val measurer = rememberTextMeasurer()
     val density = LocalDensity.current

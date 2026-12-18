@@ -36,7 +36,6 @@ import java.util.concurrent.RejectedExecutionException
 import java.util.concurrent.ScheduledFuture
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicLong
-import java.util.concurrent.atomic.AtomicReference
 import kotlin.math.roundToInt
 
 /** Serial ownership of track selection and lyric IO; UI reads immutable presentations. */
@@ -50,8 +49,6 @@ internal class AmllRuntime(val pluginId: String, val preferences: AmllPreference
     val lyricLoop = mutableLoop.asStateFlow()
     private var loopTask: ScheduledFuture<*>? = null
     private val nativeEndSeek = NativeEndSeek()
-    private data class VolumeRequest(val trackKey: String, val value: Float, val local: (Float) -> Unit)
-    private val pendingVolume = AtomicReference<VolumeRequest?>()
     private val mutablePresentation = MutableStateFlow(LyricsPresentation())
     val presentation = mutablePresentation.asStateFlow()
     @Volatile var playerAvailable = false
@@ -379,29 +376,14 @@ internal class AmllRuntime(val pluginId: String, val preferences: AmllPreference
         presentation.value.trackKey == trackKey
     }?.let { it.volumePercent / 100f }
 
-    fun changeVolume(trackKey: String, value: Float, local: (Float) -> Unit) {
-        if (closed || !value.isFinite()) return
-        val request = VolumeRequest(trackKey, value.coerceIn(0f, 1f), local)
-        // Coalesce pointer samples so a slow audio engine cannot accumulate a queue of old volumes.
-        if (pendingVolume.getAndSet(request) != null) return
-        try {
-            worker.schedule({
-                val latest = pendingVolume.getAndSet(null)
-                if (latest != null) runCatching { applyVolume(latest) }
-                    .onFailure { AmllLog.error("调整音量失败", it) }
-            }, 16L, TimeUnit.MILLISECONDS)
-        } catch (_: RejectedExecutionException) {
-            pendingVolume.set(null)
-        }
-    }
-
-    private fun applyVolume(request: VolumeRequest) {
-        if (!isActive || presentation.value.trackKey != request.trackKey ||
-            currentIdentity()?.let { "${it.id}|${it.path}" } != request.trackKey) return
+    fun changeVolume(trackKey: String, value: Float, local: (Float) -> Unit) = enqueue {
+        if (!value.isFinite() || !isActive || presentation.value.trackKey != trackKey ||
+            currentIdentity()?.let { "${it.id}|${it.path}" } != trackKey) return@enqueue
+        val level = value.coerceIn(0f, 1f)
         val remote = externalTrack
-        if (remote != null) check(external.volume(remote, (request.value * 100).roundToInt())) {
+        if (remote != null) check(external.volume(remote, (level * 100).roundToInt())) {
             "外部音源未接受音量操作"
-        } else if (!preferences.options.value.dynamicVolume && external.snapshot() == null) request.local(request.value)
+        } else if (!preferences.options.value.dynamicVolume && external.snapshot() == null) local(level)
     }
 
     fun localPlayerAction(trackKey: String, action: () -> Unit) = enqueue {

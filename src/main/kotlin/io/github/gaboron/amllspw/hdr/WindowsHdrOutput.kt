@@ -6,6 +6,8 @@ import com.sun.jna.Pointer
 import com.sun.jna.platform.win32.Guid.GUID
 import com.sun.jna.ptr.IntByReference
 import com.sun.jna.ptr.PointerByReference
+import io.github.gaboron.amllspw.interop.ComRef
+import io.github.gaboron.amllspw.interop.checkHr
 import org.jetbrains.skia.ColorType
 import org.jetbrains.skia.Pixmap
 

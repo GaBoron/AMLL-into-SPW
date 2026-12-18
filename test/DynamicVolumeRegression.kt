@@ -9,6 +9,7 @@ import androidx.compose.ui.input.pointer.PointerEventType
 import androidx.compose.ui.input.pointer.PointerType
 import androidx.compose.ui.semantics.*
 import io.github.gaboron.amllspw.spectrum.DynamicVolume
+import io.github.gaboron.amllspw.spectrum.OutputMeter
 import io.github.gaboron.amllspw.spectrum.SpectrumFrame
 import io.github.gaboron.amllspw.timeline.PlaybackClock
 import io.github.gaboron.amllspw.ui.*
@@ -62,8 +63,50 @@ internal fun verifyDynamicVolume() {
     check(session.accept(beat, step) == null && output.last() == .5f)
     volume.close()
     check(next.accept(valley, step) == null && output.last() == stored && volume.start() == null)
+    verifyOutputFeedback()
     verifyVolumePage(null)
     verifyVolumePage(OriginalSettings(staticBackground = true, background = OriginalBackground.SOLID))
+}
+
+private fun verifyOutputFeedback() {
+    val reference = 10.0.pow(-18.0 / 20).toFloat()
+    val step = .008f
+    val writes = mutableListOf<Float>()
+    val output = DynamicVolume({ .23f }, { writes += it }) { throw it }
+    val session = checkNotNull(output.start())
+    val unchangedSong = toneDb(-18)
+    fun listen(peak: Float): Float {
+        session.observe(peak, step)
+        val applied = writes.last()
+        check(session.accept(unchangedSong, step) == applied) { "Source FFT overrode live output" }
+        return applied
+    }
+    check(abs(listen(reference) - .5f) < .001f)
+    val boost = listen(reference / 4)
+    val cut = listen(reference * 2)
+    check(boost > .56f && cut < .48f) { "First sample didn't follow output changes: $boost, $cut" }
+    // Simulate a player whose volume has a quadratic response and a 32 ms output delay.
+    val delayed = ArrayDeque(List(4) { .5f })
+    fun settle(attenuation: Float): Float {
+        val levels = List(120) {
+            val gain = delayed.removeFirst() * 2
+            listen(reference * gain * gain * attenuation).also { delayed.addLast(it) }
+        }
+        val tail = levels.takeLast(20)
+        check(tail.max() - tail.min() < .003f) { "Feedback oscillated on a steady tone: $tail" }
+        return levels.last()
+    }
+    val normal = settle(1f)
+    val lower = settle(.25f)
+    check(lower > normal + .1f && abs(settle(1f) - normal) < .002f)
+    println("Output feedback: fixed source, 12 dB attenuation, first 8 ms step=$boost, delayed response=$normal -> $lower")
+    session.observe(0f, step)
+    check(session.accept(unchangedSong, step) == null && writes.last() == .23f)
+    session.observe(null, step)
+    check(session.accept(unchangedSong, step) == .5f)
+    output.close()
+    session.observe(reference, step)
+    check(writes.last() == .23f)
 }
 
 @OptIn(ExperimentalComposeUiApi::class)
@@ -74,7 +117,14 @@ private fun verifyVolumePage(original: OriginalSettings?) {
     val expanded = mutableStateOf(true)
     val external = mutableStateOf(false)
     val live = AtomicReference(stored)
-    val volume = DynamicVolume({ stored }, live::set) { throw it }
+    val measured = AtomicReference<Float?>(null)
+    val volume = DynamicVolume({ stored }, live::set, openMeter = {
+        object : OutputMeter {
+            private val owner = Thread.currentThread()
+            override fun peak() = measured.get()
+            override fun close() = check(Thread.currentThread() === owner)
+        }
+    }) { throw it }
     val scene = ImageComposeScene(width = 900, height = 540) {
         PlayerPage(LyricsPresentation(trackKey = "test|song", durationMs = 45000, externalPlayback = external.value),
             RenderOptions(dynamicVolume = active.value, reducedMotion = true).forSession(original), Modifier,
@@ -116,6 +166,12 @@ private fun verifyVolumePage(original: OriginalSettings?) {
         active.value = true
         val right = expectLevel(.68f.. .73f)
         check(!slider().config.contains(SemanticsActions.SetProgress))
+        measured.set(.7f)
+        expectLevel(.18f.. .27f)
+        measured.set(.01f)
+        expectLevel(.76f.. .85f)
+        measured.set(null)
+        expectLevel(.68f.. .73f)
         val rail = slider().boundsInRoot
         scene.sendPointerEvent(PointerEventType.Press, rail.center, type = PointerType.Touch)
         scene.sendPointerEvent(PointerEventType.Move, Offset(rail.left, rail.center.y), type = PointerType.Touch)

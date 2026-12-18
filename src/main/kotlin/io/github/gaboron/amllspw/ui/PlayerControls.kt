@@ -194,7 +194,7 @@ internal fun PlayerControls(presentation: LyricsPresentation, style: AmllPlayerS
 @Composable
 private fun DynamicVolumeSlider(stored: Float, enabled: Boolean, options: RenderOptions,
     spectrum: PlayerSpectrumMotion?, modifier: Modifier) {
-    val level = spectrum?.playbackVolume ?: stored
+    val level = spectrum?.volumeSession?.level?.collectAsState()?.value ?: stored
     PlayerSlider(level, enabled, "音量", options.reducedMotion, modifier,
         spectrum = spectrum.takeIf { options.original == null }, readOnly = true,
         formatValue = { "${(it * 100).roundToInt()}%" }, onCommit = { _, _ -> })
