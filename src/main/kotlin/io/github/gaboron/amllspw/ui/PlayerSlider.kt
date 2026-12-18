@@ -62,6 +62,7 @@ internal fun PlayerSlider(value: Float, enabled: Boolean, label: String, reduced
     spectrum: PlayerSpectrumMotion? = null,
     formatValue: (Float) -> String = { "${(it * 100).toInt()}%" },
     previewText: String? = null,
+    showBubble: Boolean = true,
     displayedValue: Float = value,
     onPreview: (Float?) -> Unit = {}, onCommit: (fraction: Float, shift: Boolean) -> Unit) {
     val interactions = remember { MutableInteractionSource() }
@@ -172,7 +173,7 @@ internal fun PlayerSlider(value: Float, enabled: Boolean, label: String, reduced
                     size = Size(size.width * railProgress.coerceIn(0f, 1f), size.height))
             }
         }
-        AnimatedVisibility(dragging, modifier = Modifier.align(Alignment.TopStart).requiredHeight(PlayerBubbleStyle.height).offset(y = (-40).dp),
+        AnimatedVisibility(dragging && showBubble, modifier = Modifier.align(Alignment.TopStart).requiredHeight(PlayerBubbleStyle.height).offset(y = (-40).dp),
             enter = fadeIn(tween(if (reducedMotion) 0 else 100)), exit = fadeOut(tween(if (reducedMotion) 0 else 180))) {
             if (returnFrom == null) {
                 SliderBubble(displayedValue, formatValue(displayedValue), previewText, reducedMotion)

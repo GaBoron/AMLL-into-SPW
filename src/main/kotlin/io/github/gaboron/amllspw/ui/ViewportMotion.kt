@@ -8,7 +8,7 @@ import io.github.gaboron.amllspw.timeline.CubicBezier
 import kotlin.math.abs
 import kotlin.math.sqrt
 
-internal class ViewportMotion(private val wake: () -> Unit = {}) {
+internal class ViewportMotion(private val wake: () -> Unit = {}, private val original: Boolean = false) {
     data class VoiceMotion(val scale: SpringMotion = SpringMotion(1f), val opacity: SpringMotion = SpringMotion(1f),
         val highlight: ActivationEnvelope = ActivationEnvelope(),
         val blur: LyricBlurMotion = LyricBlurMotion(),
@@ -46,6 +46,7 @@ internal class ViewportMotion(private val wake: () -> Unit = {}) {
     private val overflow = LyricOverflowCollapse()
     private var readingStep = 0
     private val staggerSpacing = LyricStaggerSpacing()
+    private var originalStagger: OriginalStagger? = null
 
     // A settled solo phrase still paints word timing, but its rows need no further integration
     // until the next voice boundary, reading step, or anticipatory scroll.
@@ -92,7 +93,8 @@ internal class ViewportMotion(private val wake: () -> Unit = {}) {
         interludeBefore: Int? = null, slotHeight: Float = 0f, playing: Boolean? = null, hidePassed: Boolean = false, immediate: Boolean = false,
         playbackRate: Float = 1f,
         footerHeight: Float = 0f, endOfLyrics: Boolean = false, footerBlurEnabled: Boolean = true,
-        alignPosition: Float = .35f, alignAnchor: Float = .35f, frame: LyricTimeline.Frame? = null): List<RowMotion> {
+        alignPosition: Float = .35f, alignAnchor: Float = .35f, frame: LyricTimeline.Frame? = null,
+        spring: Boolean = true): List<RowMotion> {
         // A paused viewport may have spent seconds without receiving a frame.
         if (pendingScroll) manualUntil = now + 3_000_000_000L
         pendingSeek?.let { seekFollow.request(it, now) }
@@ -108,7 +110,7 @@ internal class ViewportMotion(private val wake: () -> Unit = {}) {
         if (eligible && lastFrame === frame && lastGroups === groups && lastFraming == framing) {
             stableSeconds += dt
             if (stableSeconds >= 2.5f) {
-                val lead = if (immediate) LyricScrollLead(followAnchor) else
+                val lead = if (immediate || original) LyricScrollLead(followAnchor) else
                     lyricScrollLead(groups, buffers.current, activeGroup, timeMs, height, followAnchor, playbackRate)
                 if (lead.offset == currentOffset && lead.step == readingStep) {
                     if (settledRange == null) {
@@ -138,13 +140,14 @@ internal class ViewportMotion(private val wake: () -> Unit = {}) {
         if (first) {
             rows = groups.map { RowMotion(SpringMotion(it.top), it.rows.map { VoiceMotion() }) }
             buffers = Buffers(rows)
+            if (original) originalStagger = OriginalStagger(rows.size)
         }
         // A seek changes the targets, not the current animation samples. Only the first
         // layout or explicitly disabled motion bypasses the reveal/fade/scale transitions.
         val snap = first || immediate
         val active = buffers.active
         rows.forEachIndexed { index, row ->
-            active[index] = groups[index].activeAt(timeMs)
+            active[index] = frame?.highlightedGroups?.contains(index) ?: groups[index].activeAt(timeMs)
             row.expanded = active[index] || manual || playing == false
             val slide = if (row.expanded) 0f else -80f
             row.backgroundSlide.configure(225f, 30f)
@@ -155,7 +158,7 @@ internal class ViewportMotion(private val wake: () -> Unit = {}) {
         // Keep the last frame intact until the anchor shift has been applied.
         val geometry = buffers.spare
         geometry.measure(groups, rows, interludeBefore, slotHeight, footerHeight, overflow.rows)
-        val changed = overflow.update(groups, geometry, timeMs, height, dt,
+        val changed = !original && overflow.update(groups, geometry, timeMs, height, dt,
             !manual && playing != false && interludeBefore == null, immediate,
             focus = timelineFocus.takeIf { interludeBefore == null })
         if (changed) geometry.measure(groups, rows, interludeBefore, slotHeight, footerHeight, overflow.rows)
@@ -171,9 +174,9 @@ internal class ViewportMotion(private val wake: () -> Unit = {}) {
         val aligned = focal - height * alignPosition
         val maxOffset = if (footerPresent) maxOf(0f, geometry.totalHeight - height * alignPosition) else maxOf(0f, geometry.tops.last())
         val solo = !immediate && !manual && !footerFocused && interludeBefore == null && active.indices.none { it != focusIndex && active[it] }
-        val anchor = if (overflow.latestOnly && !solo) aligned else lyricScrollAnchor(groups, geometry, timeMs, height, aligned,
+        val anchor = if (original || overflow.latestOnly && !solo) aligned else lyricScrollAnchor(groups, geometry, timeMs, height, aligned,
             focus = focusIndex.takeIf { !footerFocused && interludeBefore == null })
-        val lead = if (solo)
+        val lead = if (solo && !original)
             lyricScrollLead(groups, geometry, focusIndex, timeMs, height, anchor, playbackRate)
         else LyricScrollLead(anchor)
         if ((!solo && !immediate) || overflow.latestOnly || overflow.rows.any { it.hidden }) lastFrame = null
@@ -195,7 +198,7 @@ internal class ViewportMotion(private val wake: () -> Unit = {}) {
         if (!first && !seek && !immediate) {
             fun lyricOffset(layout: LyricGeometry): Float {
                 val preferred = layout.lyricTops[focusIndex] + layout.mainHeights[focusIndex] * alignAnchor - height * alignPosition
-                return if (overflow.latestOnly && !solo) preferred else
+                return if (original || overflow.latestOnly && !solo) preferred else
                     lyricScrollAnchor(groups, layout, timeMs, height, preferred, focusIndex, includeInterlude = false)
             }
             val anchorShift = when {
@@ -226,9 +229,12 @@ internal class ViewportMotion(private val wake: () -> Unit = {}) {
             targets[index] = geometry.tops[index] - offset
             free[index] = seeking || active[index] || manual
         }
-        val motionStiffness = if (seeking) 90f else 76f
+        val policy = if (original) originalSpring(
+            groups.getOrNull(focusIndex - 1)?.let { groups[focusIndex].startMs - it.startMs },
+            seeking || interludeBefore != null, endOfLyrics) else null
+        val motionStiffness = policy?.stiffness ?: if (seeking) 90f else 76f
         // A damping ratio of .72 gives one restrained rebound (about 4%) per line change.
-        val motionDamping = if (seeking) 15f else sqrt(motionStiffness) * 1.44f
+        val motionDamping = policy?.damping ?: if (seeking) 15f else sqrt(motionStiffness) * 1.44f
         rows.forEach { it.y.configure(motionStiffness, motionDamping) }
         // Collision bounds must match the text painted on this frame, including voices
         // restored by a seek and the first visible frame of a backing-voice fade.
@@ -236,6 +242,7 @@ internal class ViewportMotion(private val wake: () -> Unit = {}) {
             row.overflowOpacity = overflow.rows[index].opacity
             row.overflowScale = overflow.rows[index].scale
             val scale = if (active[index]) 1f else .97f
+            if (original) row.scale.configure(100f, 25f)
             if (snap) row.scale.snap(scale)
             else row.scale.update(scale, dt)
             row.voices.forEachIndexed { voiceIndex, voice ->
@@ -243,13 +250,13 @@ internal class ViewportMotion(private val wake: () -> Unit = {}) {
                 val voiceScale = if (line.background && !active[index]) .75f else 1f
                 val opacity = if (!line.background) 1f else if (row.expanded) .4f else 0f
                 voice.highlight.update(active[index], dt, snap)
-                voice.visibility.update(!hidePassed || timeMs < groups[index].endMs, dt, snap)
+                voice.visibility.update(!hidePassed || active[index] || timeMs < groups[index].endMs, dt, snap)
                 if (snap) { voice.scale.snap(voiceScale); voice.opacity.snap(opacity) }
                 else { voice.scale.update(voiceScale, dt); voice.opacity.update(opacity, dt) }
             }
         }
         val extents = buffers.extents
-        if (!snap && !manual && !footerFocused) {
+        if (!original && !snap && !manual && !footerFocused) {
             groups.forEachIndexed { index, group ->
                 val row = rows[index]
                 extents[index] = lyricRowExtent(group, row.backgroundSlide.value, extents[index]) { voice ->
@@ -261,15 +268,17 @@ internal class ViewportMotion(private val wake: () -> Unit = {}) {
         val elapsed = (now - focusStamp) / 1e9f
         val positions = buffers.positions
         val constrain = !snap && !manual && !footerFocused
-        staggerSpacing.update(positions, targets, extents, motionFocus, elapsed, dt, height, free,
-            constrain, layoutShifts, newStep)
         currentOffset = offset
-        positions.forEachIndexed { index, spring ->
-            val target = staggerSpacing.target(index, targets[index], elapsed, free[index])
-            if (snap) spring.snap(target) else spring.update(target, dt)
-        }
-        if (constrain) {
-            constrainLyricSprings(positions, extents, focusIndex, minimumY, motionStiffness)
+        if (original) {
+            originalStagger?.update(rows, groups, targets, motionFocus, elapsed, dt, snap, seeking || manual, spring)
+        } else {
+            staggerSpacing.update(positions, targets, extents, motionFocus, elapsed, dt, height, free,
+                constrain, layoutShifts, newStep)
+            positions.forEachIndexed { index, spring ->
+                val target = staggerSpacing.target(index, targets[index], elapsed, free[index])
+                if (snap) spring.snap(target) else spring.update(target, dt)
+            }
+            if (constrain) constrainLyricSprings(positions, extents, focusIndex, minimumY, motionStiffness)
         }
         val footerStagger = (abs(groups.size - motionFocus) * 45L).coerceAtMost(270) * 1_000_000
         // Seeks retarget the current footer animation; only disabling motion skips transitions.

@@ -23,7 +23,7 @@ internal val LocalPlayerColor = staticCompositionLocalOf { Color.White }
 private val playerIcons = listOf(
     "icon_play", "icon_pause", "icon_rewind", "icon_forward", "icon_more", "queue",
     "icon_speaker", "icon_speaker_3", "sequence", "repeat", "repeat-active", "repeat-one-active",
-    "shuffle", "shuffle-active", "lyrics_on", "lyrics_off",
+    "shuffle", "shuffle-active", "lyrics_on", "lyrics_off", "airplay", "lossless",
 ).associateWith { name -> PlayerRenderResource { recordPlayerIcon(name) } }
 
 internal fun preloadPlayerIcons(checkActive: () -> Unit) {

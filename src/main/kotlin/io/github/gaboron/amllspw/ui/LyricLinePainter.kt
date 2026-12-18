@@ -78,7 +78,8 @@ internal class LyricLinePainter(private val measurer: TextMeasurer) : AutoClosea
                     with(words) { paint(layout, region, positionMs, highlight, options, color, wordOpacity, glowColor, unsung) }
                 }
             }
-            if (options.romanization) with(ruby) { paintRuby(layout, positionMs, highlight, options, color, adaptiveInk) }
+            if (options.romanization || options.original != null)
+                with(ruby) { paintRuby(layout, positionMs, highlight, options, color, adaptiveInk) }
         }
     }
 

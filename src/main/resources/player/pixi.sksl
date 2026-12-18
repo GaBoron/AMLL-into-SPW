@@ -1,0 +1,24 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+// Four rotating layers from AMLL core/bg-render/pixi-renderer.ts (4d8e027).
+// Approximate the blurred sprite edges on a prefiltered texture.
+uniform shader art;
+uniform float2 u_resolution;
+uniform float time;
+uniform float4 angles;
+
+float3 sprite(float3 under, float2 p, float edge, float angle) {
+    float2 uv = float2(cos(angle) * p.x + sin(angle) * p.y, cos(angle) * p.y - sin(angle) * p.x) / edge;
+    float alpha = 1.0 - smoothstep(0.25, 0.68, max(abs(uv.x), abs(uv.y)));
+    return mix(under, art.eval((uv + 0.5) * 32.0).rgb, alpha);
+}
+
+half4 main(float2 xy) {
+    float scale = max(u_resolution.x, u_resolution.y);
+    float2 p = (xy - 0.5 * u_resolution) / scale;
+    float4 angle = angles + time * float4(0.06, -0.12, 0.06, -0.08);
+    float3 rgb = sprite(float3(0.0), p, 1.4142, angle.x);
+    rgb = sprite(rgb, p + 0.1 * u_resolution / scale, 0.8, angle.y);
+    rgb = sprite(rgb, p - u_resolution.x / scale * 0.25 * cos(time * 0.045), 0.5, angle.z);
+    rgb = sprite(rgb, p - (u_resolution.x * 0.025 + cos(time * 0.27)) / scale, 0.25, angle.w);
+    return half4(rgb * 0.8, 1.0);
+}

@@ -24,7 +24,8 @@ internal fun lyricViewportInRow(size: Size, origin: Offset, scale: Float, pivot:
 }
 
 /** Fade the completed, already-blurred pixels at the viewport edge, including wrapped rows. */
-internal fun DrawScope.withLyricViewportFade(content: DrawScope.() -> Unit) {
+internal fun DrawScope.withLyricViewportFade(original: Boolean = false, portrait: Boolean = false,
+    content: DrawScope.() -> Unit) {
     val native = drawContext.canvas.skiaCanvas
     val viewport = SkiaRect.makeWH(size.width, size.height)
     if (size.width <= 0f || size.height <= 0f) return
@@ -36,9 +37,12 @@ internal fun DrawScope.withLyricViewportFade(content: DrawScope.() -> Unit) {
             CanvasDrawScope().draw(this, layoutDirection, recording.asComposeCanvas(), size) { content() }
         }
         recorder.finishRecordingAsPicture().use { picture ->
-            val top = (48f / size.height).coerceIn(0f, .4f)
-            val bottom = (80f / size.height).coerceIn(0f, .4f)
-            val fade = Brush.verticalGradient(
+            val top = if (original) .1f else (48f / size.height).coerceIn(0f, .4f)
+            val bottom = if (original) (if (portrait) 0f else .1f) else (80f / size.height).coerceIn(0f, .4f)
+            val fade = if (original) Brush.verticalGradient(
+                0f to Color.Transparent, top to Color.White, .9f to Color.White,
+                1f to if (portrait) Color.White else Color.Transparent,
+            ) else Brush.verticalGradient(
                 0f to Color.Transparent,
                 top * .25f to Color.White.copy(alpha = .15625f),
                 top * .75f to Color.White.copy(alpha = .84375f),
@@ -61,7 +65,7 @@ internal fun DrawScope.withLyricViewportFade(content: DrawScope.() -> Unit) {
             }
             play(SkiaRect.makeLTRB(0f, top * size.height, size.width, (1f - bottom) * size.height), false)
             play(SkiaRect.makeLTRB(0f, 0f, size.width, top * size.height), true)
-            play(SkiaRect.makeLTRB(0f, (1f - bottom) * size.height, size.width, size.height), true)
+            if (bottom > 0f) play(SkiaRect.makeLTRB(0f, (1f - bottom) * size.height, size.width, size.height), true)
         }
     }
 }

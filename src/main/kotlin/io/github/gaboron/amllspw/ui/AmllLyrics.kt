@@ -60,11 +60,12 @@ internal fun NativeLyricsSurface(presentation: LyricsPresentation, options: Rend
         bottomContent ?: LyricFooterContent.from(presentation.document, presentation.footer)
     }
     val frames = remember(presentation.trackKey, presentation.document) { LyricFrames() }
-    val viewport = remember(frames) { ViewportMotion(frames::wake) }
+    val original = options.original != null
+    val viewport = remember(frames, original) { ViewportMotion(frames::wake, original) }
     val pointer = remember(viewport) { LyricPointerState() }
     val timeHint = remember(measurer) { LyricTimeHintPainter(measurer) }
     val idleIcon = LocalPlayerIdlePointerIcon.current
-    val timeline = remember(presentation.document) { LyricTimeline(presentation.document) }
+    val timeline = remember(presentation.document, original) { LyricTimeline(presentation.document, original) }
     val interlude = remember(presentation.trackKey, presentation.document, presentation.offsetMs) { InterludeAnimation() }
     // The host supplies position/state/rate/generation from one synchronized read.
     // Standalone surfaces can continue to provide the individual callbacks.
@@ -105,7 +106,7 @@ internal fun NativeLyricsSurface(presentation: LyricsPresentation, options: Rend
     // the worker its own resolver and hand completed paragraphs to the draw pass.
     val layoutDirection = LocalLayoutDirection.current
     val geometry = remember(layoutWidth, requestedFontSize, density, locales, layoutDirection, showSecondary,
-        options.typography, options.translationLanguage, options.romanizationFirst) {
+        options.typography, options.translationLanguage, options.romanizationFirst, original) {
         LyricMeasurementSpec(layoutWidth, requestedFontSize)
     }
     LaunchedEffect(cache, geometry, contentKey, footerContent, options.reducedMotion) {
@@ -124,11 +125,12 @@ internal fun NativeLyricsSurface(presentation: LyricsPresentation, options: Rend
             val variants = keys.associateWith { key ->
                 reusable?.variants?.get(key) ?: layoutLyrics(presentation.document, layoutMeasurer, geometry.width,
                     geometry.fontSize, showSecondary, key.romanization, key.translation, options.typography,
-                    options.translationLanguage, romanizationFirst = options.romanizationFirst) { ensureActive() }
+                    options.translationLanguage, romanizationFirst = options.romanizationFirst,
+                    original = original) { ensureActive() }
             }
             val footer = if (reusable != null && reusable.footerContent == footerContent) reusable.footer
                 else layoutLyricFooter(footerContent, layoutMeasurer, geometry.width, geometry.fontSize, options.typography)
-            val empty = if (variants.getValue(contentKey).isEmpty())
+            val empty = if (!original && variants.getValue(contentKey).isEmpty())
                 layoutMeasurer.measure("暂无可用歌词", options.typography.textStyle(18f)) else null
             PreparedLyricLayout(geometry, transition, contentKey, variants, footerContent, footer, empty)
         }
@@ -153,7 +155,7 @@ internal fun NativeLyricsSurface(presentation: LyricsPresentation, options: Rend
     DisposableEffect(hdr) { onDispose { hdr?.hide() } }
     Canvas(modifier.fillMaxSize().then(hdrPosition).onSizeChanged { canvasSize = it }.clipToBounds().lyricHover(pointer)
         .pointerHoverIcon(idleIcon ?: if (hovering) PointerIcon.Hand else PointerIcon.Default)
-        .lyricLoopClicks(viewport) { selectLoop(it) }
+        .then(if (original) Modifier else Modifier.lyricLoopClicks(viewport) { selectLoop(it) })
         .scrollable(scroll, Orientation.Vertical)
         .lyricPointerScroll(scroll)
         .pointerInput(viewport) {
@@ -175,7 +177,8 @@ internal fun NativeLyricsSurface(presentation: LyricsPresentation, options: Rend
                 else -> false
             }
         }.focusable().semantics {
-            contentDescription = "动态歌词，点击歌词跳转，双击回到当前歌词，中键选择循环起止句，左键点击标记取消循环"
+            contentDescription = if (original) "原生 AMLL，点击歌词跳转" else
+                "动态歌词，点击歌词跳转，双击回到当前歌词，中键选择循环起止句，左键点击标记取消循环"
             if (!options.hideFooter && footerContent.text.isNotBlank()) text = AnnotatedString(footerContent.text)
             customActions = listOf(CustomAccessibilityAction("回到当前歌词") { viewport.follow(); true })
         }) {
@@ -213,12 +216,13 @@ internal fun NativeLyricsSurface(presentation: LyricsPresentation, options: Rend
         val interval = interlude.layoutInterval
         val motions = viewport.update(groups, frame.focus, position, dt, nanos, seek,
             interval?.beforeGroup, interludeSlotHeight(fontSize * density.density, size.height), playing,
-            options.hidePassed && playing != false && !viewport.isManual(nanos) && !scroll.isScrollInProgress, !options.spring || options.reducedMotion,
+            options.hidePassed && playing != false && !viewport.isManual(nanos) && !scroll.isScrollInProgress,
+            (!original && !options.spring) || options.reducedMotion,
             clock.playbackRate,
             footerHeight = (layout.footer?.height ?: 0f) * contentTransition.footerExpansion,
             endOfLyrics = presentation.document.lines.isNotEmpty() && position >= presentation.document.durationMs,
             footerBlurEnabled = options.blur && !options.reducedMotion && pointer.position == null,
-            alignPosition = alignPosition, alignAnchor = alignAnchor, frame = frame)
+            alignPosition = alignPosition, alignAnchor = alignAnchor, frame = frame, spring = options.spring)
         val manual = viewport.isManual(nanos) || scroll.isScrollInProgress
         frames.observe(playback, dt, manual || pointer.position != null, options, size, alignPosition, alignAnchor)
         cache.backgroundTime += dt * if (position != cache.backgroundPosition) 1f else 0f
@@ -230,23 +234,24 @@ internal fun NativeLyricsSurface(presentation: LyricsPresentation, options: Rend
                 topLeft = Offset((size.width - empty.size.width) / 2, size.height * .35f))
         }
         val hits = mutableListOf<ViewportMotion.Hit>()
-        val clearBlur = manual || !options.blur || options.reducedMotion
+        val clearBlur = manual || !options.blur || options.reducedMotion || (original && pointer.position != null)
         val blurFocus = if (viewport.footer.focused) groups.size else frame.focus
         painter.beginFrame(options.rainbowLyrics, if (playing == false) 0f else dt)
-        withLyricViewportFade {
+        val latestActive = frame.highlightedGroups?.lastOrNull() ?: blurFocus
+        withLyricViewportFade(original, alignAnchor == 0f) {
             for (index in viewport.drawRange) {
                 val group = groups[index]
                 val motion = motions[index]
                 val y = motion.y.value
+                val groupActive = frame.highlightedGroups?.contains(index) ?: group.activeAt(position)
                 val distance = abs(index - blurFocus)
                 if (y + group.height < -60 || y > size.height + 60) {
                     // Keep a pre-roll band for blur. More distant rows initialize on approach.
                     if (y + group.height >= -size.height && y <= size.height * 2) {
-                        motion.voices.forEach { it.blur.update(distance, clearBlur || group.activeAt(position), dt) }
+                        motion.voices.forEach { it.blur.update(distance, clearBlur || groupActive, dt) }
                     }
                     continue
                 }
-                val groupActive = group.activeAt(position)
                 var rowY = y
                 val backgroundHeight = group.backgroundHeight
                 for ((voiceIndex, row) in group.rows.withIndex()) {
@@ -262,7 +267,11 @@ internal fun NativeLyricsSurface(presentation: LyricsPresentation, options: Rend
                     val bounds = Rect(margin - 10, paintY, size.width - margin + 10, paintY + rowHeight)
                     val hover = pointer.position?.let { bounds.contains(it) } == true
                     voice.hover.update(hover, dt)
-                    voice.blur.update(distance, clearBlur || groupActive || hover, dt)
+                    if (original) {
+                        val depth = if (index < blurFocus) distance + 1 else abs(index - latestActive)
+                        val radius = (1 + depth) * if (size.width <= 1024 * density.density) .8f else 1f
+                        voice.blur.updateRadius(if (clearBlur || groupActive) 0f else radius * density.density, dt)
+                    } else voice.blur.update(distance, clearBlur || groupActive || hover, dt)
                     paintRowHover(bounds, voice.hover.value * visibility, pointer.pressed, row.emPx)
                     val rowOpacity = voice.opacity.value.coerceIn(0f, 1f) * visibility
                     val scale = if (!options.scale || options.reducedMotion) 1f else
@@ -290,7 +299,8 @@ internal fun NativeLyricsSurface(presentation: LyricsPresentation, options: Rend
                                     }
                                 }
                                 for (auxiliary in content.auxiliary) {
-                                    paintAuxiliary(auxiliary.layout, auxiliary.top, auxiliary.height, row.emPx, voice.highlight.value,
+                                    paintAuxiliary(auxiliary.layout, auxiliary.top, auxiliary.height, row.emPx,
+                                        if (original) 0f else voice.highlight.value,
                                         ink, voice.blur.radius, rowViewport, rowOpacity * auxiliary.opacity,
                                         options.usesColoredInk, adaptiveInk)
                                 }
@@ -313,7 +323,7 @@ internal fun NativeLyricsSurface(presentation: LyricsPresentation, options: Rend
             }
         }
         hdr?.present(origin, size, options)
-        if (idleIcon == null) {
+        if (!original && idleIcon == null) {
             val point = pointer.position
             val hit = pointer.timeHint(hits, nanos)
             if (point != null && hit != null) with(timeHint) {

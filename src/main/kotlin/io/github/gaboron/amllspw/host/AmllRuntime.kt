@@ -17,6 +17,7 @@ import io.github.gaboron.amllspw.interop.CoverInbox
 import io.github.gaboron.amllspw.interop.CoverReceiver
 import io.github.gaboron.amllspw.interop.PlaybackIdentity
 import io.github.gaboron.amllspw.ui.LyricsPresentation
+import io.github.gaboron.amllspw.ui.OriginalSettings
 import io.github.gaboron.amllspw.ui.MixArtwork
 import io.github.gaboron.amllspw.ui.MixPhase
 import io.github.gaboron.amllspw.ui.PlayerMix
@@ -53,6 +54,13 @@ internal class AmllRuntime(val pluginId: String, val preferences: AmllPreference
     private val pendingVolume = AtomicReference<VolumeRequest?>()
     private val mutablePresentation = MutableStateFlow(LyricsPresentation())
     val presentation = mutablePresentation.asStateFlow()
+    @Volatile var playerAvailable = false
+    private val original = MutableStateFlow<OriginalSettings?>(null)
+    val originalSettings = original.asStateFlow()
+
+    fun showOriginal(settings: OriginalSettings?) {
+        if (isActive && (settings == null || playerAvailable)) original.value = settings
+    }
     private val mutableMix = MutableStateFlow<PlayerMix?>(null)
     val mix = mutableMix.asStateFlow()
     private var mixToken: Any? = null
@@ -264,7 +272,7 @@ internal class AmllRuntime(val pluginId: String, val preferences: AmllPreference
         val track = scene.trackKey
         loopTask = seekWorker.scheduleWithFixedDelay({
             val latest = presentation.value
-            if (!closed && latest.trackKey == track && mutableLoop.value === loop) {
+            if (!closed && original.value == null && latest.trackKey == track && mutableLoop.value === loop) {
                 val target = playback.target(clock.sample(track), latest.offsetMs, latest.durationMs)
                 if (target != null && !performSeek(track, target, loop)) {
                     synchronized(this) { if (mutableLoop.value === loop) clearLoop() }
@@ -311,7 +319,7 @@ internal class AmllRuntime(val pluginId: String, val preferences: AmllPreference
         val track = externalTrack
         if (scene.trackKey != trackKey || scene.externalPlayback != (track != null)) return
         if (track == null && external.snapshot() != null) return
-        if (loop != null && mutableLoop.value !== loop) return
+        if (loop != null && (mutableLoop.value !== loop || original.value != null)) return
         val target = if (track == null) nativeEndSeek.target(trackKey, position, scene.durationMs) ?: return
             else position.coerceAtLeast(0L)
         AmllLog.debug { "跳转 targetMs=$target loop=${loop != null} external=${track != null}" }
@@ -557,18 +565,22 @@ internal class AmllRuntime(val pluginId: String, val preferences: AmllPreference
         val frame = togetherFrame
         val native = if (received?.selected == true) received.document else localDocument ?: received?.document
         val followsHost = externalTrack == null && native == null
+        val hostLines = if (followsHost && frame == null) WorkshopApi.playback.getLyricsLines() else null
         val original = when {
             externalTrack != null -> externalDocument(remoteLyrics, media.duration)
             native != null -> native
             frame != null -> hostLyrics.fromSpl(frame.spl.orEmpty(), media.duration)
-            else -> hostLyrics.convert(WorkshopApi.playback.getLyricsLines(),
-                cantonese = options.automaticCantoneseRuby && CantoneseAnnotations.isCantonese(audioLanguages))
+            else -> hostLyrics.convert(checkNotNull(hostLines))
         }
         val current = mutablePresentation.value
         if (followsHost) {
             if (!hostLyricsAvailability.canPublish(original, current.isInstrumental)) return
         } else hostLyricsAvailability.reset()
-        val voiced = AutomaticVocals.apply(original, options.automaticVocalRoles)
+        // The optional Cantonese classifier can reinterpret a host subtitle even before ruby generation.
+        val classified = if (hostLines != null && options.automaticCantoneseRuby &&
+            CantoneseAnnotations.isCantonese(audioLanguages)) hostLyrics.convert(hostLines, cantonese = true)
+            else original
+        val voiced = AutomaticVocals.apply(classified, options.automaticVocalRoles)
         // Visibility belongs to rendering: keep annotations attached while their old layout fades out.
         val annotated = if (options.automaticCantoneseRuby && CantoneseAnnotations.isCantonese(voiced, audioLanguages))
             cantoneseAnnotations.apply(voiced, true, audioLanguages)
@@ -576,7 +588,7 @@ internal class AmllRuntime(val pluginId: String, val preferences: AmllPreference
         val document = koreanAnnotations.apply(annotated, options.automaticKoreanRuby)
         val offset = remoteLyrics?.offsetMs ?: if (native != null && native === received?.document) received.offsetMs else 0
         if (!closed && currentIdentity()?.matches(identityFor(media)) == true) {
-            val next = current.copy(document = document, offsetMs = offset,
+            val next = current.copy(document = document, authoredDocument = original, offsetMs = offset,
                 footer = footerInbox.current(playbackIdentityFor(media)),
                 loading = !followsHost && document.lines.isEmpty() && current.loading && !hostUpdated)
             AmllLog.detail { "更新歌词 source=${document.source} lines=${document.lines.size} loading=${next.loading}" }

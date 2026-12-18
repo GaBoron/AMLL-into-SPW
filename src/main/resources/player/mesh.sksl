@@ -1,0 +1,16 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+// AMLL core/bg-render/mesh-renderer/mesh.frag.glsl (4d8e027), SteveXMH and AMLL contributors.
+uniform shader art;
+uniform float angle;
+uniform float volume;
+uniform float2 u_resolution;
+
+half4 main(float2 uv) {
+    float2 p = uv - 0.2;
+    float2 rotated = float2(cos(angle) * p.x - sin(angle) * p.y, sin(angle) * p.x + cos(angle) * p.y);
+    float2 sampleUV = rotated * max(0.001, 1.0 - volume * 2.0) + 0.5;
+    float3 rgb = art.eval(sampleUV * 32.0).rgb * max(0.5, 1.0 - volume * 0.5);
+    float noise = fract(52.9829189 * fract(dot(uv * u_resolution, float2(0.06711056, 0.00583715))));
+    float mask = 1.0 - smoothstep(0.3, 0.8, distance(uv, float2(0.5))) * 0.4;
+    return half4((rgb + (noise - 0.5) / 255.0) * mask, 1.0);
+}

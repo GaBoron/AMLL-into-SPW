@@ -155,6 +155,11 @@
       "config": "amll.json",
       "preferences": [
         {
+          "type": "button", "title": "切换原生 AMLL", "arrow_type": "none",
+          "summary": "临时使用上游风格的整页播放器，优先于其他显示设置。再次点击或在播放页菜单中退出，恢复原有设置。",
+          "on_click": "io.github.gaboron.amllspw.host.AmllPlugin.toggleOriginal"
+        },
+        {
           "type": "switch", "key": "rainbow_lyrics", "title": "彩虹歌词", "default_value": false,
           "summary": "播放时，彩虹沿歌词、翻译和注音流动。优先于「彩色歌词」和「减少动态效果」，关闭后恢复原配色。"
         },

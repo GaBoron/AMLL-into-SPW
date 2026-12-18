@@ -55,7 +55,7 @@ internal class WordHighlightPainter : AutoCloseable {
             val part = region.rects.getOrNull(glyph.part) ?: continue
             val edge = progress * region.totalWidth - region.partOffsets[glyph.part]
             val edgeX = if (region.rightToLeft) part.right - edge else part.left + edge
-            val fadeWidth = layout.emPx * .5f
+            val fadeWidth = options.fadePixels(layout.emPx)
             // The measured line box includes descenders. Extending into the next line would
             // sample its neighbour's ink from the shared paragraph atlas and paint it twice.
             val target = SkiaRect.makeLTRB(rect.left, rect.top, rect.right, rect.bottom)

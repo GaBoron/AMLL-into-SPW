@@ -27,6 +27,7 @@ import io.github.gaboron.amllspw.ui.CoverPreview
 import io.github.gaboron.amllspw.ui.LyricsPresentation
 import io.github.gaboron.amllspw.ui.PlayerMix
 import io.github.gaboron.amllspw.ui.RenderOptions
+import io.github.gaboron.amllspw.ui.forSession
 import io.github.gaboron.amllspw.ui.rememberCoverPreview
 import io.github.gaboron.amllspw.ui.PlayerPage
 import io.github.gaboron.amllspw.ui.WindowPlayerPage
@@ -49,6 +50,7 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.runInterruptible
 import java.util.concurrent.TimeUnit
@@ -116,7 +118,8 @@ internal class NativePlayerContent(val target: NativePlayerTarget,
             launch {
                 // Let the host finish its initial composition before optional rendering work.
                 delay(400)
-                runtime.preferences.options.first { it.rebuildPlayerPage }
+                runtime.preferences.options.combine(runtime.originalSettings, RenderOptions::forSession)
+                    .first { it.rebuildPlayerPage }
                 preloadPlayerIcons { ensureActive() }
                 ArtworkFlowRenderer.shader.preload()
                 ensureActive()
@@ -127,7 +130,8 @@ internal class NativePlayerContent(val target: NativePlayerTarget,
                 ensureActive()
                 immersiveRevealShader.preload()
             }
-            runtime.preferences.options.collect { rebuildPage = it.rebuildPlayerPage }
+            runtime.preferences.options.combine(runtime.originalSettings, RenderOptions::forSession)
+                .collect { rebuildPage = it.rebuildPlayerPage }
         }
         for ((layer, originalLayer) in chrome) {
             handles += WorkshopApi.hookRegistrar.replaceComposable(layer.member.owner.replace('/', '.'),
@@ -186,7 +190,9 @@ internal class NativePlayerContent(val target: NativePlayerTarget,
             WindowContent(runtime)
         }
         ready = true
-        pageBridge = runCatching { RebuiltPlayerBridge(active = { rebuilding(runtime) && windowPlayer != null }) }.onFailure {
+        pageBridge = runCatching {
+            RebuiltPlayerBridge(active = { rebuilding(runtime) && windowPlayer != null && runtime.originalSettings.value == null })
+        }.onFailure {
             AmllLog.warn("播放页联动接口不可用", it)
         }.getOrNull()
     }
@@ -284,7 +290,9 @@ internal class NativePlayerContent(val target: NativePlayerTarget,
     @Composable
     private fun WindowContent(runtime: AmllRuntime) {
         if (!rebuilding(runtime)) return
-        val options by runtime.preferences.options.collectAsState()
+        val ordinary by runtime.preferences.options.collectAsState()
+        val session by runtime.originalSettings.collectAsState()
+        val options = remember(ordinary, session) { ordinary.forSession(session) }
         val state = currentComposer.consume(sheetLocal)
         val expanded = sheetExpanded.invoke(state) == true
         val window = LocalWindowInfo.current
@@ -296,7 +304,7 @@ internal class NativePlayerContent(val target: NativePlayerTarget,
             // A visible mini player can preload the poster for the next expansion.
             val cover = rememberCoverPreview(presentation.trackKey,
                 presentation.animatedCover.takeIf { options.animatedCover }, expanded, visible)
-            val incoming = rememberMixCover(mix?.takeIf { options.animatedCover && !options.reducedMotion }, visible)
+            val incoming = rememberMixCover(mix?.takeIf { session == null && options.animatedCover && !options.reducedMotion }, visible)
             val mounted = windowPlayer?.takeIf { it.sheet === state }
             WindowPlayerPage(expanded, options.reducedMotion, window.containerSize, mounted != null,
                 onMount = { windowPlayer = MountedPlayer(state, window) },
@@ -341,6 +349,7 @@ internal class NativePlayerContent(val target: NativePlayerTarget,
         lyricsHidden: MutableState<Boolean>,
         onBackgroundDarkChanged: (Boolean) -> Unit) {
         PlayerPage(presentation, options, Modifier,
+            onOriginalChange = runtime::showOriginal,
             pageExpanded = expanded,
             onBackgroundDarkChanged = onBackgroundDarkChanged,
             autoHidePointer = ownsPointer && runCatching { actions?.autoHidePointer() == true }.getOrDefault(false),

@@ -68,6 +68,7 @@ internal fun layoutLyrics(document: LyricDocument, measurer: TextMeasurer, width
     translationLanguage: String = TranslationSelection.DEFAULT_LANGUAGE,
     prepareWordAnimation: Boolean = true,
     romanizationFirst: Boolean = false,
+    original: Boolean = false,
     checkActive: () -> Unit = {}): List<GroupLayout> {
     var top = 0f
     val hasDuet = document.lines.any { it.duet }
@@ -76,8 +77,8 @@ internal fun layoutLyrics(document: LyricDocument, measurer: TextMeasurer, width
     return groups.sortedBy { rows -> rows.minOf { it.value.startMs } }.map { rows ->
         checkActive()
         val layouts = rows.sortedBy { it.value.background }.map { (index, line) ->
-            val size = fontSize * if (line.background) .7f else 1f
-            val annotations = if (romanization) line.rubyAnnotations() else emptyList()
+            val size = if (!line.background) fontSize else (fontSize * .7f).coerceAtLeast(if (original) 10f else 0f)
+            val annotations = if (original || romanization) line.rubyAnnotations() else emptyList()
             val style = typography.textStyle(size).copy(lineHeight = (size * 1.24f).sp,
                 textAlign = if (line.duet) TextAlign.Right else TextAlign.Left)
             val text = line.text
@@ -118,7 +119,9 @@ internal fun layoutLyrics(document: LyricDocument, measurer: TextMeasurer, width
             }
             val romanLine = line.romanization.takeIf { romanization && (line.annotations.isEmpty() ||
                 line.romanizationSyllables.any { syllable -> line.annotations.none { syllable in it.syllables } }) }.orEmpty()
-            val auxiliaryStyle = style.copy(fontSize = (size * .48f).sp, lineHeight = (size * .68f).sp)
+            val subSize = maxOf(size * .5f, 10f)
+            val auxiliaryStyle = if (original) style.copy(fontSize = subSize.sp, lineHeight = (subSize * 1.5f).sp)
+                else style.copy(fontSize = (size * .48f).sp, lineHeight = (size * .68f).sp)
             val upper = if (line.romanizationAbove && romanLine.isNotBlank())
                 measurer.measure(AnnotatedString(romanLine), auxiliaryStyle, constraints = constraints) else null
             val rubyHeight = upper?.let { it.size.height + 5f } ?: 0f

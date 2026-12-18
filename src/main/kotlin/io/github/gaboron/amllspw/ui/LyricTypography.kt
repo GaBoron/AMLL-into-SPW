@@ -5,6 +5,8 @@ import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontSynthesis
 import androidx.compose.ui.text.font.FontStyle
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.TextUnit
+import androidx.compose.ui.unit.em
 import androidx.compose.ui.unit.sp
 
 internal enum class LyricFontWeight(val value: String, weight: Int = value.toInt()) {
@@ -13,6 +15,7 @@ internal enum class LyricFontWeight(val value: String, weight: Int = value.toInt
     LIGHT("300"),
     REGULAR("400"),
     MEDIUM("500"),
+    SEMIBOLD("600"),
     BOLD("700"),
     HEAVY("900");
 
@@ -31,6 +34,7 @@ internal data class LyricTypography(
     val fontSizeSp: Int? = null,
     val customFont: CustomLyricFont? = null,
     val bundledFamily: FontFamily? = null,
+    val letterSpacingEm: Float = 0f,
 ) {
     fun fontSize(viewportWidthDp: Float): Float =
         fontSizeSp?.toFloat() ?: (viewportWidthDp / 13.5f).coerceIn(24f, 42f)
@@ -41,6 +45,7 @@ internal data class LyricTypography(
         fontStyle = customFont?.style ?: FontStyle.Normal,
         fontSynthesis = FontSynthesis.None,
         fontSize = sizeSp.sp,
+        letterSpacing = if (letterSpacingEm == 0f) TextUnit.Unspecified else letterSpacingEm.em,
     )
 
     companion object {

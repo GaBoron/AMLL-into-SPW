@@ -45,8 +45,11 @@ internal fun PlayerControls(presentation: LyricsPresentation, style: AmllPlayerS
     readMode: () -> String?, onMode: (String) -> Unit, queue: @Composable (Float, Float) -> Unit = { _, _ -> },
     spectrum: PlayerSpectrumMotion? = null,
     portrait: Float = if (style.vertical) 1f else 0f,
+    onToggleTime: (() -> Unit)? = null,
+    quality: OriginalAudioQuality? = null,
     info: @Composable () -> Unit) {
     val readPlayback by rememberUpdatedState(onPlayback)
+    val original = options.original
     val volumeReader by rememberUpdatedState(readVolume)
     val modeReader by rememberUpdatedState(readMode)
     var playback by remember(presentation.trackKey) { mutableStateOf(readPlayback()) }
@@ -56,7 +59,8 @@ internal fun PlayerControls(presentation: LyricsPresentation, style: AmllPlayerS
     val duration = presentation.durationMs.coerceAtLeast(0)
     val seekValue = remember(presentation.trackKey, duration) { PlayerValueHandoff(if (duration > 0) 300f / duration else 0f) }
     val volumeValue = remember { PlayerValueHandoff(.01f) }
-    var remaining by remember { mutableStateOf(true) }
+    var ordinaryRemaining by remember { mutableStateOf(true) }
+    val remaining = original?.remainingTime ?: ordinaryRemaining
     VisiblePlayerEffect(presentation.trackKey, duration) {
         while (true) {
             playback = readPlayback()
@@ -71,23 +75,26 @@ internal fun PlayerControls(presentation: LyricsPresentation, style: AmllPlayerS
     }
     val sourcePosition = playback.positionMs.coerceIn(0L, duration)
     val sourceProgress = if (duration > 0) (sourcePosition.toDouble() / duration).toFloat() else 0f
-    val resolver = remember(presentation.document, presentation.offsetMs, duration) {
+    val resolver = if (original != null) null else remember(presentation.document, presentation.offsetMs, duration) {
         PlayerSeekPreviewResolver(presentation.document, presentation.offsetMs, duration)
     }
+    fun preview(fraction: Float, shift: Boolean) = resolver?.resolve(fraction, shift)
+        ?: PlayerSeekPreview((fraction.toDouble() * duration).roundToLong(), fraction, null)
     val window = LocalWindowInfo.current
     // Window modifiers also change while the mouse is stationary.
-    val draft = seekValue.preview?.let { resolver.resolve(it, window.keyboardModifiers.isShiftPressed) }
+    val draft = seekValue.preview?.let { preview(it, original == null && window.keyboardModifiers.isShiftPressed) }
     val progress = draft?.progress ?: seekValue.committedValue(sourceProgress)
     var progressInterrupted by remember(presentation.trackKey) { mutableStateOf(false) }
     val displayedProgress = rememberDisplayedTrackProgress(presentation.trackKey, progress,
         options.reducedMotion || progressInterrupted)
     val committed = seekValue.committedValue(sourceProgress)
     val position = if (committed == sourceProgress) sourcePosition else (committed.toDouble() * duration).roundToLong()
-    val time = playerWholeTime(position, duration)
+    val time = playerWholeTime(if (original != null && draft != null) draft.positionMs else position, duration)
     val enabled = presentation.trackKey.isNotBlank()
     val transportEnabled = enabled && presentation.transportAvailable
     BoxWithConstraints(modifier) {
-        val buttonSize = minOf(maxWidth.value / 5f, lerp(style.coverSize * .18f, style.portraitButton, portrait)).dp
+        val buttonSize = if (original != null && style.vertical) minOf(maxWidth.value / 3f, style.height * .1f).dp
+            else minOf(maxWidth.value / 5f, lerp(style.coverSize * .18f, style.portraitButton, portrait)).dp
         val skipIcon = lerp(32f * style.mediaScale, if (style.width <= 480) 64f else 80f, portrait)
         val playIcon = lerp(38f * style.playScale, if (style.width <= 480) 47.5f else 66.5f, portrait)
         val sideIconSize = (buttonSize.value * .66f).coerceIn(32f, 56f)
@@ -97,7 +104,7 @@ internal fun PlayerControls(presentation: LyricsPresentation, style: AmllPlayerS
                 key(presentation.trackKey, duration) {
                     PlayerSlider(progress, enabled && duration > 0, "播放进度", options.reducedMotion,
                         gestureKey = presentation.trackKey,
-                        cancelOnSecondaryPress = true,
+                        cancelOnSecondaryPress = original == null, showBubble = original == null,
                         formatValue = { playerTime(draft?.positionMs ?: (it.toDouble() * duration).roundToLong()) },
                         previewText = draft?.lyric,
                         displayedValue = displayedProgress,
@@ -105,25 +112,34 @@ internal fun PlayerControls(presentation: LyricsPresentation, style: AmllPlayerS
                             if (it != null) progressInterrupted = true
                             seekValue.preview = it
                         }, onCommit = { fraction, shift ->
-                            val target = resolver.resolve(fraction, shift)
+                            val target = preview(fraction, shift)
                             progressInterrupted = true
                             seekValue.submit(target.progress, sourceProgress)
                             onSeek(target.positionMs)
                         })
                 }
                 Row(Modifier.fillMaxWidth().padding(top = if (style.height > 768) 4.dp else 0.dp),
-                    horizontalArrangement = Arrangement.SpaceBetween) {
+                    horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
                     TimeLabel(formatPlayerSeconds(time.elapsed), time.elapsed, style, options.reducedMotion)
+                    if (original != null && this@BoxWithConstraints.maxWidth.value >= 210f)
+                        OriginalQualityTag(quality, style.height > 1080)
                     val right = when {
                         duration <= 0 -> "--:--"
                         remaining -> "−${formatPlayerSeconds(time.remaining)}"
                         else -> formatPlayerSeconds(time.total)
                     }
                     TimeLabel(right, if (remaining) -time.remaining else time.total, style, options.reducedMotion,
-                        Modifier.clickable { remaining = !remaining })
+                        Modifier.clickable(onClick = onToggleTime ?: { ordinaryRemaining = !ordinaryRemaining }))
                 }
             }
-            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween,
+            if (original != null) {
+                OriginalTransport(original, style.vertical, buttonSize.value, playIcon, skipIcon, spectrum,
+                    playback.playing == true, transportEnabled, onTransport, mode) { next ->
+                    mode = next
+                    pendingMode = next to (System.nanoTime() + 2_500_000_000L)
+                    onMode(next)
+                }
+            } else Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically) {
                 PlayerMediaButton("播放模式：${playerModeLabel(mode)}", when (mode) {
                     "Random" -> "shuffle"; "Circle" -> "repeat"; "RepeatOne" -> "repeat-one-active"; else -> "sequence"
@@ -139,8 +155,8 @@ internal fun PlayerControls(presentation: LyricsPresentation, style: AmllPlayerS
                     buttonSize.value, playIcon, skipIcon, onTransport) { playback = playback.copy(playing = it) }
                 queue(buttonSize.value, sideIconSize)
             }
-            volume?.let { reportedVolume ->
-                if (spectrum != null) DisposableEffect(spectrum) {
+            if (original?.showVolume != false) volume?.let { reportedVolume ->
+                if (original == null && spectrum != null) DisposableEffect(spectrum) {
                     spectrum.volumeAttached = true
                     onDispose { spectrum.volumeAttached = false }
                 }
@@ -149,7 +165,7 @@ internal fun PlayerControls(presentation: LyricsPresentation, style: AmllPlayerS
                     PlayerIcon("icon_speaker", null, Modifier.size(24.dp), speakerAlpha)
                     key("player-volume") {
                         PlayerSlider(volumeValue.value(reportedVolume), enabled, "音量", options.reducedMotion,
-                            Modifier.weight(1f), spectrum = spectrum,
+                            Modifier.weight(1f), spectrum = spectrum.takeIf { original == null }, showBubble = original == null,
                             formatValue = { "${(it * 100).roundToInt()}%" },
                             onPreview = { value ->
                                 val previous = volumeValue.preview

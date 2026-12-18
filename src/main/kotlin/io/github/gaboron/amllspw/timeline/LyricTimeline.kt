@@ -3,9 +3,10 @@ package io.github.gaboron.amllspw.timeline
 import io.github.gaboron.amllspw.lyrics.LyricDocument
 
 /** A group can contain several independently active voices; focus never determines activation. */
-internal class LyricTimeline(val document: LyricDocument) {
+internal class LyricTimeline(val document: LyricDocument, private val original: Boolean = false) {
     data class Group(val id: Int, val lines: List<Int>, val start: Long, val end: Long)
-    data class Frame(val active: Set<Int>, val focus: Int, val interlude: Interlude?)
+    data class Frame(val active: Set<Int>, val focus: Int, val interlude: Interlude?,
+        val highlightedGroups: Set<Int>? = null)
     data class Interlude(val start: Long, val end: Long, val beforeGroup: Int)
 
     val groups = document.lines.indices.groupBy { document.lines[it].group }.map { (id, indices) ->
@@ -36,6 +37,18 @@ internal class LyricTimeline(val document: LyricDocument) {
         val previousEnd = groups.filter { it.start <= ms }.maxOfOrNull { it.end } ?: 0L
         val interlude = if (active.isEmpty() && next >= 0 && groups[next].start - previousEnd >= 7_000)
             Interlude(previousEnd, groups[next].start, next) else null
+        if (original) {
+            // AMLL base/timeline.ts (4d8e027). Reconstruct from the last onset even after a backward seek.
+            // Singing stops on the authored clock, but light and focus persist until the next onset.
+            val anchor = groups.indexOfLast { it.start <= ms && it.end > it.start }
+            val held = linkedSetOf<Int>()
+            if (anchor >= 0) {
+                for (index in 0..anchor) if (groups[index].end > groups[anchor].start) held.add(index)
+            }
+            val focus = held.firstOrNull() ?: 0
+            if (active.isEmpty() && (interlude != null || next < 0)) held.clear()
+            return Frame(active, focus, interlude, held).also { cached = it }
+        }
         // A sustained backing voice must keep singing without pinning the scroll focus to
         // its old paragraph. Between lead lines, hold the latest paragraph rather than
         // returning to the backing voice on every short gap.

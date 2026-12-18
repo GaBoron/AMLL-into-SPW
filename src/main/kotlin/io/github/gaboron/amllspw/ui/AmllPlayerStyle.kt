@@ -10,7 +10,7 @@ import kotlin.math.ceil
 internal data class AmllPlayerStyle(val width: Float, val height: Float,
     val infoTextHeight: Float? = null, val timeTextHeight: Float? = null,
     val vertical: Boolean = width < height, val immersive: Boolean = false,
-    val hasCornerControls: Boolean = false) {
+    val hasCornerControls: Boolean = false, val original: Boolean = false) {
     val em = if (!vertical && height <= 768f) 12.8f else 16f
     val gap = if (height <= 768f) 2f else 8f
     val infoSize = maxOf(height * .02f, em)
@@ -27,7 +27,9 @@ internal data class AmllPlayerStyle(val width: Float, val height: Float,
     val cornerInset = if (vertical) edge else em * 2f
     val cornerBottom = if (vertical) (height * .023f).coerceIn(12f, 32f) else 16f
     private val thumbRow = height * .04f
-    private val bottomRow = 48f
+    val compactControls = width <= 1600f || height <= 1000f
+    val bottomButton = if (compactControls) em * 3 else em * 4
+    private val bottomRow = if (original) bottomButton else 48f
     private val controlsMargin = -8f + em * 1.75f
     private val horizontal = horizontalGrid()
     val coverSize = horizontal.cover
@@ -72,7 +74,7 @@ internal data class AmllPlayerStyle(val width: Float, val height: Float,
 
     private fun minimumControlsForButton(button: Float): Float =
         maxOf(menuSize, infoTextHeight ?: infoSize * 2.5f) + 24f + (timeTextHeight ?: timeSize * 1.25f) +
-            (if (height > 768f) 4f else 0f) + ceil(button) + PLAYER_SPECTRUM_HEIGHT_DP
+            (if (height > 768f) 4f else 0f) + ceil(button) + if (original) 24f else PLAYER_SPECTRUM_HEIGHT_DP
 
     private fun minimumControls(cover: Float) = minimumControlsForButton(cover * .18f)
 
@@ -84,7 +86,7 @@ internal data class AmllPlayerStyle(val width: Float, val height: Float,
         var cover = preferred
         val deficit = 30f + cover + minimumControls(cover) + fixed - height
         if (deficit > 0f) cover = (cover - deficit / 1.18f).coerceAtLeast(0f)
-        val weights = floatArrayOf(.45f, 3f, .3f)
+        val weights = floatArrayOf(.45f, 3f, if (original && height <= 768f) .2f else .3f)
         val minima = floatArrayOf(30f, minimumControls(cover), 0f)
         val tracks = FloatArray(3)
         val remaining = weights.indices.toMutableSet()

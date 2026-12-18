@@ -58,8 +58,9 @@ internal fun PlayerPage(presentation: LyricsPresentation, options: RenderOptions
     coverPreview: CoverPreview = CoverPreview.Unavailable,
     incomingCoverPreview: CoverPreview = CoverPreview.Unavailable,
     lyricsHidden: MutableState<Boolean> = remember { mutableStateOf(false) },
+    onOriginalChange: (OriginalSettings?) -> Unit = {},
     lyrics: @Composable () -> Unit) {
-    val glassPopups = remember { PlayerGlassPopups() }
+    val glassPopups = remember(options.original != null) { PlayerGlassPopups() }
     val backdrop = rememberLayerBackdrop()
     if (pageExpanded) VisiblePlayerEffect(Unit) {
         // Keep optional popup preparation out of the opening transition.
@@ -84,6 +85,22 @@ internal fun PlayerPage(presentation: LyricsPresentation, options: RenderOptions
         usedIntent?.takeIf { System.nanoTime() - it.requestedAt < 2_500_000_000L }?.direction ?: 1
     }
     LaunchedEffect(presentation.trackKey) { if (skipIntent === usedIntent) skipIntent = null }
+    val original = options.original
+    if (original != null) {
+        SideEffect { onBackgroundDarkChanged?.invoke(true) }
+        val spectrum = rememberPlayerSpectrum(readSpectrum, onSpectrumActive, onSpectrumIdle, pageExpanded,
+            original.controls == OriginalControls.SPECTRUM || !original.staticBackground &&
+                original.background in listOf(OriginalBackground.MESH, OriginalBackground.TITANIUM))
+        CompositionLocalProvider(LocalPlayerGlassPopups provides glassPopups) {
+            Box(modifier.fillMaxSize()) {
+                val surface = if (glassPopups.active && pageExpanded) Modifier.playerGlassBackdrop(backdrop) else Modifier
+                OriginalPlayerPage(presentation, original, surface, coverPreview, coverDirection,
+                    onPlayback, onSeek, transport, readVolume, onVolume, readMode, onMode, queue, spectrum, onOriginalChange)
+                if (pageExpanded) PlayerGlassPopupHost(glassPopups, backdrop, false)
+            }
+        }
+        return
+    }
     val lyricVisibility by animateFloatAsState(if (hiddenLyrics) 0f else 1f,
         if (options.reducedMotion) snap() else tween(560, easing = FastOutSlowInEasing))
     val nativeMix = mix?.takeIf { !options.reducedMotion && it.contains(presentation.trackKey) }

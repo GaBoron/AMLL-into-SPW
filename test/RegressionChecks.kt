@@ -18,6 +18,7 @@ object RegressionChecks {
     fun main(args: Array<String>) {
         verifyDiagnostics()
         verifyExternalSources()
+        verifyOriginalPlayer()
         verifySpectrumEnvelope()
         verifyFooterProtocol()
         verifyConcurrentFooterUpdate()

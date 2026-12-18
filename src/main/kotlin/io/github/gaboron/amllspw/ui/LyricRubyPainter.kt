@@ -49,7 +49,7 @@ internal class LyricRubyPainter : AutoCloseable {
                         if (progress >= .999f) draw(highlight)
                         else {
                             val edge = run.maskLeft + (run.maskRight - run.maskLeft) * progress
-                            val fadeWidth = layout.emPx * .5f
+                            val fadeWidth = options.fadePixels(layout.emPx)
                             native.saveLayer(target, null)
                             try {
                                 draw(highlight)

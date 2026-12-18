@@ -23,6 +23,7 @@ internal data class LyricsPresentation(
     val externalPlayback: Boolean = false,
     val transportAvailable: Boolean = true,
     val document: LyricDocument = LyricDocument.EMPTY,
+    val authoredDocument: LyricDocument? = null,
     val offsetMs: Long = 0,
     val palette: List<Int> = listOf(0xff233149.toInt(), 0xff494060.toInt(), 0xff513b47.toInt(), 0xff344a50.toInt()),
     val lyricColor: Int = 0xffffffff.toInt(),

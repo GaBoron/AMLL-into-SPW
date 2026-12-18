@@ -3,6 +3,7 @@ package io.github.gaboron.amllspw.ui
 import io.github.gaboron.amllspw.lyrics.TranslationSelection
 
 internal data class RenderOptions(
+    val original: OriginalSettings? = null,
     val blur: Boolean = true,
     val scale: Boolean = true,
     val glow: Boolean = true,
@@ -34,4 +35,5 @@ internal data class RenderOptions(
 ) {
     val usesColoredInk: Boolean get() = coloredLyrics || rainbowLyrics
     val requestsHdr: Boolean get() = hdrLyrics || brightHdrLyrics
+    fun fadePixels(em: Float) = (em * (original?.fadeWidth ?: .5f)).coerceAtLeast(.001f)
 }
