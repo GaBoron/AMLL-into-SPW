@@ -48,7 +48,8 @@ internal fun lyricRowContent(layers: List<LyricLayoutLayer>, group: Int, row: In
         ((layout.rubyHeight + layout.main.size.height + 6f) * it.contentWeight).toDouble()
     }.toFloat()
     val auxiliary = buildList {
-        for (translation in listOf(true, false)) {
+        val romanFirst = layers.first().groups[group].rows[row].romanizationFirst
+        for (translation in listOf(!romanFirst, romanFirst)) {
             val candidates = layers.mapNotNull { layer ->
                 layer.groups[group].rows[row].auxiliary.firstOrNull { it.translation == translation }
                     ?.let { it.layout to layer }

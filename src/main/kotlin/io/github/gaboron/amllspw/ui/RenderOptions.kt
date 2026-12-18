@@ -12,6 +12,7 @@ internal data class RenderOptions(
     val hideFooter: Boolean = false,
     val hidePoetry: Boolean = false,
     val translation: Boolean = true,
+    val romanizationFirst: Boolean = false,
     val translationLanguage: String = TranslationSelection.DEFAULT_LANGUAGE,
     val romanization: Boolean = true,
     val automaticJapaneseRuby: Boolean = false,

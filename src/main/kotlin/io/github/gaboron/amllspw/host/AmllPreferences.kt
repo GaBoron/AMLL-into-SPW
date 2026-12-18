@@ -155,6 +155,7 @@ internal class AmllPreferences(private val manager: ConfigManager) : AutoCloseab
         hideFooter = c.get("hide_footer", false),
         hidePoetry = c.get("hide_poetry", false),
         translation = c.get("translation", true),
+        romanizationFirst = c.get("romanization_first", false),
         translationLanguage = c.get("translation_language", TranslationSelection.DEFAULT_LANGUAGE),
         romanization = c.get("romanization", true), reducedMotion = c.get("reduced_motion", false),
         automaticJapaneseRuby = c.get("automatic_japanese_ruby", false),

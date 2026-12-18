@@ -35,6 +35,7 @@ internal data class LineLayout(
     val inset: Float = 0f,
     val rubyRuns: List<RubyRun> = emptyList(),
     val upperRomanization: TextLayoutResult? = null,
+    val romanizationFirst: Boolean = false,
 ) {
     val content = LyricRowContent(rubyHeight + main.firstBaseline, buildList {
         var top = rubyHeight + main.size.height + 6f
@@ -66,6 +67,7 @@ internal fun layoutLyrics(document: LyricDocument, measurer: TextMeasurer, width
     translation: Boolean, typography: LyricTypography = LyricTypography(),
     translationLanguage: String = TranslationSelection.DEFAULT_LANGUAGE,
     prepareWordAnimation: Boolean = true,
+    romanizationFirst: Boolean = false,
     checkActive: () -> Unit = {}): List<GroupLayout> {
     var top = 0f
     val hasDuet = document.lines.any { it.duet }
@@ -126,9 +128,10 @@ internal fun layoutLyrics(document: LyricDocument, measurer: TextMeasurer, width
             ).filter { it.first.isNotBlank() }.map { (text, isTranslation) ->
                 LyricAuxiliaryText(measurer.measure(AnnotatedString(text), auxiliaryStyle, constraints = constraints), isTranslation)
             } else emptyList()
-            LineLayout(line, index, main, regions, secondary, main.size.height + rubyHeight + secondary.sumOf { it.layout.size.height + 5 } + 10f, rubyHeight,
+            LineLayout(line, index, main, regions, if (romanizationFirst) secondary.asReversed() else secondary,
+                main.size.height + rubyHeight + secondary.sumOf { it.layout.size.height + 5 } + 10f, rubyHeight,
                 ruby?.emPx ?: ((main.getLineBottom(0) - main.getLineTop(0)) / 1.24f),
-                if (line.duet) (width - rowWidth).toFloat() else 0f, ruby?.runs.orEmpty(), upper)
+                if (line.duet) (width - rowWidth).toFloat() else 0f, ruby?.runs.orEmpty(), upper, romanizationFirst)
         }
         val h = layouts.sumOf { it.height.toDouble() }.toFloat() + fontSize * .65f
         GroupLayout(layouts, top, h).also { top += h }

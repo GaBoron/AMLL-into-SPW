@@ -20,6 +20,9 @@ import io.github.gaboron.amllspw.ui.NativeLyricsSurface
 import io.github.gaboron.amllspw.ui.RenderOptions
 import io.github.gaboron.amllspw.ui.ViewportMotion
 import io.github.gaboron.amllspw.ui.layoutLyrics
+import io.github.gaboron.amllspw.ui.LyricContentKey
+import io.github.gaboron.amllspw.ui.LyricLayoutLayer
+import io.github.gaboron.amllspw.ui.lyricRowContent
 import kotlin.math.abs
 
 @OptIn(ExperimentalComposeUiApi::class)
@@ -33,6 +36,7 @@ internal fun verifyLyricScrolling() {
     val document = LyricDocument(lines, LyricDocument.Origin.TTML)
     verifyBlurQueue()
     verifyPausedLyrics(document)
+    verifyAuxiliaryOrder(lines.first())
     val backing = LyricLine(800, 2200, listOf(LyricWord("Echo", 800, 2200)), background = true)
     val timeline = LyricTimeline(document.copy(lines = lines + backing))
     check(timeline.frame(799).active == setOf(0))
@@ -107,6 +111,30 @@ internal fun verifyLyricScrolling() {
             scene.close()
         }
     }
+}
+
+@OptIn(ExperimentalComposeUiApi::class)
+private fun verifyAuxiliaryOrder(line: LyricLine) {
+    val text = line.copy(translation = "译文", romanization = "reading")
+    val scene = ImageComposeScene(width = 360, height = 360) {
+        val measurer = rememberTextMeasurer()
+        fun layout(first: Boolean, roman: Boolean = true, above: Boolean = false) = layoutLyrics(
+            LyricDocument(listOf(text.copy(romanizationAbove = above)), LyricDocument.Origin.TTML),
+            measurer, 360, 32f, true, roman, true, romanizationFirst = first)
+        val switched = layout(true)
+        fun order(content: io.github.gaboron.amllspw.ui.LyricRowContent) =
+            content.auxiliary.map { it.layout.layoutInput.text.text }
+        check(order(layout(false).single().rows.single().content) == listOf("译文", "reading"))
+        check(order(switched.single().rows.single().content) == listOf("reading", "译文"))
+        val upper = layout(true, above = true).single().rows.single()
+        check(upper.upperRomanization?.layoutInput?.text?.text == "reading" && order(upper.content) == listOf("译文"))
+        val layers = listOf(
+            LyricLayoutLayer(LyricContentKey(true, false), .7f, layout(true, roman = false)),
+            LyricLayoutLayer(LyricContentKey(true, true), .3f, switched),
+        )
+        check(order(lyricRowContent(layers, 0, 0)) == listOf("reading", "译文"))
+    }
+    try { scene.render(0L).close() } finally { scene.close() }
 }
 
 @OptIn(ExperimentalComposeUiApi::class)

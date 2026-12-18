@@ -19,6 +19,10 @@
           "summary": "显示歌词中的音译和注音。"
         },
         {
+          "type": "switch", "key": "romanization_first", "title": "音译排在翻译前", "default_value": false,
+          "summary": "交换原文下方的两行顺序，保留逐字注音和上方音译的位置。"
+        },
+        {
           "type": "switch", "key": "hide_passed", "title": "隐藏已唱过的歌词", "default_value": false,
           "summary": "唱完的歌词渐隐；暂停或手动浏览时重新显示。"
         },
