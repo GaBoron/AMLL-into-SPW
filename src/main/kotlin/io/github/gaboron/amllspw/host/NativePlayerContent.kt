@@ -30,6 +30,8 @@ import io.github.gaboron.amllspw.ui.RenderOptions
 import io.github.gaboron.amllspw.ui.forSession
 import io.github.gaboron.amllspw.ui.rememberCoverPreview
 import io.github.gaboron.amllspw.ui.PlayerPage
+import io.github.gaboron.amllspw.ui.PlayerLyricVisibility
+import io.github.gaboron.amllspw.ui.rememberPlayerLyricVisibility
 import io.github.gaboron.amllspw.ui.WindowPlayerPage
 import io.github.gaboron.amllspw.ui.PlayerExtensionButtons
 import io.github.gaboron.amllspw.ui.PlayerMediaButton
@@ -103,7 +105,6 @@ internal class NativePlayerContent(val target: NativePlayerTarget,
     private var rebuildPage by mutableStateOf(false)
     private class MountedPlayer(val sheet: Any, val window: WindowInfo) {
         var darkBackground by mutableStateOf(true)
-        val lyricsHidden = mutableStateOf(false)
     }
     private var windowPlayer by mutableStateOf<MountedPlayer?>(null)
     private var preferenceCollection: Job? = null
@@ -306,13 +307,16 @@ internal class NativePlayerContent(val target: NativePlayerTarget,
                 presentation.animatedCover.takeIf { options.animatedCover }, expanded, visible)
             val incoming = rememberMixCover(mix?.takeIf { session == null && options.animatedCover && !options.reducedMotion }, visible)
             val mounted = windowPlayer?.takeIf { it.sheet === state }
+            val ordinaryVisibility = rememberPlayerLyricVisibility(presentation, ordinary)
+            val lyricVisibility = if (session == null) ordinaryVisibility else
+                rememberPlayerLyricVisibility(presentation, options)
             WindowPlayerPage(expanded, options.reducedMotion, window.containerSize, mounted != null,
                 onMount = { windowPlayer = MountedPlayer(state, window) },
                 onUnmount = { if (windowPlayer?.sheet === state) windowPlayer = null },
                 windowVisible = visible,
-                onClosed = { mounted?.lyricsHidden?.value = false }) { interactive ->
+                onClosed = ordinaryVisibility::reset) { interactive ->
                 if (mounted != null) PlayerTheme {
-                    RebuiltPage(runtime, interactive, presentation, options, mix, cover, incoming, mounted.lyricsHidden) { dark ->
+                    RebuiltPage(runtime, interactive, presentation, options, mix, cover, incoming, lyricVisibility) { dark ->
                         mounted.darkBackground = dark
                     }
                 }
@@ -364,7 +368,7 @@ internal class NativePlayerContent(val target: NativePlayerTarget,
     @Composable
     private fun RebuiltPage(runtime: AmllRuntime, expanded: Boolean, presentation: LyricsPresentation,
         options: RenderOptions, mix: PlayerMix?, cover: CoverPreview, incoming: CoverPreview,
-        lyricsHidden: MutableState<Boolean>,
+        lyricVisibility: PlayerLyricVisibility,
         onBackgroundDarkChanged: (Boolean) -> Unit) {
         PlayerPage(presentation, options, Modifier,
             onOriginalChange = runtime::showOriginal,
@@ -375,7 +379,7 @@ internal class NativePlayerContent(val target: NativePlayerTarget,
             mix = mix,
             coverPreview = cover,
             incomingCoverPreview = incoming,
-            lyricsHidden = lyricsHidden,
+            lyricsHidden = lyricVisibility.hidden,
             readSpectrum = {
                 val sample = runtime.clock.sample(presentation.trackKey)
                 if (presentation.externalPlayback && sample.playing == true) {
@@ -409,7 +413,7 @@ internal class NativePlayerContent(val target: NativePlayerTarget,
             },
             pageMenu = { size ->
                 val menu = moreMenu
-                if (options.original != null) OriginalMenu(size, options.original, runtime::showOriginal)
+                if (options.original != null) OriginalMenu(size, options.original, lyricVisibility, runtime::showOriginal)
                 else if (menu != null) key(presentation.trackKey) {
                     NativePlayerPopup("更多", "icon_more", size, size * .72f, presentation.trackKey.isNotBlank(),
                         options.reducedMotion, width = 280.dp, hasSubmenus = true) { state ->

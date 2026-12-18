@@ -78,14 +78,14 @@ internal fun OriginalPlayerPage(song: LyricsPresentation, settings: OriginalSett
     transport: (String) -> Unit, readVolume: () -> Float?, changeVolume: (Float) -> Unit,
     readMode: () -> String?, changeMode: (String) -> Unit, queue: @Composable (Float, Float) -> Unit,
     spectrum: PlayerSpectrumMotion, change: (OriginalSettings?) -> Unit, menu: (@Composable (Float) -> Unit)?,
-    onTogether: (() -> Unit)?) {
+    onTogether: (() -> Unit)?, lyricsHidden: MutableState<Boolean>) {
     // Keep the same popup state as the button moves between the two portrait layouts.
     val currentMenu by rememberUpdatedState(menu)
     val more = remember { movableContentOf<Float> { side -> currentMenu?.invoke(side) } }
     val video = rememberAnimatedPlayerCover((preview as? CoverPreview.Ready)?.cover, false)
     val options = remember(settings) { settings.renderOptions() }
     val quality = rememberOriginalQuality(song.animatedCover?.audio.takeUnless { song.externalPlayback })
-    val hidden = settings.hideLyrics
+    var hidden by lyricsHidden
     val showing by animateFloatAsState(if (hidden) 0f else 1f, tween(500, easing = CubicBezierEasing(.5f, 0f, .5f, 1f)))
     val lyricAlpha by animateFloatAsState(if (hidden) 0f else 1f,
         if (hidden) tween(250) else tween(500, delayMillis = 250))
@@ -116,11 +116,12 @@ internal fun OriginalPlayerPage(song: LyricsPresentation, settings: OriginalSett
                 OriginalInfo(song, settings, style.infoSize, style.menuSize, more.takeUnless { menuInHeader })
             }
         }
-        if (style.vertical && showing > 0f) {
-            Box(Modifier.offset((layout.header.right + 16).dp, layout.header.top.dp)
-                .size((style.width - layout.header.right - layout.header.left - 16).coerceAtLeast(1f).dp,
-                    layout.header.height.dp).graphicsLayer { alpha = showing }, contentAlignment = Alignment.CenterStart) {
-                OriginalInfo(song, settings, style.smallInfoSize, style.menuSize, more.takeIf { menuInHeader })
+        if (menuInHeader) {
+            val left = cover.right + 16f
+            Box(Modifier.offset(left.dp, layout.header.top.dp)
+                .size((style.width - left - layout.header.left).coerceAtLeast(1f).dp, layout.header.height.dp)
+                .graphicsLayer { alpha = 2f * showing - 1f }, contentAlignment = Alignment.CenterStart) {
+                OriginalInfo(song, settings, style.smallInfoSize, style.menuSize, more)
             }
         }
         if (lyricAlpha > 0f) {
@@ -128,7 +129,7 @@ internal fun OriginalPlayerPage(song: LyricsPresentation, settings: OriginalSett
                 .graphicsLayer { alpha = lyricAlpha }, playback, seek)
         }
         if (settings.showButtons) OriginalBottomControls(style, hidden, Modifier.offset(y = layout.buttonTop.dp),
-            queue, onTogether) { change(settings.copy(hideLyrics = !hidden)) }
+            queue, onTogether) { hidden = !hidden }
     }
 }
 

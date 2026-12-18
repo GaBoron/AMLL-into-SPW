@@ -86,12 +86,14 @@ internal fun OriginalArtwork(song: LyricsPresentation, video: AnimatedPlayerCove
             val enter = slideInHorizontally(slide) { (direction * it * .14f).toInt() } +
                 scaleIn(initialScale = .99f) + fadeIn(tween(160))
             val exit = slideOutHorizontally(slide) { (-direction * it * .04f).toInt() } + fadeOut(tween(140, 160))
-            (enter togetherWith exit) using SizeTransform(clip = false)
+            // OriginalLayout already animates the cover bounds when lyric visibility changes.
+            (enter togetherWith exit) using null
         }, label = "album") { frame ->
             Box(Modifier.fillMaxSize().shadow(if (immersive) 0.dp else 20.dp, shape).clip(shape)
                 .background(Color(0xff303034))) {
                 val art = frame.video?.frame ?: frame.image
-                if (art != null) Image(art, "歌曲封面", Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
+                if (art != null) Image(art, if (frame.key == displayed.key) "歌曲封面" else null,
+                    Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
             }
         }
         Row(Modifier.fillMaxSize()) {

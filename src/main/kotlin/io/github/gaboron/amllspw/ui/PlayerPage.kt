@@ -33,6 +33,7 @@ import androidx.compose.ui.zIndex
 import io.github.gaboron.amllspw.cover.CoverVideoDecoder
 import io.github.gaboron.amllspw.cover.compactBackdropWeight
 import io.github.gaboron.amllspw.cover.inkLuminance
+import io.github.gaboron.amllspw.lyrics.InstrumentalLyrics
 import io.github.gaboron.amllspw.timeline.PlaybackClock
 import io.github.gaboron.amllspw.spectrum.SpectrumFrame
 import com.kyant.backdrop.backdrops.rememberLayerBackdrop
@@ -46,6 +47,25 @@ internal val LocalPlayerLyricFraming = staticCompositionLocalOf { PlayerLyricFra
 
 private data class SkipIntent(val direction: Int, val requestedAt: Long = System.nanoTime())
 
+internal class PlayerLyricVisibility(private val initiallyHidden: Boolean) {
+    val hidden = mutableStateOf(initiallyHidden)
+    fun reset() { hidden.value = initiallyHidden }
+}
+
+/** A manual toggle lasts until the song or its lyric availability changes. Keep the layout during IO. */
+@Composable
+internal fun rememberPlayerLyricVisibility(song: LyricsPresentation, options: RenderOptions): PlayerLyricVisibility {
+    if (!options.centerCoverWithoutLyrics) return remember { PlayerLyricVisibility(false) }
+    val original = options.original != null
+    val previous = remember(original) { mutableStateOf(PlayerLyricVisibility(false)) }
+    if (song.loading) return previous.value
+    val source = if (original) song.authoredDocument ?: song.document else song.document
+    val missing = song.trackKey.isNotEmpty() && remember(source) { InstrumentalLyrics.matches(source) }
+    val visibility = remember(original, song.trackKey, missing) { PlayerLyricVisibility(missing) }
+    SideEffect { previous.value = visibility }
+    return visibility
+}
+
 @Composable
 internal fun PlayerPage(presentation: LyricsPresentation, options: RenderOptions, modifier: Modifier,
     onPlayback: () -> PlaybackClock.Sample, onSeek: (Long) -> Unit, onTransport: (String) -> Unit, onMore: () -> Unit = {},
@@ -57,7 +77,7 @@ internal fun PlayerPage(presentation: LyricsPresentation, options: RenderOptions
     onBackgroundDarkChanged: ((Boolean) -> Unit)? = null,
     coverPreview: CoverPreview = CoverPreview.Unavailable,
     incomingCoverPreview: CoverPreview = CoverPreview.Unavailable,
-    lyricsHidden: MutableState<Boolean> = remember { mutableStateOf(false) },
+    lyricsHidden: MutableState<Boolean> = rememberPlayerLyricVisibility(presentation, options).hidden,
     onOriginalChange: (OriginalSettings?) -> Unit = {},
     onTogether: (() -> Unit)? = null,
     lyrics: @Composable () -> Unit) {
@@ -97,7 +117,7 @@ internal fun PlayerPage(presentation: LyricsPresentation, options: RenderOptions
                 val surface = if (glassPopups.active && pageExpanded) Modifier.playerGlassBackdrop(backdrop) else Modifier
                 OriginalPlayerPage(presentation, original, surface, coverPreview, coverDirection,
                     onPlayback, onSeek, transport, readVolume, onVolume, readMode, onMode, queue, spectrum,
-                    onOriginalChange, pageMenu, onTogether)
+                    onOriginalChange, pageMenu, onTogether, lyricsHidden)
                 if (pageExpanded) PlayerGlassPopupHost(glassPopups, backdrop, false)
             }
         }

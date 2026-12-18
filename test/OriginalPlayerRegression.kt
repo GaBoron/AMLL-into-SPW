@@ -21,6 +21,7 @@ import org.jetbrains.skia.Bitmap
 import org.jetbrains.skia.Paint
 import org.jetbrains.skia.Rect
 import org.jetbrains.skia.Surface
+import kotlin.math.abs
 
 internal fun verifyOriginalPlayer() {
     val ordinary = RenderOptions(blur = false, scale = false, spring = false, glow = false, translation = false,
@@ -29,6 +30,7 @@ internal fun verifyOriginalPlayer() {
         typography = LyricTypography(LyricFontWeight.HEAVY, 64))
     val session = OriginalSettings()
     val effective = ordinary.forSession(session)
+    check(!ordinary.centerCoverWithoutLyrics && effective.centerCoverWithoutLyrics)
     check(effective.rebuildPlayerPage && effective.blur && effective.scale && effective.spring && effective.glow)
     check(effective.translation && effective.romanization && !effective.romanizationFirst && !effective.reducedMotion)
     check(!effective.usesColoredInk && !effective.requestsHdr && !effective.immersiveCover && !effective.automaticVocalRoles &&
@@ -78,9 +80,51 @@ internal fun verifyOriginalPlayer() {
         durationMs = 9000L, artwork = art, document = raw)
     verifyOriginalShaders(art, song.palette)
     verifyOriginalMotion(processed)
+    verifyOptionalCoverCentering(song)
     verifyOriginalControls(song, portrait = false)
     verifyOriginalControls(song, portrait = true)
-    println("Original AMLL: isolated settings, optimized timing, native backgrounds, cover commands, menu and exit passed")
+    println("Original AMLL: isolated settings, lyric availability, cover centering, timing, backgrounds, menu and exit passed")
+}
+
+@OptIn(ExperimentalComposeUiApi::class)
+private fun verifyOptionalCoverCentering(song: LyricsPresentation) {
+    val notice = LyricLine(0, 2000, listOf(LyricWord("纯音乐，请欣赏", 0, 2000)))
+    val instrumental = song.copy(document = LyricDocument(listOf(notice), LyricDocument.Origin.HOST))
+    val current = mutableStateOf(instrumental)
+    val enabled = mutableStateOf(false)
+    val scene = ImageComposeScene(width = 640, height = 400) {
+        val options = RenderOptions(rebuildPlayerPage = true, reducedMotion = true, centerCoverWithoutLyrics = enabled.value)
+        PlayerPage(current.value, options, Modifier, onPlayback = { PlaybackClock.Sample(0, true, 0, 1f) },
+            onSeek = {}, onTransport = {}, lyrics = {})
+    }
+    var time = 0L
+    fun cover(hidden: Boolean): Offset {
+        repeat(3) { scene.render(time.also { time += 32_000_000L }).close() }
+        val toggle = if (hidden) "显示歌词" else "隐藏歌词"
+        val bounds = scene.semanticsOwners.single().getAllSemanticsNodes(mergingEnabled = false)
+            .single { it.config.getOrNull(SemanticsProperties.ContentDescription) == listOf(toggle) }.boundsInWindow
+        check((abs(bounds.center.x - 320f) <= 1f) == hidden) { "Unexpected cover position: $bounds" }
+        return bounds.center
+    }
+    try {
+        cover(false)
+        enabled.value = true
+        val center = cover(true)
+        scene.sendPointerEvent(PointerEventType.Press, center, buttons = PointerButtons(isPrimaryPressed = true),
+            button = PointerButton.Primary)
+        scene.sendPointerEvent(PointerEventType.Release, center, buttons = PointerButtons(), button = PointerButton.Primary)
+        cover(false)
+        current.value = instrumental.copy(title = "Updated")
+        cover(false)
+        current.value = instrumental.copy(trackKey = "next")
+        cover(true)
+        current.value = song.copy(trackKey = "next")
+        cover(false)
+        current.value = song.copy(document = LyricDocument.EMPTY)
+        cover(true)
+        enabled.value = false
+        cover(false)
+    } finally { scene.close() }
 }
 
 @OptIn(ExperimentalComposeUiApi::class)
@@ -142,12 +186,15 @@ private fun verifyOriginalControls(song: LyricsPresentation, portrait: Boolean) 
     var mode = ""
     val width = if (portrait) 420 else 880
     val height = if (portrait) 810 else 580
+    val current = mutableStateOf(song)
     val scene = ImageComposeScene(width = width, height = height) {
         settings.value?.let { active ->
-            PlayerPage(song, active.renderOptions(), Modifier,
+            val options = active.renderOptions()
+            val visibility = rememberPlayerLyricVisibility(current.value, options)
+            PlayerPage(current.value, options, Modifier, lyricsHidden = visibility.hidden,
                 onPlayback = { PlaybackClock.Sample(1500, true, 0L, 1f) }, onSeek = { seek = it }, onTransport = { commands += it },
                 readVolume = { .5f }, onVolume = { volume = it }, readMode = { "Circle" }, onMode = { mode = it },
-                pageMenu = { size -> OriginalMenu(size, active) { settings.value = it } },
+                pageMenu = { size -> OriginalMenu(size, active, visibility) { settings.value = it } },
                 onTogether = { togetherRequests++ },
                 onOriginalChange = { settings.value = it }) {
                 error("Ordinary lyrics leaked into the original page")
@@ -179,10 +226,42 @@ private fun verifyOriginalControls(song: LyricsPresentation, portrait: Boolean) 
     }
     try {
         repeat(4) { render() }
+        val start = control("歌曲封面").boundsInWindow
+        val empty = song.copy(trackKey = "instrumental", document = LyricDocument.EMPTY)
+        current.value = empty.copy(loading = true)
+        repeat(3) { render() }
+        control("隐藏歌词")
+        current.value = empty
+        val positions = List(15) {
+            render()
+            val cover = control("歌曲封面").boundsInWindow
+            if (portrait) {
+                val title = nodes().filter { node ->
+                    node.config.getOrNull(SemanticsProperties.Text)?.any { it.text == song.title } == true
+                }
+                check(title.none { it.boundsInWindow.overlaps(cover) }) { "Portrait cover overlaps song title: $cover" }
+            }
+            cover
+        }
+        val centered = positions.last()
+        val progress = control("播放进度").boundsInWindow
+        check(abs(centered.center.x - width / 2f) < 1f && abs(progress.center.x - width / 2f) < 2f) {
+            "Unexpected alignment at width $width: cover=$centered, progress=$progress"
+        }
+        check(positions.any { it.center.x > start.center.x + 1 && it.center.x < centered.center.x - 1 })
+        if (portrait) check(centered.width > start.width * 2)
+        control("显示歌词")
+        current.value = empty.copy(trackKey = song.trackKey, loading = true)
+        repeat(3) { render() }
+        control("显示歌词")
+        current.value = song
+        repeat(16) { render() }
+        check(abs(control("歌曲封面").boundsInWindow.center.x - start.center.x) < 1f)
+        control("隐藏歌词")
         val together = control("一起听").boundsInWindow.center
         check(if (portrait) together.x > control("隐藏歌词").boundsInWindow.center.x else together.x < width / 2)
         click(together)
-        check(togetherRequests == 1 && commands.isEmpty() && settings.value?.hideLyrics == false)
+        check(togetherRequests == 1 && commands.isEmpty())
         val cover = OriginalLayout(AmllPlayerStyle(width.toFloat(), height.toFloat(), original = true),
             checkNotNull(settings.value), false).header
         for (x in listOf(.15f, .5f, .85f)) click(Offset(cover.left + cover.width * x, cover.center.y))
@@ -202,8 +281,8 @@ private fun verifyOriginalControls(song: LyricsPresentation, portrait: Boolean) 
         check(settings.value?.translation == false)
         repeat(4) { render() }
         click(label("显示歌词").boundsInWindow.center)
-        check(settings.value?.hideLyrics == true)
         repeat(14) { render() }
+        control("显示歌词")
         click(label("背景效果").boundsInWindow.center)
         repeat(16) { render() }
         click(control("背景 Mesh").boundsInWindow.center)

@@ -51,7 +51,6 @@ internal enum class OriginalCover(val label: String) {
 
 /** Session-local, deliberately independent of both host config reloads and asynchronous font callbacks. */
 internal data class OriginalSettings(
-    val hideLyrics: Boolean = false,
     val remainingTime: Boolean = true,
     val translation: Boolean = true,
     val romanization: Boolean = true,
@@ -79,7 +78,8 @@ internal data class OriginalSettings(
     val frequencyRange: OriginalFrequencyRange = OriginalFrequencyRange.VOCAL,
 ) {
     fun renderOptions() = RenderOptions(
-        original = this, rebuildPlayerPage = true, animatedCover = true, hdrLyrics = false,
+        original = this, rebuildPlayerPage = true, centerCoverWithoutLyrics = true,
+        animatedCover = true, hdrLyrics = false,
         hideFooter = true, hidePoetry = true, hidePassed = hidePassed,
         translation = translation, romanization = romanization, romanizationFirst = romanizationFirst,
         blur = blur, scale = scale, spring = spring,

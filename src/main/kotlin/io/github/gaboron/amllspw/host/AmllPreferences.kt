@@ -163,6 +163,7 @@ internal class AmllPreferences(private val manager: ConfigManager) : AutoCloseab
         automaticKoreanRuby = c.get("automatic_korean_ruby", false),
         automaticVocalRoles = c.get("automatic_vocal_roles", false),
         rebuildPlayerPage = c.get("rebuild_player_page", false),
+        centerCoverWithoutLyrics = c.get("center_cover_without_lyrics", false),
         immersiveCover = c.get("immersive_cover", false),
         animatedCover = c.get("animated_cover", false),
         enhancedFlow = c.get("enhanced_flow", false),
