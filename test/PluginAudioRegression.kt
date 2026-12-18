@@ -7,66 +7,34 @@ import java.util.concurrent.atomic.AtomicReference
 import kotlin.math.*
 
 internal fun verifyPluginAudio() {
-    val steps = VolumeSteps()
-    check(steps.update(.5f, 0.0) == .5f)
-    check(steps.update(.54f, .25) == .5f)
-    val high = steps.update(.48f, .25)
-    check(steps.update(.54f, .25) == high)
-    val low = steps.update(.48f, .25)
-    check(high - low > .30f) { "Compressed beat barely moved: $low..$high" }
-    check(steps.update(.48f, .5) == .48f) { "A steady signal should settle" }
-    for (rate in listOf(44100, 48000, 96000, 192000)) {
-        for (mode in VolumeMode.entries) verifyWaveform(rate, mode)
-    }
+    for (rate in listOf(44100, 48000, 96000, 192000)) verifyWaveform(rate)
     verifyPluginTransport()
 }
 
-private fun verifyWaveform(rate: Int, mode: VolumeMode) {
-    val gain = PcmGain(mode, rate, 2)
-    val reference = (2 * 10.0.pow(-18.0 / 20)).toFloat()
-    val frames = rate / 2000
-    val input = FloatArray(2 * frames)
+private fun verifyWaveform(rate: Int) {
+    val steps = ArrayDeque(listOf(VolumeStep(0, 500), VolumeStep(100, 1000), VolumeStep(25, 650)))
+    val gain = PcmGain(rate, 2, steps::removeFirst)
+    val input = FloatArray(2 * (rate / 2 + rate + 2 * (rate / 2000))) { if (it % 2 == 0) .8f else -.8f }
     val pcm = ByteArray(input.size * 2)
-    fun block(level: Float, scale: Float = 1f): Float {
-        for (i in input.indices step 2) {
-            input[i] = level
-            input[i + 1] = -level
-        }
-        return gain.render(input, input.size, pcm, scale)
+    // Vary packet alignment so both boundaries land inside device writes.
+    var offset = 0
+    val packet = ByteArray(317 * 4)
+    while (offset < input.size) {
+        val count = min(317 * 2, input.size - offset)
+        gain.render(input, count, packet)
+        packet.copyInto(pcm, offset * 2, 0, count * 2)
+        offset += count
     }
     fun sample(i: Int) = ((pcm[i * 2].toInt() and 255) or (pcm[i * 2 + 1].toInt() shl 8)) / 32767f
-    val ticks = ceil(rate * .5 / frames).toInt()
-    val initial = block(reference)
-    check(abs(initial - .5f) < .002f)
-    check(block(.85f) == initial)
-    repeat(ticks - 2) { check(block(reference) == initial) }
-    val hit = block(reference)
-    val applied = sample(input.lastIndex - 1) / reference
-    check(abs(applied - hit) < .0001f && abs(sample(input.lastIndex) + applied * reference) < .0001f)
-    check(if (mode == VolumeMode.GAIN) applied > .72f else applied < .28f)
-    check(abs(sample(0) / reference - initial) < .03f)
-    repeat(ticks - 2) { check(block(reference) == hit) }
-    repeat(3) { block(reference) }
-    check(abs(block(reference) - .5f) < .015f)
-    repeat(ticks + 1) { block(reference, .25f) }
-    check(if (mode == VolumeMode.GAIN) block(reference, .25f) < .3f else block(reference, .25f) > .7f)
-    check(block(reference, 0f) == 0f)
-    check(block(reference, 0f) == 0f && pcm.all { it == 0.toByte() })
-    gain.reset()
-    check(abs(block(reference) - .5f) < .002f)
-    check(block(1f) in .08f.. .85f)
-    // A late hit must not leak into the quiet part of the same device write.
-    gain.reset()
-    repeat(ticks - 4) { block(reference) }
-    val packet = FloatArray(frames * 8 * 2) { if (it < frames * 8) reference else .85f }
-    val rendered = ByteArray(packet.size * 2)
-    gain.render(packet, packet.size, rendered, 1f)
-    fun left(frame: Int) = ((rendered[frame * 4].toInt() and 255) or
-        (rendered[frame * 4 + 1].toInt() shl 8)) / 32767f
-    check(abs(left(frames * 4 - 1) / reference - .5f) < .001f)
-    val afterHit = left(frames * 5 - 1) / .85f
-    check(if (mode == VolumeMode.GAIN) afterHit > .72f else afterHit < .28f)
-    println("PCM $mode $rate Hz: half-second hold and stereo ramp passed")
+    val up = rate / 2
+    val down = up + rate
+    val ramp = rate / 2000
+    check(sample(2 * (up - 1)) == 0f)
+    check(sample(2 * up) in 0f.. .05f)
+    check(abs(sample(2 * (up + ramp - 1)) - .8f) < .001f)
+    check(abs(sample(2 * (down - 1)) - .8f) < .001f)
+    check(abs(sample(2 * (down + ramp)) - .2f) < .001f)
+    for (i in input.indices step 2) check(abs(sample(i) + sample(i + 1)) < .0001f)
 }
 
 private fun verifyPluginTransport() {
@@ -105,12 +73,12 @@ private fun verifyPluginTransport() {
             Thread.sleep(2)
         }
     }
-    val owner = DynamicVolume(stored::get, { writes.add(it) }, openAudio = { audio }) { errors.add(it) }
-    val session = checkNotNull(owner.start(VolumeMode.GAIN, "id|test.wav", position::get))
+    val owner = DynamicVolume(stored::get, { writes.add(it) }, openAudio = { audio }, nextStep = { VolumeStep(80, 750) }) { errors.add(it) }
+    val session = checkNotNull(owner.start("id|test.wav", position::get))
     try {
         await { audio.packets >= 32 }
         check(writes == listOf(0f) && audio.seeks.single() == 2000L)
-        check(session.accept(null, .016f) != null)
+        check(session.level.value == .8f)
         position.set(PlaybackClock.Sample(7000, true, 1, 1f))
         await { audio.seeks.size == 2 }
         check(audio.seeks.last() in 7000..7004)
@@ -128,13 +96,13 @@ private fun verifyPluginTransport() {
     await { audio.closed }
     check(audio.flushed && writes.last() == .36f && errors.isEmpty())
     val failed = DynamicVolume(stored::get, { writes.add(it) },
-        openAudio = { error("No output line") }) { errors.add(it) }
+        openAudio = { error("No output line") }, nextStep = { VolumeStep(79, 600) }) { errors.add(it) }
     failed.use {
-        val fallback = checkNotNull(it.start(VolumeMode.GAIN, "id|test.wav", position::get))
+        val fallback = checkNotNull(it.start("id|test.wav", position::get))
         await { errors.isNotEmpty() }
         check(writes.last() == .36f)
-        fallback.observe(.7f, .008f)
-        check(writes.last() in .6f.. .85f)
+        fallback.tick()
+        check(writes.last() == .79f)
     }
     check(writes.last() == .36f)
 }

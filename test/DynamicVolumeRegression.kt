@@ -9,171 +9,73 @@ import androidx.compose.ui.input.pointer.PointerEventType
 import androidx.compose.ui.input.pointer.PointerType
 import androidx.compose.ui.semantics.*
 import io.github.gaboron.amllspw.spectrum.DynamicVolume
-import io.github.gaboron.amllspw.spectrum.LoudnessEnvelope
-import io.github.gaboron.amllspw.spectrum.OutputMeter
-import io.github.gaboron.amllspw.spectrum.SpectrumFrame
-import io.github.gaboron.amllspw.spectrum.VolumeMode
-import io.github.gaboron.amllspw.host.VolumeSwitches
+import io.github.gaboron.amllspw.spectrum.VolumeStep
 import io.github.gaboron.amllspw.timeline.PlaybackClock
 import io.github.gaboron.amllspw.ui.*
 import java.util.concurrent.atomic.AtomicReference
 import kotlin.math.*
 
-private fun toneDb(db: Int) = SpectrumFrame(FloatArray(1024).apply {
-    this[43] = 10.0.pow(db / 20.0).toFloat()
-}, 48000)
-
 internal fun verifyDynamicVolume() {
     var stored = .12f
-    val output = mutableListOf<Float>()
-    val volume = DynamicVolume({ stored }, { output += it }) { throw it }
-    val reference = toneDb(-18)
-    val beat = toneDb(-12)
-    val valley = toneDb(-24)
-    val step = 1f / 60
-    val session = checkNotNull(volume.start())
-    fun advance(frame: SpectrumFrame) = checkNotNull(session.accept(frame, step))
-    check(abs(advance(reference) - .5f) < .001f)
+    var playing = true
+    val writes = mutableListOf<Float>()
+    val steps = ArrayDeque(listOf(
+        VolumeStep(0, 500), VolumeStep(100, 1000), VolumeStep(26, 740), VolumeStep(84, 700), VolumeStep(45, 820),
+    ))
+    val volume = DynamicVolume({ stored }, { writes += it }, nextStep = steps::removeFirst) { throw it }
+    fun start() = volume.start("id|song") { PlaybackClock.Sample(0, playing, 0, 1f) }
+    val session = checkNotNull(start())
+    session.tick(0L)
+    check(session.level.value == 0f && writes.single() == 0f)
+    session.tick(499_999_999L)
+    check(writes.size == 1)
+    session.tick(500_000_000L)
+    check(session.level.value == 1f && writes.last() == 1f)
     stored = .92f
-    repeat(120) { check(abs(advance(reference) - .5f) < .001f) }
-    check(output == listOf(.5f, .5f)) { "Should reapply the fixed level only when the host changes volume" }
-    repeat(30) { advance(valley) }
-    repeat(8) {
-        val before = output.last()
-        repeat(2) { check(advance(beat) == before) }
-        repeat(27) { check(advance(valley) == before) }
-        val dip = advance(valley)
-        check(before > .64f && dip < .43f) { "Short beat lost between half-second steps" }
-        repeat(29) { check(advance(valley) == dip) }
-        check(advance(valley) > .64f)
-    }
-    check(session.accept(null, step) == null && output.last() == stored)
-    for (invalid in listOf(toneDb(-80), toneDb(-18).copy(sampleRate = 5),
-        SpectrumFrame(FloatArray(128) { Float.NaN }, 48000),
-        SpectrumFrame(FloatArray(1024).apply { this[0] = 1f }, 44100))) {
-        check(session.accept(invalid, step) == null && output.last() == stored)
-    }
-    check(advance(toneDb(-45)) == .85f)
+    session.tick(1_499_999_999L)
+    check(writes == listOf(0f, 1f, 1f))
+    session.tick(1_500_000_000L)
+    check(writes.last() == .26f)
+    playing = false
+    session.tick(1_510_000_000L)
+    check(session.level.value == null && writes.last() == stored)
+    playing = true
     stored = 0f
-    check(session.accept(valley, step) == null && output.last() == 0f)
+    session.tick(2_000_000_000L)
+    check(session.level.value == null && steps.size == 2)
     stored = .43f
-    check(advance(toneDb(0)) == .08f)
-    val next = checkNotNull(volume.start())
-    check(output.last() == stored)
-    check(next.accept(reference, step) == .5f)
+    session.tick(2_010_000_000L)
+    check(writes.last() == .84f)
+    val next = checkNotNull(start())
+    check(writes.last() == stored)
+    next.tick(0L)
     session.close()
-    check(session.accept(beat, step) == null && output.last() == .5f)
+    session.tick(4_000_000_000L)
+    check(writes.last() == .45f)
     volume.close()
-    check(next.accept(valley, step) == null && output.last() == stored && volume.start() == null)
-    verifyOutputFeedback()
-    verifyVolumeBeats()
+    next.tick(5_000_000_000L)
+    check(writes.last() == stored && start() == null)
     verifyPluginAudio()
     verifyVolumePage(null)
     verifyVolumePage(OriginalSettings(staticBackground = true, background = OriginalBackground.SOLID))
 }
 
-private fun verifyVolumeBeats() {
-    val reference = 10.0.pow(-18.0 / 20).toFloat()
-    // Detection stays fast even though the playback channel only changes twice a second.
-    val envelope = LoudnessEnvelope(VolumeMode.BALANCE)
-    val bed = toneDb(-18)
-    // A kick in a compressed mix changes the broadband level by less than 2 dB.
-    val kick = toneDb(-18).apply { magnitudes[3] = .09f }
-    val step = .008f
-    val history = ArrayDeque(List(4) { .5f })
-    fun tick(frame: SpectrumFrame?): Float {
-        if (frame != null) envelope.sample(frame, 2 * step)
-        val gain = history.removeFirst() * 2
-        return checkNotNull(envelope.feedback(reference * gain * gain, step)).also { history.addLast(it) }
-    }
-    repeat(20) { tick(bed) }
-    repeat(6) {
-        val levels = List(30) { i -> tick(when {
-            i == 0 -> kick
-            i % 2 == 0 -> bed
-            else -> null
-        }) }
-        check(levels.first() < .39f && levels.slice(2..8).all { it < .32f }) {
-            "The output loop cancelled a short kick: $levels"
-        }
-        check(levels[16] > .46f && levels.last() in .47f.. .53f) { "No distinct rebound: $levels" }
-        if (it == 0) println("Volume beat at 8 ms intervals: ${levels.map { sample -> (sample * 100).roundToInt() }}")
-    }
-    repeat(80) { tick(kick) }
-    repeat(40) { check(tick(kick) in .495f.. .505f) { "Sustained bass kept retriggering the dip" } }
-    // Output-only operation still holds a single loud sample, then respects mute immediately.
-    envelope.feedback(reference * 3, step)
-    repeat(6) { check(checkNotNull(envelope.feedback(reference, step)) < .4f) }
-    check(envelope.feedback(0f, step) == null)
-}
-
-private fun verifyOutputFeedback() {
-    val reference = 10.0.pow(-18.0 / 20).toFloat()
-    val step = .008f
-    val writes = mutableListOf<Float>()
-    val output = DynamicVolume({ .23f }, { writes += it }) { throw it }
-    val session = checkNotNull(output.start())
-    val unchangedSong = toneDb(-18)
-    fun listen(peak: Float): Float {
-        session.observe(peak, step)
-        val applied = writes.last()
-        check(session.accept(unchangedSong, step) == applied) { "Source FFT overrode live output" }
-        return applied
-    }
-    check(abs(listen(reference) - .5f) < .001f)
-    repeat(62) { check(listen(reference / 4) == .5f) }
-    val boost = listen(reference / 4)
-    repeat(61) { check(listen(reference * 2) == boost) }
-    val cut = listen(reference * 2)
-    check(boost > .56f && cut < .48f)
-    // Simulate a player whose volume has a quadratic response and a 32 ms output delay.
-    val delayed = ArrayDeque(List(4) { .5f })
-    fun settle(attenuation: Float): Float {
-        val levels = List(2500) {
-            val gain = delayed.removeFirst() * 2
-            listen(reference * gain * gain * attenuation).also { delayed.addLast(it) }
-        }
-        val tail = levels.takeLast(200)
-        check(tail.max() - tail.min() < .003f) { "Feedback oscillated on a steady tone: $tail" }
-        return levels.last()
-    }
-    val normal = settle(1f)
-    val lower = settle(.25f)
-    check(lower > normal + .1f && abs(settle(1f) - normal) < .002f)
-    println("Output feedback: fixed source, 12 dB attenuation, half-second steps $normal -> $lower")
-    session.observe(0f, step)
-    check(session.accept(unchangedSong, step) == null && writes.last() == .23f)
-    session.observe(null, step)
-    check(session.accept(unchangedSong, step) == .5f)
-    output.close()
-    session.observe(reference, step)
-    check(writes.last() == .23f)
-}
-
 @OptIn(ExperimentalComposeUiApi::class)
 private fun verifyVolumePage(original: OriginalSettings?) {
     val stored = .39f
-    val playing = AtomicReference<SpectrumFrame?>(toneDb(-24))
-    val warnings = mutableListOf<String>()
-    val switches = VolumeSwitches { warnings.add(it) }
-    val active = mutableStateOf(switches.select(false, false))
+    val playing = mutableStateOf(true)
+    val active = mutableStateOf(false)
     val expanded = mutableStateOf(true)
     val external = mutableStateOf(false)
     val live = AtomicReference(stored)
-    val measured = AtomicReference<Float?>(null)
-    val volume = DynamicVolume({ stored }, live::set, openMeter = {
-        object : OutputMeter {
-            private val owner = Thread.currentThread()
-            override fun peak() = measured.get()
-            override fun close() = check(Thread.currentThread() === owner)
-        }
-    }) { throw it }
+    val percent = AtomicReference(100)
+    val volume = DynamicVolume({ stored }, live::set, nextStep = { VolumeStep(percent.get(), 500) }) { throw it }
     val scene = ImageComposeScene(width = 900, height = 540) {
         PlayerPage(LyricsPresentation(trackKey = "test|song", durationMs = 45000, externalPlayback = external.value),
-            RenderOptions(volumeMode = active.value, reducedMotion = true).forSession(original), Modifier,
-            onPlayback = { PlaybackClock.Sample(2000, playing.get() != null, 0, 1f) },
+            RenderOptions(dynamicVolume = active.value, reducedMotion = true).forSession(original), Modifier,
+            onPlayback = { PlaybackClock.Sample(2000, playing.value, 0, 1f) },
             onTransport = {}, onSeek = {}, readVolume = { stored }, onVolume = { error("Manual volume change") },
-            readSpectrum = playing::get, dynamicVolume = volume, pageExpanded = expanded.value, lyrics = {})
+            readSpectrum = { null }, dynamicVolume = volume, pageExpanded = expanded.value, lyrics = {})
     }
     try {
         var time = 0L
@@ -206,52 +108,33 @@ private fun verifyVolumePage(original: OriginalSettings?) {
         }
         render()
         check(bubble() == null && slider().config.contains(SemanticsActions.SetProgress))
-        active.value = switches.select(true, false)
-        val right = expectLevel(.68f.. .73f)
+        active.value = true
+        val right = expectLevel(1f..1f)
         check(!slider().config.contains(SemanticsActions.SetProgress))
-        measured.set(.7f)
-        expectLevel(.18f.. .27f)
-        measured.set(.01f)
-        expectLevel(.76f.. .85f)
-        measured.set(null)
-        expectLevel(.68f.. .73f)
         val rail = slider().boundsInRoot
         scene.sendPointerEvent(PointerEventType.Press, rail.center, type = PointerType.Touch)
         scene.sendPointerEvent(PointerEventType.Move, Offset(rail.left, rail.center.y), type = PointerType.Touch)
         scene.sendPointerEvent(PointerEventType.Release, rail.center, type = PointerType.Touch)
-        playing.set(toneDb(-12))
-        val left = expectLevel(.28f.. .33f)
-        check(right - left > rail.width * .3f) { "Bubble did not follow the beat: $left..$right" }
-        playing.set(null)
+        percent.set(0)
+        val left = expectLevel(0f..0f)
+        check(right - left > rail.width * .5f)
+        playing.value = false
         expectLevel(stored..stored)
-        playing.set(toneDb(0))
-        expectLevel(.08f.. .09f)
-        playing.set(toneDb(-45))
-        expectLevel(.84f.. .85f)
+        percent.set(73)
+        playing.value = true
+        expectLevel(.73f.. .73f)
         expanded.value = false
         waitFor { live.get() == stored }
         expanded.value = true
-        expectLevel(.84f.. .85f)
+        expectLevel(.73f.. .73f)
         external.value = true
         waitFor { live.get() == stored && bubble() == null && slider().config.contains(SemanticsActions.SetProgress) }
         external.value = false
-        expectLevel(.84f.. .85f)
-        active.value = switches.select(false, true)
-        check(active.value == VolumeMode.GAIN)
-        expectLevel(.14f.. .16f)
-        check(!slider().config.contains(SemanticsActions.SetProgress))
-        playing.set(toneDb(0))
-        expectLevel(.84f.. .85f)
-        repeat(3) { active.value = switches.select(true, true) }
-        check(warnings == listOf("谁让你都开的？"))
+        expectLevel(.73f.. .73f)
+        active.value = false
         waitFor { live.get() == stored && bubble() == null && slider().config.contains(SemanticsActions.SetProgress) }
-        active.value = switches.select(true, false)
-        expectLevel(.08f.. .09f)
-        active.value = switches.select(false, false)
-        waitFor { live.get() == stored && bubble() == null && slider().config.contains(SemanticsActions.SetProgress) }
-        active.value = switches.select(false, true)
-        expectLevel(.84f.. .85f)
-        check(switches.select(true, true) == null && warnings.size == 2)
+        active.value = true
+        expectLevel(.73f.. .73f)
     } finally {
         scene.close()
     }

@@ -164,12 +164,8 @@
           "on_click": "io.github.gaboron.amllspw.host.AmllPlugin.toggleOriginal"
         },
         {
-          "type": "switch", "key": "dynamic_volume", "title": "响度动态调节", "default_value": false,
-          "summary": "让音量条蹦迪！强拍压低，轻声抬高。插件通过系统默认设备播放本地歌曲，最高 85%。气泡常显，不能手调。与「响度增益」同时开启时均不生效。"
-        },
-        {
-          "type": "switch", "key": "loudness_gain", "title": "响度增益", "default_value": false,
-          "summary": "跟着鼓点蹦迪！强拍猛升，轻声回落。插件通过系统默认设备播放本地歌曲，音量可能突然升至 85%。气泡常显，不能手调。与「响度动态调节」同时开启时均不生效。"
+          "type": "switch", "key": "dynamic_loudness", "title": "动态调节响度", "default_value": false,
+          "summary": "让音量条蹦迪！播放本地歌曲时，音量忽高忽低，百分比气泡跟着跳动。使用系统默认输出设备，音量可能突然升至 100%。开启后不能手调。"
         },
         {
           "type": "switch", "key": "rainbow_lyrics", "title": "彩虹歌词", "default_value": false,

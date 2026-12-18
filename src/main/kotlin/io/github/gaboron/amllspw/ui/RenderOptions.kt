@@ -1,7 +1,6 @@
 package io.github.gaboron.amllspw.ui
 
 import io.github.gaboron.amllspw.lyrics.TranslationSelection
-import io.github.gaboron.amllspw.spectrum.VolumeMode
 
 internal data class RenderOptions(
     val original: OriginalSettings? = null,
@@ -30,14 +29,13 @@ internal data class RenderOptions(
     val flowBassDisturbance: Boolean = false,
     val reducedMotion: Boolean = false,
     val coloredLyrics: Boolean = false,
-    val volumeMode: VolumeMode? = null,
+    val dynamicVolume: Boolean = false,
     val rainbowLyrics: Boolean = false,
     val orbitLyrics: Boolean = false,
     val hdrLyrics: Boolean = true,
     val brightHdrLyrics: Boolean = false,
     val typography: LyricTypography = LyricTypography(),
 ) {
-    val dynamicVolume: Boolean get() = volumeMode != null
     val usesColoredInk: Boolean get() = coloredLyrics || rainbowLyrics
     val requestsHdr: Boolean get() = hdrLyrics || brightHdrLyrics
     fun fadePixels(em: Float) = (em * (original?.fadeWidth ?: .5f)).coerceAtLeast(.001f)

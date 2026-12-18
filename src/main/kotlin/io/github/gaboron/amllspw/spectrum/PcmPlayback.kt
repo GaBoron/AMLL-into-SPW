@@ -17,17 +17,14 @@ internal interface PluginAudio : AutoCloseable {
 
 /** SPW remains the transport clock. Only a prepared, current session can take over the sound. */
 internal class PcmPlayback(
-    private val mode: VolumeMode,
     private val openAudio: () -> PluginAudio,
-    private val openMeter: (() -> OutputMeter)?,
     private val clock: () -> PlaybackClock.Sample,
     private val storedVolume: () -> Float,
     private val route: (Float?, Float) -> Unit,
-    private val onFailure: (Throwable) -> Unit,
+    private val nextStep: () -> VolumeStep,
     private val fallback: (Throwable) -> Unit,
 ) : AutoCloseable {
     @Volatile private var stopped = false
-    @Volatile private var outputScale = 1f
     private val outputLock = Any()
     private var output: PluginAudio? = null
     private val worker = Thread(::run, "amll-pcm-output").apply { isDaemon = true }
@@ -44,13 +41,7 @@ internal class PcmPlayback(
                     output = audio
                 }
                 try {
-                    // Endpoint enumeration can block for longer than the entire output buffer.
-                    val monitor = openMeter?.let {
-                        OutputMonitor(it, { !stopped }, { scale, _ ->
-                            outputScale = scale?.takeIf(Float::isFinite)?.coerceIn(0f, 1f) ?: 1f
-                        }, onFailure, OutputMeter::outputScale)
-                    }
-                    monitor.use { pump(audio) }
+                    pump(audio)
                 } finally {
                     synchronized(outputLock) { output = null }
                 }
@@ -63,7 +54,7 @@ internal class PcmPlayback(
     private fun pump(audio: PluginAudio) {
         val rate = audio.rate
         val channels = audio.channels
-        val gain = PcmGain(mode, rate, channels)
+        val gain = PcmGain(rate, channels, nextStep)
         // Keep device writes short even while the gain is held between steps.
         val samples = FloatArray((rate / 2000) * 8 * channels)
         val pcm = ByteArray(samples.size * 2)
@@ -114,7 +105,7 @@ internal class PcmPlayback(
                 exhausted = true
                 continue
             }
-            val level = gain.render(samples, count, pcm, outputScale)
+            val level = gain.render(samples, count, pcm)
             // File reads can finish after a seek, pause or teardown.
             val current = clock()
             if (stopped || current.playing != true || current.seekGeneration != generation || storedVolume() == 0f) continue
