@@ -9,6 +9,7 @@ import androidx.compose.ui.input.pointer.PointerEventType
 import androidx.compose.ui.input.pointer.PointerType
 import androidx.compose.ui.semantics.*
 import io.github.gaboron.amllspw.spectrum.DynamicVolume
+import io.github.gaboron.amllspw.spectrum.LoudnessEnvelope
 import io.github.gaboron.amllspw.spectrum.OutputMeter
 import io.github.gaboron.amllspw.spectrum.SpectrumFrame
 import io.github.gaboron.amllspw.spectrum.VolumeMode
@@ -36,19 +37,16 @@ internal fun verifyDynamicVolume() {
     stored = .92f
     repeat(120) { check(abs(advance(reference) - .5f) < .001f) }
     check(output == listOf(.5f, .5f)) { "Should reapply the fixed level only when the host changes volume" }
-    repeat(8) { advance(valley) }
+    repeat(30) { advance(valley) }
     repeat(8) {
         val before = output.last()
-        val first = advance(beat)
-        val second = advance(beat)
-        check(before > .64f && first < before - .14f && second < .43f) {
-            "Beat was smoothed away: $before -> $first -> $second"
-        }
-        repeat(3) { check(advance(valley) <= second) { "Fallback released a hit before it was visible" } }
-        repeat(6) { advance(valley) }
-        check(output.last() > .64f) { "Fallback missed the rebound between hits" }
+        repeat(2) { check(advance(beat) == before) }
+        repeat(27) { check(advance(valley) == before) }
+        val dip = advance(valley)
+        check(before > .64f && dip < .43f) { "Short beat lost between half-second steps" }
+        repeat(29) { check(advance(valley) == dip) }
+        check(advance(valley) > .64f)
     }
-    println("Dynamic volume: 60 Hz, 2-frame beats and 9-frame gaps, range ${output.min() * 100}–${output.max() * 100}%")
     check(session.accept(null, step) == null && output.last() == stored)
     for (invalid in listOf(toneDb(-80), toneDb(-18).copy(sampleRate = 5),
         SpectrumFrame(FloatArray(128) { Float.NaN }, 48000),
@@ -76,18 +74,17 @@ internal fun verifyDynamicVolume() {
 
 private fun verifyVolumeBeats() {
     val reference = 10.0.pow(-18.0 / 20).toFloat()
-    val output = DynamicVolume({ .38f }, {}) { throw it }
-    val session = checkNotNull(output.start())
+    // Detection stays fast even though the playback channel only changes twice a second.
+    val envelope = LoudnessEnvelope(VolumeMode.BALANCE)
     val bed = toneDb(-18)
     // A kick in a compressed mix changes the broadband level by less than 2 dB.
     val kick = toneDb(-18).apply { magnitudes[3] = .09f }
     val step = .008f
     val history = ArrayDeque(List(4) { .5f })
     fun tick(frame: SpectrumFrame?): Float {
-        if (frame != null) session.accept(frame, 2 * step)
+        if (frame != null) envelope.sample(frame, 2 * step)
         val gain = history.removeFirst() * 2
-        session.observe(reference * gain * gain, step)
-        return checkNotNull(session.level.value).also { history.addLast(it) }
+        return checkNotNull(envelope.feedback(reference * gain * gain, step)).also { history.addLast(it) }
     }
     repeat(20) { tick(bed) }
     repeat(6) {
@@ -105,12 +102,9 @@ private fun verifyVolumeBeats() {
     repeat(80) { tick(kick) }
     repeat(40) { check(tick(kick) in .495f.. .505f) { "Sustained bass kept retriggering the dip" } }
     // Output-only operation still holds a single loud sample, then respects mute immediately.
-    session.observe(reference * 3, step)
-    repeat(6) { session.observe(reference, step) }
-    check(checkNotNull(session.level.value) < .36f)
-    session.observe(0f, step)
-    check(session.level.value == null)
-    output.close()
+    envelope.feedback(reference * 3, step)
+    repeat(6) { check(checkNotNull(envelope.feedback(reference, step)) < .4f) }
+    check(envelope.feedback(0f, step) == null)
 }
 
 private fun verifyOutputFeedback() {
@@ -127,24 +121,26 @@ private fun verifyOutputFeedback() {
         return applied
     }
     check(abs(listen(reference) - .5f) < .001f)
+    repeat(62) { check(listen(reference / 4) == .5f) }
     val boost = listen(reference / 4)
+    repeat(61) { check(listen(reference * 2) == boost) }
     val cut = listen(reference * 2)
-    check(boost > .56f && cut < .48f) { "First sample didn't follow output changes: $boost, $cut" }
+    check(boost > .56f && cut < .48f)
     // Simulate a player whose volume has a quadratic response and a 32 ms output delay.
     val delayed = ArrayDeque(List(4) { .5f })
     fun settle(attenuation: Float): Float {
-        val levels = List(120) {
+        val levels = List(2500) {
             val gain = delayed.removeFirst() * 2
             listen(reference * gain * gain * attenuation).also { delayed.addLast(it) }
         }
-        val tail = levels.takeLast(20)
+        val tail = levels.takeLast(200)
         check(tail.max() - tail.min() < .003f) { "Feedback oscillated on a steady tone: $tail" }
         return levels.last()
     }
     val normal = settle(1f)
     val lower = settle(.25f)
     check(lower > normal + .1f && abs(settle(1f) - normal) < .002f)
-    println("Output feedback: fixed source, 12 dB attenuation, first 8 ms step=$boost, delayed response=$normal -> $lower")
+    println("Output feedback: fixed source, 12 dB attenuation, half-second steps $normal -> $lower")
     session.observe(0f, step)
     check(session.accept(unchangedSong, step) == null && writes.last() == .23f)
     session.observe(null, step)

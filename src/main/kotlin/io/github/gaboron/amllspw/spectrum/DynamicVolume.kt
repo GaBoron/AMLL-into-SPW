@@ -6,6 +6,33 @@ import kotlin.math.*
 
 internal enum class VolumeMode { BALANCE, GAIN }
 
+/** Keep the largest movement heard between steps, even if the beat ends before the next step. */
+internal class VolumeSteps {
+    private var current: Float? = null
+    private var candidate = .5f
+    private var elapsed = 0.0
+
+    fun reset() {
+        current = null
+        elapsed = 0.0
+    }
+
+    fun update(target: Float, seconds: Double): Float {
+        val held = current
+        if (held == null) {
+            current = target
+            candidate = target
+            return target
+        }
+        if (abs(target - held) >= abs(candidate - held)) candidate = target
+        elapsed += seconds.coerceAtLeast(0.0)
+        if (elapsed < .5) return held
+        elapsed %= .5
+        current = candidate
+        return candidate
+    }
+}
+
 /** The stored volume belongs to the user. Only the live playback channel receives corrections. */
 internal class DynamicVolume(
     private val readStored: () -> Float,
@@ -38,6 +65,7 @@ internal class DynamicVolume(
     // A retired session must neither write another frame nor restore over its successor.
     inner class Session(private val mode: VolumeMode) : AutoCloseable {
         private val envelope = LoudnessEnvelope(mode)
+        private val steps = VolumeSteps()
         private var monitor: OutputMonitor? = null
         private var player: PcmPlayback? = null
         private var live = false
@@ -81,7 +109,7 @@ internal class DynamicVolume(
             if (current !== this) return@synchronized
             if (peak == null && !live) return@synchronized
             live = peak != null
-            apply { audible -> envelope.feedback(peak.takeIf { audible }, seconds) }
+            apply(seconds) { audible -> envelope.feedback(peak.takeIf { audible }, seconds) }
         }
 
         fun accept(frame: SpectrumFrame?, seconds: Float): Float? = synchronized(this@DynamicVolume) {
@@ -89,18 +117,19 @@ internal class DynamicVolume(
             if (player != null) return level.value
             // The original signal identifies the hit even while feedback is compensating for it.
             val power = envelope.sample(frame, seconds)
-            if (!live) apply { audible -> envelope.fromSource(power.takeIf { audible }, seconds) }
+            if (!live) apply(seconds) { audible -> envelope.fromSource(power.takeIf { audible }, seconds) }
             level.value
         }
 
-        private inline fun apply(targetFor: (Boolean) -> Float?) {
+        private inline fun apply(seconds: Float, targetFor: (Boolean) -> Float?) {
             try {
                 val stored = storedVolume()
-                val target = targetFor(stored > 0f)
+                val target = targetFor(stored > 0f)?.let { steps.update(it, seconds.toDouble()) }
                 // A host shortcut can overwrite the live channel even on a steady note.
                 // Reassert the same target while always honoring mute.
                 val last = level.value
                 if (target == null) {
+                    steps.reset()
                     restore(stored)
                 } else if (last == null || stored != lastStored || target != last) {
                     playAt(target)

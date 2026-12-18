@@ -64,7 +64,7 @@ internal class PcmPlayback(
         val rate = audio.rate
         val channels = audio.channels
         val gain = PcmGain(mode, rate, channels)
-        // Group writes for the device only. Each group contains eight independent gain ramps.
+        // Keep device writes short even while the gain is held between steps.
         val samples = FloatArray((rate / 2000) * 8 * channels)
         val pcm = ByteArray(samples.size * 2)
         var generation: Long? = null

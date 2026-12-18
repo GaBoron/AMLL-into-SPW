@@ -27,24 +27,20 @@ private fun verifyWaveform(rate: Int, mode: VolumeMode) {
         return gain.render(input, input.size, pcm, scale)
     }
     fun sample(i: Int) = ((pcm[i * 2].toInt() and 255) or (pcm[i * 2 + 1].toInt() shl 8)) / 32767f
-    repeat(600) { block(reference) }
-    check(abs(block(reference) - .5f) < .002f)
-    repeat(4) {
-        val hit = block(.85f)
-        val rendered = sample(input.lastIndex - 1) / .85f
-        check(abs(rendered - hit) < .0001f && abs(sample(input.lastIndex) + rendered * .85f) < .0001f)
-        check(if (mode == VolumeMode.GAIN) rendered > .72f else rendered < .28f) {
-            "Missed first ${1000.0 * frames / rate} ms of $mode at $rate Hz: $rendered"
-        }
-        check(abs(sample(0)) in .36f.. .48f) { "Discontinuous attack on first sample" }
-        repeat(130) {
-            val held = block(reference)
-            check(if (mode == VolumeMode.GAIN) held > .7f else held < .3f)
-        }
-        repeat(390) { block(reference) }
-        check(abs(block(reference) - .5f) < .015f) { "Failed to rebound between beats" }
-    }
-    repeat(450) { block(reference, .25f) }
+    val ticks = ceil(rate * .5 / frames).toInt()
+    val initial = block(reference)
+    check(abs(initial - .5f) < .002f)
+    check(block(.85f) == initial)
+    repeat(ticks - 2) { check(block(reference) == initial) }
+    val hit = block(reference)
+    val applied = sample(input.lastIndex - 1) / reference
+    check(abs(applied - hit) < .0001f && abs(sample(input.lastIndex) + applied * reference) < .0001f)
+    check(if (mode == VolumeMode.GAIN) applied > .72f else applied < .28f)
+    check(abs(sample(0) / reference - initial) < .03f)
+    repeat(ticks - 2) { check(block(reference) == hit) }
+    repeat(3) { block(reference) }
+    check(abs(block(reference) - .5f) < .015f)
+    repeat(ticks + 1) { block(reference, .25f) }
     check(if (mode == VolumeMode.GAIN) block(reference, .25f) < .3f else block(reference, .25f) > .7f)
     check(block(reference, 0f) == 0f)
     check(block(reference, 0f) == 0f && pcm.all { it == 0.toByte() })
@@ -53,6 +49,7 @@ private fun verifyWaveform(rate: Int, mode: VolumeMode) {
     check(block(1f) in .08f.. .85f)
     // A late hit must not leak into the quiet part of the same device write.
     gain.reset()
+    repeat(ticks - 4) { block(reference) }
     val packet = FloatArray(frames * 8 * 2) { if (it < frames * 8) reference else .85f }
     val rendered = ByteArray(packet.size * 2)
     gain.render(packet, packet.size, rendered, 1f)
@@ -61,7 +58,7 @@ private fun verifyWaveform(rate: Int, mode: VolumeMode) {
     check(abs(left(frames * 4 - 1) / reference - .5f) < .001f)
     val afterHit = left(frames * 5 - 1) / .85f
     check(if (mode == VolumeMode.GAIN) afterHit > .72f else afterHit < .28f)
-    println("PCM $mode $rate Hz: stereo gain reached in $frames frames, hold and rebound passed")
+    println("PCM $mode $rate Hz: half-second hold and stereo ramp passed")
 }
 
 private fun verifyPluginTransport() {

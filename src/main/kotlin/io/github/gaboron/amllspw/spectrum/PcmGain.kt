@@ -5,6 +5,7 @@ import kotlin.math.*
 /** Linked channels keep the stereo image intact. Timing follows sample frames, never a JVM timer. */
 internal class PcmGain(mode: VolumeMode, private val rate: Int, private val channels: Int) {
     private val envelope = LoudnessEnvelope(mode)
+    private val steps = VolumeSteps()
     private val blockFrames = max(1, rate / 2000)
     private val decay = exp(-blockFrames / (.040 * rate))
     private val bassFilter = 1.0 - exp(-2 * PI * 150 / rate)
@@ -15,14 +16,14 @@ internal class PcmGain(mode: VolumeMode, private val rate: Int, private val chan
 
     fun reset() {
         envelope.reset()
+        steps.reset()
         previousPeak = 0.0
         previousBass = 0.0
         bass.fill(0.0)
         gain = .5f
     }
 
-    /** Render interleaved floats to signed little-endian PCM. A transient anywhere in
-     * a half-millisecond window affects that very window, including the first sample. */
+    /** Measure continuously, hold each audible setting for half a second and ramp only at changes. */
     fun render(samples: FloatArray, count: Int, output: ByteArray, scale: Float): Float {
         require(count in 1..samples.size && count % channels == 0 && output.size >= count * 2)
         var start = 0
@@ -50,10 +51,13 @@ internal class PcmGain(mode: VolumeMode, private val rate: Int, private val chan
             val fall = if (frames == blockFrames) decay else exp(-frames / (.040 * rate))
             previousPeak = max(peak, previousPeak * fall)
             previousBass = max(low, previousBass * fall)
-            val target = when {
-                scale <= 0f -> 0f
-                previousPeak < .0001 -> gain
-                else -> envelope.pcm(previousPeak * scale, strength, frames.toFloat() / rate)
+            val target = if (scale <= 0f) {
+                steps.reset()
+                0f
+            } else {
+                val detected = if (previousPeak < .0001) gain
+                    else envelope.pcm(previousPeak * scale, strength, frames.toFloat() / rate)
+                steps.update(detected, frames.toDouble() / rate)
             }
             // Ramp per frame, not per channel. The final frame reaches the new gain.
             val step = (target - gain) / frames
