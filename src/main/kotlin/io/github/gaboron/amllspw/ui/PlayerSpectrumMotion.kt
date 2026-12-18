@@ -8,6 +8,7 @@ import io.github.gaboron.amllspw.spectrum.DynamicVolume
 import io.github.gaboron.amllspw.spectrum.SpectrumAnalyzer
 import io.github.gaboron.amllspw.spectrum.SpectrumFrame
 import io.github.gaboron.amllspw.spectrum.SpectrumTargetBuffer
+import io.github.gaboron.amllspw.spectrum.VolumeMode
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -116,7 +117,7 @@ internal class PlayerSpectrumMotion(val bands: Int = 48) {
 @Composable
 internal fun rememberPlayerSpectrum(
     read: () -> SpectrumFrame?, onActive: () -> Unit, onIdle: () -> Unit, pageExpanded: Boolean, detectBass: Boolean,
-    dynamicVolume: DynamicVolume?, trackKey: String, playback: () -> PlaybackClock.Sample,
+    dynamicVolume: DynamicVolume?, volumeMode: VolumeMode?, trackKey: String, playback: () -> PlaybackClock.Sample,
 ): PlayerSpectrumMotion {
     val reader by rememberUpdatedState(read)
     val clock by rememberUpdatedState(playback)
@@ -128,8 +129,8 @@ internal fun rememberPlayerSpectrum(
         onActive()
         onDispose(onIdle)
     }
-    if (dynamicVolume != null && motion.volumeAttached) DisposableEffect(dynamicVolume, trackKey) {
-        motion.volumeSession = dynamicVolume.start { clock().playing == true }
+    if (dynamicVolume != null && volumeMode != null && motion.volumeAttached) DisposableEffect(dynamicVolume, volumeMode, trackKey) {
+        motion.volumeSession = dynamicVolume.start(volumeMode, trackKey) { clock() }
         onDispose {
             motion.volumeSession?.close()
             motion.volumeSession = null

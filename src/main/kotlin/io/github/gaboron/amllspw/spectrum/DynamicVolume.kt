@@ -1,25 +1,30 @@
 package io.github.gaboron.amllspw.spectrum
 
+import io.github.gaboron.amllspw.timeline.PlaybackClock
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlin.math.*
+
+internal enum class VolumeMode { BALANCE, GAIN }
 
 /** The stored volume belongs to the user. Only the live playback channel receives corrections. */
 internal class DynamicVolume(
     private val readStored: () -> Float,
     private val playAt: (Float) -> Unit,
     private val openMeter: (() -> OutputMeter)? = null,
+    private val openAudio: ((String) -> PluginAudio)? = null,
     private val onFailure: (Throwable) -> Unit,
 ) : AutoCloseable {
     private var current: Session? = null
     private var closed = false
 
     @Synchronized
-    fun start(playing: () -> Boolean = { true }): Session? {
+    fun start(mode: VolumeMode = VolumeMode.BALANCE, trackKey: String = "",
+        playback: () -> PlaybackClock.Sample = { PlaybackClock.Sample(0, true, 0, 1f) }): Session? {
         if (closed) return null
         current?.close()
-        return Session().also {
+        return Session(mode).also {
             current = it
-            it.monitor(playing)
+            it.startPlayback(trackKey, playback)
         }
     }
 
@@ -31,15 +36,44 @@ internal class DynamicVolume(
 
     // A meter or decoder read can finish after page dismissal, track switch or plugin unload.
     // A retired session must neither write another frame nor restore over its successor.
-    inner class Session : AutoCloseable {
-        private val envelope = LoudnessEnvelope()
+    inner class Session(private val mode: VolumeMode) : AutoCloseable {
+        private val envelope = LoudnessEnvelope(mode)
         private var monitor: OutputMonitor? = null
+        private var player: PcmPlayback? = null
         private var live = false
         val level = MutableStateFlow<Float?>(null)
         private var lastStored: Float? = null
 
-        internal fun monitor(playing: () -> Boolean) {
-            if (openMeter != null) monitor = OutputMonitor(openMeter, playing, ::observe, onFailure)
+        internal fun startPlayback(trackKey: String, playback: () -> PlaybackClock.Sample) {
+            fun fallback() {
+                if (openMeter != null) monitor = OutputMonitor(openMeter, { playback().playing == true }, ::observe, onFailure)
+            }
+            if (openAudio == null || trackKey.isEmpty()) return fallback()
+            val output = PcmPlayback(mode, { openAudio(trackKey) }, openMeter, playback, ::storedVolume,
+                ::routeAudio, onFailure) { error ->
+                synchronized(this@DynamicVolume) {
+                    if (current !== this) return@synchronized
+                    player = null
+                    restore(storedVolume())
+                    fallback()
+                    onFailure(error)
+                }
+            }
+            player = output
+            output.start()
+        }
+
+        // Mute only after decoding and opening the output succeeded. No host volume
+        // command is involved in a beat, a ramp, or a display update.
+        private fun routeAudio(gain: Float?, stored: Float) = synchronized(this@DynamicVolume) {
+            if (current !== this || player == null) return@synchronized
+            if (gain == null) {
+                restore(stored)
+            } else {
+                if (level.value == null || stored != lastStored) playAt(0f)
+                level.value = gain
+            }
+            lastStored = stored
         }
 
         // A real zero means silence or mute. Only an unavailable meter permits the FFT fallback.
@@ -52,6 +86,7 @@ internal class DynamicVolume(
 
         fun accept(frame: SpectrumFrame?, seconds: Float): Float? = synchronized(this@DynamicVolume) {
             if (current !== this) return null
+            if (player != null) return level.value
             // The original signal identifies the hit even while feedback is compensating for it.
             val power = envelope.sample(frame, seconds)
             if (!live) apply { audible -> envelope.fromSource(power.takeIf { audible }, seconds) }
@@ -91,14 +126,16 @@ internal class DynamicVolume(
                 if (current !== this) return
                 current = null
                 monitor?.close()
+                runCatching { player?.close() }.onFailure(onFailure)
                 if (level.value != null) runCatching { restore(storedVolume()) }.onFailure(onFailure)
             }
         }
     }
 }
 
-/** Prefer the output peak. Short-window FFT energy is the fallback when output metering is unavailable. */
-private class LoudnessEnvelope {
+/** Work in attenuation coordinates, then mirror the result around 50% for gain mode. */
+internal class LoudnessEnvelope(private val mode: VolumeMode) {
+    private val minimum = if (mode == VolumeMode.GAIN) .15 else .08
     private var volume: Double? = null
     private var previousPower = 0.0
     private var previousBass = 0.0
@@ -108,7 +145,7 @@ private class LoudnessEnvelope {
     private var beforeHit = 0.0
     private var ceiling = 1.0
 
-    private fun reset(): Float? {
+    fun reset(): Float? {
         volume = null
         previousTarget = null
         elapsed = RETRIGGER
@@ -128,8 +165,19 @@ private class LoudnessEnvelope {
         // This signal already includes our last gain. A softer slope than the source-only
         // curve prevents alternating cuts and boosts as delayed output reaches the meter.
         val errorDb = 20.0 * log10(peak.toDouble()) - REFERENCE_DB
-        val target = .08 + .77 / (1 + (5.0 / 6.0) * 10.0.pow(errorDb / 22.0))
+        // Mirroring live feedback reinforces a boost. Leave more headroom for the next beat.
+        val range = if (mode == VolumeMode.GAIN) 36.0 else 22.0
+        val target = .08 + .77 / (1 + (5.0 / 6.0) * 10.0.pow(errorDb / range))
         return follow(target, seconds, attack = .009, release = .018)
+    }
+
+    fun pcm(peak: Double, strength: Double, seconds: Float): Float {
+        // Predict the current block at the fixed 50% reference. Feeding a delayed copy of
+        // our own boost back into this path would make the next block boost itself again.
+        val errorDb = 20 * log10(max(peak * .5, .0001)) - REFERENCE_DB
+        val target = 1.0 / (1.0 + 10.0.pow(errorDb / 24.0))
+        onset = strength
+        return follow(target.coerceIn(minimum, .85), seconds, attack = 0.0, release = .018)
     }
 
     fun sample(frame: SpectrumFrame?, seconds: Float): Double? {
@@ -173,8 +221,9 @@ private class LoudnessEnvelope {
         return follow(target, seconds, attack = .024, release = .062)
     }
 
-    private fun follow(target: Double, seconds: Float, attack: Double, release: Double): Float {
-        val dt = seconds.coerceIn(.001f, .05f).toDouble()
+    private fun follow(requested: Double, seconds: Float, attack: Double, release: Double): Float {
+        val target = requested.coerceAtLeast(minimum)
+        val dt = seconds.coerceIn(.0001f, .05f).toDouble()
         val previous = volume ?: target
         elapsed += seconds.coerceAtLeast(0f)
         // A loud output transient can start the hold even before its FFT arrives.
@@ -188,7 +237,7 @@ private class LoudnessEnvelope {
         }
         val held = if (elapsed < HOLD) {
             val dip = beforeHit - min(.30, beforeHit * .5) * onset
-            ceiling = minOf(ceiling, target, dip.coerceAtLeast(.08))
+            ceiling = minOf(ceiling, target, dip.coerceAtLeast(minimum))
             ceiling
         } else target
         onset = 0.0
@@ -197,9 +246,9 @@ private class LoudnessEnvelope {
             elapsed < RETRIGGER -> .040
             else -> release
         }
-        val next = previous + (held - previous) * -expm1(-dt / response)
+        val next = if (response == 0.0) held else previous + (held - previous) * -expm1(-dt / response)
         volume = next
-        return next.toFloat()
+        return (if (mode == VolumeMode.GAIN) 1.0 - next else next).toFloat()
     }
 
     private companion object {

@@ -9,6 +9,7 @@ import io.github.gaboron.amllspw.ui.LyricFontWeight
 import io.github.gaboron.amllspw.ui.LyricTypography
 import io.github.gaboron.amllspw.ui.RenderOptions
 import io.github.gaboron.amllspw.lyrics.TranslationSelection
+import io.github.gaboron.amllspw.spectrum.VolumeMode
 import io.github.gaboron.amllspw.ui.CustomLyricFontLoader
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -18,6 +19,9 @@ import java.util.function.Consumer
 
 internal class AmllPreferences(private val manager: ConfigManager) : AutoCloseable {
     private val fontSettings = LyricFontSettings(manager)
+    private val volumeSwitches = VolumeSwitches { message ->
+        runCatching { WorkshopApi.ui.toast(message, WorkshopApi.Ui.ToastType.Warning) }
+    }
     private val mutable = MutableStateFlow(decode(manager.getConfig(FILE)))
     val options = mutable.asStateFlow()
     private val mutableQueueActualOrder = MutableStateFlow(false)
@@ -170,7 +174,7 @@ internal class AmllPreferences(private val manager: ConfigManager) : AutoCloseab
         flowMouseDisturbance = c.get("flow_mouse_disturbance", false),
         flowBassDisturbance = c.get("flow_bass_disturbance", false),
         coloredLyrics = c.get("colored_lyrics", false),
-        dynamicVolume = c.get("dynamic_volume", false),
+        volumeMode = volumeSwitches.select(c.get("dynamic_volume", false), c.get("loudness_gain", false)),
         rainbowLyrics = c.get("rainbow_lyrics", false),
         orbitLyrics = c.get("orbit_lyrics", false),
         hdrLyrics = c.get("hdr_lyrics", true),
@@ -181,5 +185,23 @@ internal class AmllPreferences(private val manager: ConfigManager) : AutoCloseab
         fun configureLog(config: ConfigHelper) = AmllLog.configure(config.get("log_level", "normal"))
         internal const val FILE = "amll.json"
         private const val QUEUE_ACTUAL_ORDER = "queue_actual_order"
+    }
+}
+
+/** A file watcher may report the same edit more than once. Warn once per conflict. */
+internal class VolumeSwitches(private val warn: (String) -> Unit) {
+    private var conflict = false
+
+    @Synchronized
+    fun select(balance: Boolean, gain: Boolean): VolumeMode? {
+        val previous = conflict
+        conflict = balance && gain
+        if (conflict && !previous) warn("谁让你都开的？")
+        return when {
+            conflict -> null
+            gain -> VolumeMode.GAIN
+            balance -> VolumeMode.BALANCE
+            else -> null
+        }
     }
 }

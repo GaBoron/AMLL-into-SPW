@@ -31,10 +31,10 @@ internal class WindowsSessionMeter : OutputMeter {
         private val volume = own(session.query(SESSION_VOLUME))
         private val endpoint = own(device.output(3, GUID(ENDPOINT_VOLUME), 23, null))
 
-        fun peak(): Float? {
+        fun read(includePeak: Boolean): Float? {
             if (control.intValue(3) != 1) return null // AudioSessionStateActive
             if (volume.intValue(6) != 0 || endpoint.intValue(15) != 0) return 0f
-            val peak = meter.floatValue(3) // IAudioMeterInformation::GetPeakValue
+            val peak = if (includePeak) meter.floatValue(3) else 1f // IAudioMeterInformation::GetPeakValue
             val sessionGain = volume.floatValue(4) // ISimpleAudioVolume::GetMasterVolume
             val deviceDb = endpoint.floatValue(8) // IAudioEndpointVolume::GetMasterVolumeLevel
             return peak * sessionGain * 10f.pow(deviceDb / 20f)
@@ -51,11 +51,14 @@ internal class WindowsSessionMeter : OutputMeter {
         return scalar.value
     }
 
-    override fun peak(): Float? {
+    override fun peak(): Float? = read(includePeak = true)
+    override fun outputScale(): Float? = read(includePeak = false)
+
+    private fun read(includePeak: Boolean): Float? {
         if (source == null && System.nanoTime() - retryAt < 0L) return null
         val active = source ?: connect()?.also { source = it }
         try {
-            active?.peak()?.let { return it }
+            active?.read(includePeak)?.let { return it }
         } catch (_: IllegalStateException) {
             // Device removal can invalidate an existing session before its state changes.
         }

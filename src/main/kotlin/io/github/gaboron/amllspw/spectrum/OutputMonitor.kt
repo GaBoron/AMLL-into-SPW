@@ -3,6 +3,8 @@ package io.github.gaboron.amllspw.spectrum
 internal interface OutputMeter : AutoCloseable {
     /** Null when no session is available. Zero is a valid silent sample. */
     fun peak(): Float?
+    /** Session and endpoint gain, without a delayed sample of our own rendered PCM. */
+    fun outputScale(): Float? = null
 }
 
 /** Keep COM activation, reads and release on the same thread, independent of UI and decoder latency. */
@@ -11,6 +13,7 @@ internal class OutputMonitor(
     playing: () -> Boolean,
     accept: (Float?, Float) -> Unit,
     onFailure: (Throwable) -> Unit,
+    read: (OutputMeter) -> Float? = OutputMeter::peak,
 ) : AutoCloseable {
     @Volatile private var stopped = false
 
@@ -20,7 +23,7 @@ internal class OutputMonitor(
                 var previous = System.nanoTime()
                 while (!stopped) {
                     val active = playing()
-                    val peak = if (active) meter.peak() else 0f
+                    val peak = if (active) read(meter) else 0f
                     val now = System.nanoTime()
                     if (!stopped) accept(peak, (now - previous) / 1_000_000_000f)
                     previous = now

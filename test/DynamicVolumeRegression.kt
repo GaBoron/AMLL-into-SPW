@@ -11,6 +11,8 @@ import androidx.compose.ui.semantics.*
 import io.github.gaboron.amllspw.spectrum.DynamicVolume
 import io.github.gaboron.amllspw.spectrum.OutputMeter
 import io.github.gaboron.amllspw.spectrum.SpectrumFrame
+import io.github.gaboron.amllspw.spectrum.VolumeMode
+import io.github.gaboron.amllspw.host.VolumeSwitches
 import io.github.gaboron.amllspw.timeline.PlaybackClock
 import io.github.gaboron.amllspw.ui.*
 import java.util.concurrent.atomic.AtomicReference
@@ -67,6 +69,7 @@ internal fun verifyDynamicVolume() {
     check(next.accept(valley, step) == null && output.last() == stored && volume.start() == null)
     verifyOutputFeedback()
     verifyVolumeBeats()
+    verifyPluginAudio()
     verifyVolumePage(null)
     verifyVolumePage(OriginalSettings(staticBackground = true, background = OriginalBackground.SOLID))
 }
@@ -155,7 +158,9 @@ private fun verifyOutputFeedback() {
 private fun verifyVolumePage(original: OriginalSettings?) {
     val stored = .39f
     val playing = AtomicReference<SpectrumFrame?>(toneDb(-24))
-    val active = mutableStateOf(false)
+    val warnings = mutableListOf<String>()
+    val switches = VolumeSwitches { warnings.add(it) }
+    val active = mutableStateOf(switches.select(false, false))
     val expanded = mutableStateOf(true)
     val external = mutableStateOf(false)
     val live = AtomicReference(stored)
@@ -169,7 +174,7 @@ private fun verifyVolumePage(original: OriginalSettings?) {
     }) { throw it }
     val scene = ImageComposeScene(width = 900, height = 540) {
         PlayerPage(LyricsPresentation(trackKey = "test|song", durationMs = 45000, externalPlayback = external.value),
-            RenderOptions(dynamicVolume = active.value, reducedMotion = true).forSession(original), Modifier,
+            RenderOptions(volumeMode = active.value, reducedMotion = true).forSession(original), Modifier,
             onPlayback = { PlaybackClock.Sample(2000, playing.get() != null, 0, 1f) },
             onTransport = {}, onSeek = {}, readVolume = { stored }, onVolume = { error("Manual volume change") },
             readSpectrum = playing::get, dynamicVolume = volume, pageExpanded = expanded.value, lyrics = {})
@@ -205,7 +210,7 @@ private fun verifyVolumePage(original: OriginalSettings?) {
         }
         render()
         check(bubble() == null && slider().config.contains(SemanticsActions.SetProgress))
-        active.value = true
+        active.value = switches.select(true, false)
         val right = expectLevel(.68f.. .73f)
         check(!slider().config.contains(SemanticsActions.SetProgress))
         measured.set(.7f)
@@ -235,10 +240,22 @@ private fun verifyVolumePage(original: OriginalSettings?) {
         waitFor { live.get() == stored && bubble() == null && slider().config.contains(SemanticsActions.SetProgress) }
         external.value = false
         expectLevel(.84f.. .85f)
-        active.value = false
-        waitFor { live.get() == stored && bubble() == null && slider().config.contains(SemanticsActions.SetProgress) }
-        active.value = true
+        active.value = switches.select(false, true)
+        check(active.value == VolumeMode.GAIN)
+        expectLevel(.14f.. .16f)
+        check(!slider().config.contains(SemanticsActions.SetProgress))
+        playing.set(toneDb(0))
         expectLevel(.84f.. .85f)
+        repeat(3) { active.value = switches.select(true, true) }
+        check(warnings == listOf("谁让你都开的？"))
+        waitFor { live.get() == stored && bubble() == null && slider().config.contains(SemanticsActions.SetProgress) }
+        active.value = switches.select(true, false)
+        expectLevel(.08f.. .09f)
+        active.value = switches.select(false, false)
+        waitFor { live.get() == stored && bubble() == null && slider().config.contains(SemanticsActions.SetProgress) }
+        active.value = switches.select(false, true)
+        expectLevel(.84f.. .85f)
+        check(switches.select(true, true) == null && warnings.size == 2)
     } finally {
         scene.close()
     }
