@@ -7,27 +7,59 @@ import java.util.concurrent.atomic.AtomicReference
 import kotlin.math.*
 
 internal fun verifyPluginAudio() {
+    verifyBeats()
     for (rate in listOf(44100, 48000, 96000, 192000)) verifyWaveform(rate)
     verifyPluginTransport()
 }
 
+private fun verifyBeats() {
+    val rate = 44100
+    val startMs = 12345L
+    val period = 60000.0 / 128
+    val offset = 137.0
+    var frame = 0L
+    val grid = checkNotNull(BeatDetector.detect(rate, 2, startMs) { samples ->
+        for (i in samples.indices step 2) {
+            val ms = frame++ * 1000.0 / rate - offset
+            val age = ms % period
+            val kick = if (ms >= 0 && age < 80) sin(age * .4) * exp(-age / 18) else 0.0
+            samples[i] = kick.toFloat()
+            samples[i + 1] = -samples[i]
+        }
+        samples.size
+    })
+    check(abs(grid.periodMs - period) < 1.0)
+    val phase = (grid.anchorMs - startMs - offset) / period
+    check(abs(phase - round(phase)) * period < 8)
+    check(BeatDetector.detect(rate, 1, 0) { it.size } == null)
+
+    val exact = BeatGrid(60000.0 / 137, 207.5)
+    var last = 0L
+    repeat(10000) { index ->
+        last = exact.nextFrame(last, rate)
+        check(last == ((exact.anchorMs + index * exact.periodMs) * rate / 1000).roundToLong())
+    }
+}
+
 private fun verifyWaveform(rate: Int) {
-    val steps = ArrayDeque(listOf(VolumeStep(0, 500), VolumeStep(100, 1000), VolumeStep(25, 650)))
+    val steps = ArrayDeque(listOf(0f, 1f, .25f))
     val gain = PcmGain(rate, 2, steps::removeFirst)
-    val input = FloatArray(2 * (rate / 2 + rate + 2 * (rate / 2000))) { if (it % 2 == 0) .8f else -.8f }
+    val grid = BeatGrid(60000.0 / 127, 7300.0)
+    gain.reset(7100)
+    val up = rate / 5
+    val down = up + (rate * grid.periodMs / 1000).roundToInt()
+    val input = FloatArray(2 * (down + 2 * (rate / 2000))) { if (it % 2 == 0) .8f else -.8f }
     val pcm = ByteArray(input.size * 2)
     // Vary packet alignment so both boundaries land inside device writes.
     var offset = 0
     val packet = ByteArray(317 * 4)
     while (offset < input.size) {
         val count = min(317 * 2, input.size - offset)
-        gain.render(input, count, packet)
+        gain.render(input, count, packet, grid)
         packet.copyInto(pcm, offset * 2, 0, count * 2)
         offset += count
     }
     fun sample(i: Int) = ((pcm[i * 2].toInt() and 255) or (pcm[i * 2 + 1].toInt() shl 8)) / 32767f
-    val up = rate / 2
-    val down = up + rate
     val ramp = rate / 2000
     check(sample(2 * (up - 1)) == 0f)
     check(sample(2 * up) in 0f.. .05f)
@@ -73,7 +105,7 @@ private fun verifyPluginTransport() {
             Thread.sleep(2)
         }
     }
-    val owner = DynamicVolume(stored::get, { writes.add(it) }, openAudio = { audio }, nextStep = { VolumeStep(80, 750) }) { errors.add(it) }
+    val owner = DynamicVolume(stored::get, { writes.add(it) }, openAudio = { audio }, nextPercent = { 80 }) { errors.add(it) }
     val session = checkNotNull(owner.start("id|test.wav", position::get))
     try {
         await { audio.packets >= 32 }
@@ -96,7 +128,7 @@ private fun verifyPluginTransport() {
     await { audio.closed }
     check(audio.flushed && writes.last() == .36f && errors.isEmpty())
     val failed = DynamicVolume(stored::get, { writes.add(it) },
-        openAudio = { error("No output line") }, nextStep = { VolumeStep(79, 600) }) { errors.add(it) }
+        openAudio = { error("No output line") }, nextPercent = { 79 }) { errors.add(it) }
     failed.use {
         val fallback = checkNotNull(it.start("id|test.wav", position::get))
         await { errors.isNotEmpty() }

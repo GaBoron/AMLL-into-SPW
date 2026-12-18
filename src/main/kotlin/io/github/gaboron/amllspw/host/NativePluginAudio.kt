@@ -1,6 +1,8 @@
 package io.github.gaboron.amllspw.host
 
 import io.github.gaboron.amllspw.interop.localMediaPath
+import io.github.gaboron.amllspw.spectrum.BeatDetector
+import io.github.gaboron.amllspw.spectrum.BeatGrid
 import io.github.gaboron.amllspw.spectrum.PluginAudio
 import javax.sound.sampled.AudioFormat
 import javax.sound.sampled.AudioSystem
@@ -46,6 +48,18 @@ internal class NativePluginAudio private constructor(
     }
 
     companion object {
+        // Seeking ahead for tempo analysis must never move the live output decoder.
+        fun detectBeats(loader: ClassLoader, trackKey: String, positionMs: Long): BeatGrid? {
+            val path = localMediaPath(trackKey.substringAfterLast('|', "")) ?: return null
+            if (!path.isAbsolute) return null
+            val startMs = (positionMs - 3000).coerceAtLeast(0)
+            return NativeAudioDecoder(loader).use { decoder ->
+                if (!decoder.open(path.toString()) || decoder.sampleRate !in 8000..384000 ||
+                    decoder.channels !in 1..8 || !decoder.seekTo(startMs / 1000.0)) return null
+                BeatDetector.detect(decoder.sampleRate, decoder.channels, startMs, decoder::readPcm)
+            }
+        }
+
         fun open(loader: ClassLoader, trackKey: String, speed: () -> Float): NativePluginAudio {
             val path = localMediaPath(trackKey.substringAfterLast('|', ""))
             require(path != null && path.isAbsolute) { "仅支持本地歌曲" }

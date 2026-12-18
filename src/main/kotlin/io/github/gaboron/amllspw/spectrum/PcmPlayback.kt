@@ -21,7 +21,8 @@ internal class PcmPlayback(
     private val clock: () -> PlaybackClock.Sample,
     private val storedVolume: () -> Float,
     private val route: (Float?, Float) -> Unit,
-    private val nextStep: () -> VolumeStep,
+    private val nextLevel: () -> Float,
+    private val beats: () -> BeatGrid,
     private val fallback: (Throwable) -> Unit,
 ) : AutoCloseable {
     @Volatile private var stopped = false
@@ -54,7 +55,11 @@ internal class PcmPlayback(
     private fun pump(audio: PluginAudio) {
         val rate = audio.rate
         val channels = audio.channels
-        val gain = PcmGain(rate, channels, nextStep)
+        val gain = PcmGain(rate, channels, nextLevel)
+        // Allow one display refresh for Compose to start the rail and bubble animation.
+        val displayLead = rate / 60
+        var displayed = 0f
+        var pending: Float? = null
         // Keep device writes short even while the gain is held between steps.
         val samples = FloatArray((rate / 2000) * 8 * channels)
         val pcm = ByteArray(samples.size * 2)
@@ -77,7 +82,8 @@ internal class PcmPlayback(
             }
             val now = System.nanoTime()
             val queued = audio.queuedFrames
-            val position = origin + (submitted - queued) * 1000 / rate
+            val heard = submitted - queued
+            val position = origin + heard * 1000 / rate
             val seek = generation != sample.seekGeneration
             if (seek || !exhausted && abs(position - sample.positionMs) > 100 && submitted > 0) {
                 synchronized(outputLock) { audio.discard() }
@@ -87,7 +93,15 @@ internal class PcmPlayback(
                 submitted = 0
                 if (seek) lastWrite = now
                 exhausted = false
-                gain.reset()
+                pending = null
+                gain.reset(origin)
+            }
+            // The music and gain share a sample clock. Only the display needs
+            // compensation for decoded frames still in the device queue.
+            if (pending != null && heard + displayLead >= gain.changeFrame) {
+                displayed = pending
+                pending = null
+                route(displayed, stored)
             }
             if (exhausted) {
                 if (queued == 0 || now - lastWrite > 100_000_000L) route(null, stored)
@@ -105,11 +119,16 @@ internal class PcmPlayback(
                 exhausted = true
                 continue
             }
-            val level = gain.render(samples, count, pcm)
+            val level = gain.render(samples, count, pcm, beats())
             // File reads can finish after a seek, pause or teardown.
             val current = clock()
             if (stopped || current.playing != true || current.seekGeneration != generation || storedVolume() == 0f) continue
-            route(level, stored)
+            if (submitted == 0L || heard + displayLead >= gain.changeFrame) {
+                displayed = level
+            } else {
+                pending = level
+            }
+            route(displayed, stored)
             synchronized(outputLock) {
                 if (stopped) return
                 audio.write(pcm, count * 2)

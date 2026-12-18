@@ -9,51 +9,60 @@ import androidx.compose.ui.input.pointer.PointerEventType
 import androidx.compose.ui.input.pointer.PointerType
 import androidx.compose.ui.semantics.*
 import io.github.gaboron.amllspw.spectrum.DynamicVolume
-import io.github.gaboron.amllspw.spectrum.VolumeStep
+import io.github.gaboron.amllspw.spectrum.nextVolumePercent
 import io.github.gaboron.amllspw.timeline.PlaybackClock
 import io.github.gaboron.amllspw.ui.*
 import java.util.concurrent.atomic.AtomicReference
 import kotlin.math.*
 
 internal fun verifyDynamicVolume() {
+    for (previous in 0..100) {
+        repeat(100) {
+            val next = nextVolumePercent(previous)
+            check(next in 0..100 && abs(next - previous) >= 20)
+        }
+    }
+    var position = 0L
     var stored = .12f
     var playing = true
     val writes = mutableListOf<Float>()
-    val steps = ArrayDeque(listOf(
-        VolumeStep(0, 500), VolumeStep(100, 1000), VolumeStep(26, 740), VolumeStep(84, 700), VolumeStep(45, 820),
-    ))
-    val volume = DynamicVolume({ stored }, { writes += it }, nextStep = steps::removeFirst) { throw it }
-    fun start() = volume.start("id|song") { PlaybackClock.Sample(0, playing, 0, 1f) }
+    val steps = ArrayDeque(listOf(0, 100, 26, 84, 45))
+    val volume = DynamicVolume({ stored }, { writes += it }, nextPercent = { steps.removeFirst() }) { throw it }
+    fun start() = volume.start("id|song") { PlaybackClock.Sample(position, playing, 0, 1f) }
     val session = checkNotNull(start())
-    session.tick(0L)
+    fun tick(ms: Long) {
+        position = ms
+        session.tick()
+    }
+    tick(0)
     check(session.level.value == 0f && writes.single() == 0f)
-    session.tick(499_999_999L)
+    tick(499)
     check(writes.size == 1)
-    session.tick(500_000_000L)
+    tick(500)
     check(session.level.value == 1f && writes.last() == 1f)
     stored = .92f
-    session.tick(1_499_999_999L)
+    tick(999)
     check(writes == listOf(0f, 1f, 1f))
-    session.tick(1_500_000_000L)
+    tick(1000)
     check(writes.last() == .26f)
     playing = false
-    session.tick(1_510_000_000L)
+    tick(1510)
     check(session.level.value == null && writes.last() == stored)
     playing = true
     stored = 0f
-    session.tick(2_000_000_000L)
+    tick(2000)
     check(session.level.value == null && steps.size == 2)
     stored = .43f
-    session.tick(2_010_000_000L)
+    tick(2010)
     check(writes.last() == .84f)
     val next = checkNotNull(start())
     check(writes.last() == stored)
-    next.tick(0L)
+    next.tick()
     session.close()
-    session.tick(4_000_000_000L)
+    tick(4000)
     check(writes.last() == .45f)
     volume.close()
-    next.tick(5_000_000_000L)
+    next.tick()
     check(writes.last() == stored && start() == null)
     verifyPluginAudio()
     verifyVolumePage(null)
@@ -69,11 +78,12 @@ private fun verifyVolumePage(original: OriginalSettings?) {
     val external = mutableStateOf(false)
     val live = AtomicReference(stored)
     val percent = AtomicReference(100)
-    val volume = DynamicVolume({ stored }, live::set, nextStep = { VolumeStep(percent.get(), 500) }) { throw it }
+    val position = AtomicReference(2000L)
+    val volume = DynamicVolume({ stored }, live::set, nextPercent = { percent.get() }) { throw it }
     val scene = ImageComposeScene(width = 900, height = 540) {
         PlayerPage(LyricsPresentation(trackKey = "test|song", durationMs = 45000, externalPlayback = external.value),
             RenderOptions(dynamicVolume = active.value, reducedMotion = true).forSession(original), Modifier,
-            onPlayback = { PlaybackClock.Sample(2000, playing.value, 0, 1f) },
+            onPlayback = { PlaybackClock.Sample(position.get(), playing.value, 0, 1f) },
             onTransport = {}, onSeek = {}, readVolume = { stored }, onVolume = { error("Manual volume change") },
             readSpectrum = { null }, dynamicVolume = volume, pageExpanded = expanded.value, lyrics = {})
     }
@@ -116,6 +126,7 @@ private fun verifyVolumePage(original: OriginalSettings?) {
         scene.sendPointerEvent(PointerEventType.Move, Offset(rail.left, rail.center.y), type = PointerType.Touch)
         scene.sendPointerEvent(PointerEventType.Release, rail.center, type = PointerType.Touch)
         percent.set(0)
+        position.set(2500L)
         val left = expectLevel(0f..0f)
         check(right - left > rail.width * .5f)
         playing.value = false
