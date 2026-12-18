@@ -92,6 +92,7 @@ internal fun NativeLyricsSurface(presentation: LyricsPresentation, options: Rend
     val lyricColor = foregroundColor ?: if (options.coloredLyrics) Color(presentation.lyricColor) else Color.White
     val glowColor = if (adaptiveInk) lyricColor
         else if (options.coloredLyrics) Color(presentation.lyricGlowColor) else Color.White
+    val darkInk = options.rainbowLyrics && adaptiveInk && lyricColor.luminance() < .5f
     var canvasSize by remember { mutableStateOf(IntSize.Zero) }
     val canvasWidth = canvasSize.width.toFloat()
     val layoutWidth = lyricLayoutWidth(canvasWidth, horizontalPaddingDp?.let { it * density.density })
@@ -217,7 +218,7 @@ internal fun NativeLyricsSurface(presentation: LyricsPresentation, options: Rend
         val hits = mutableListOf<ViewportMotion.Hit>()
         val clearBlur = manual || !options.blur || options.reducedMotion
         val blurFocus = if (viewport.footer.focused) groups.size else frame.focus
-        painter.beginFrame()
+        painter.beginFrame(options.rainbowLyrics, if (playing == false) 0f else dt)
         withLyricViewportFade {
             for (index in viewport.drawRange) {
                 val group = groups[index]
@@ -259,8 +260,8 @@ internal fun NativeLyricsSurface(presentation: LyricsPresentation, options: Rend
                         scale(scale, scale, pivot)
                     }) {
                         val content = lyricRowContent(layers, index, voiceIndex)
-                        withLyricRowTransitionClip(layers.size > 1, rowHeight, row.emPx * 1.5f) {
-                            with(painter) {
+                        with(painter) {
+                            paintRow(row, rowHeight, layers.size > 1, lyricColor, glowColor, darkInk) { ink, glow ->
                                 layers.forEachIndexed { layerIndex, layer ->
                                     val layout = layer.groups[index].rows[voiceIndex]
                                     val top = content.baseline - layout.rubyHeight - layout.main.firstBaseline
@@ -268,14 +269,14 @@ internal fun NativeLyricsSurface(presentation: LyricsPresentation, options: Rend
                                         rowViewport.right, rowViewport.bottom - top)
                                     translate(top = top) {
                                         paintLine(layout, position, layerOptions[layerIndex],
-                                            voice.highlight.value, lyricColor, voice.blur.radius, viewport,
-                                            rowOpacity * layer.opacity, glowColor = glowColor, adaptiveInk = adaptiveInk)
+                                            voice.highlight.value, ink, voice.blur.radius, viewport,
+                                            rowOpacity * layer.opacity, glowColor = glow, adaptiveInk = adaptiveInk)
                                     }
                                 }
                                 for (auxiliary in content.auxiliary) {
                                     paintAuxiliary(auxiliary.layout, auxiliary.top, auxiliary.height, row.emPx, voice.highlight.value,
-                                        lyricColor, voice.blur.radius, rowViewport, rowOpacity * auxiliary.opacity,
-                                        options.coloredLyrics, adaptiveInk)
+                                        ink, voice.blur.radius, rowViewport, rowOpacity * auxiliary.opacity,
+                                        options.usesColoredInk, adaptiveInk)
                                 }
                             }
                         }

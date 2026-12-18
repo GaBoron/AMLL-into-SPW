@@ -13,13 +13,34 @@ internal class LyricLinePainter(private val measurer: TextMeasurer) : AutoClosea
     private val textBlur = LyricTextBlur()
     private val words = WordHighlightPainter()
     private val ruby = LyricRubyPainter()
+    private var rainbow: RainbowLyrics? = null
+
+    fun beginFrame(rainbowLyrics: Boolean, dt: Float) {
+        textBlur.beginFrame()
+        if (rainbowLyrics) {
+            val effect = rainbow ?: RainbowLyrics().also { rainbow = it }
+            effect.advance(dt)
+        } else if (rainbow != null) {
+            rainbow?.close()
+            rainbow = null
+        }
+    }
+
+    fun DrawScope.paintRow(row: LineLayout, height: Float, changing: Boolean, color: Color, glow: Color,
+        darkInk: Boolean, content: DrawScope.(Color, Color) -> Unit) {
+        withLyricRowTransitionClip(changing, height, row.emPx * 1.5f) {
+            val effect = rainbow
+            if (effect == null) content(color, glow)
+            else effect.paintRow(this, row, height, darkInk) { content(Color.White, Color.White) }
+        }
+    }
 
     fun DrawScope.paintLine(layout: LineLayout, positionMs: Long, options: RenderOptions,
         highlight: Float, color: Color, blurRadius: Float, viewport: SkiaRect? = null, opacity: Float = 1f,
         glowColor: Color = color, adaptiveInk: Boolean = false) {
         if (opacity <= 0f) return
         with(textBlur) {
-            val contrast = if (options.coloredLyrics && !adaptiveInk) layout.emPx else 0f
+            val contrast = if (options.usesColoredInk && !adaptiveInk) layout.emPx else 0f
             if (highlight > 0f) {
                 // Moving words use one native effect layer; their changing shapes
                 // never trigger a CPU mask capture or convolution on the UI thread.
@@ -85,11 +106,11 @@ internal class LyricLinePainter(private val measurer: TextMeasurer) : AutoClosea
         }
     }
 
-    fun beginFrame() = textBlur.beginFrame()
     fun clearTextCache() { words.clearTextCache(); ruby.clear(); textBlur.clear() }
     override fun close() {
         if (closed) return
         closed = true
+        rainbow?.close()
         words.close()
         ruby.close()
         textBlur.close()

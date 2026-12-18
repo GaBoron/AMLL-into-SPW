@@ -147,6 +147,16 @@
       ]
     },
     {
+      "title": "彩蛋功能",
+      "config": "amll.json",
+      "preferences": [
+        {
+          "type": "switch", "key": "rainbow_lyrics", "title": "彩虹歌词", "default_value": false,
+          "summary": "播放时，彩虹沿歌词、翻译和注音流动。优先于「彩色歌词」和「减少动态效果」，关闭后恢复原配色。"
+        }
+      ]
+    },
+    {
       "title": "日志与诊断",
       "config": "amll.json",
       "preferences": [

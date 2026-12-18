@@ -14,6 +14,7 @@ import androidx.compose.ui.ImageComposeScene
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.input.pointer.PointerEventType
 import androidx.compose.ui.unit.dp
 import com.kyant.backdrop.backdrops.rememberLayerBackdrop
@@ -35,11 +36,69 @@ import org.jetbrains.skia.Bitmap
 
 internal fun verifyPlayerFirstRender() {
     verifyLyricReflow()
+    verifyRainbowLyrics()
     warmPlayerWindow()
     warmPlayerGlass()
     verifyFirstLyricsAndIcons()
     verifyLiveGlassBackdrop()
-    println("Player first render: background lyric layout, shared SVG tint and live backdrop passed")
+    println("Player first render: background lyric layout, rainbow motion, shared SVG tint and live backdrop passed")
+}
+
+@OptIn(ExperimentalComposeUiApi::class)
+private fun verifyRainbowLyrics() {
+    val line = LyricLine(0, 20_000, listOf(LyricWord("MMMMMMMMMM", 0, 500), LyricWord("MM", 15_000, 20_000)),
+        translation = "A second row of color")
+    val song = LyricsPresentation(trackKey = "rainbow", lyricColor = 0xff00ff00.toInt(),
+        document = LyricDocument(listOf(line), LyricDocument.Origin.TTML))
+    val options = mutableStateOf(RenderOptions(coloredLyrics = true, reducedMotion = true,
+        hideFooter = true, typography = LyricTypography(fontSizeSp = 36)))
+    val foreground = mutableStateOf<Color?>(null)
+    var playing = true
+    val scene = ImageComposeScene(width = 560, height = 280) {
+        NativeLyricsSurface(song, options.value, Modifier.fillMaxSize(), { 2_000L }, {}, true,
+            onPlaying = { playing }, foregroundColor = foreground.value, adaptiveInk = foreground.value != null)
+    }
+    try {
+        var time = 0L
+        fun frame() = scene.render(time.also { time += 50_000_000L }).use { Bitmap.makeFromImage(it) }
+        val deadline = System.nanoTime() + 5_000_000_000L
+        val samples = mutableListOf<Pair<Int, Int>>()
+        while (samples.isEmpty()) {
+            frame().use { pixels ->
+                for (y in 0 until pixels.height step 3) for (x in 0 until pixels.width step 3) {
+                    if (pixels.getColor(x, y) == song.lyricColor) samples.add(x to y)
+                }
+            }
+            check(System.nanoTime() < deadline) { "Missing cover-colored lyric" }
+            Thread.sleep(5)
+        }
+        fun colors() = frame().use { pixels -> samples.map { (x, y) -> pixels.getColor(x, y) } }
+        fun hasSpectrum(ink: List<Int>): Boolean {
+            val colors = ink.map { Color(it) }
+            return colors.any { it.red > maxOf(it.green, it.blue) + .08f } &&
+                colors.any { it.green > maxOf(it.red, it.blue) + .08f } &&
+                colors.any { it.blue > maxOf(it.red, it.green) + .08f }
+        }
+        options.value = options.value.copy(rainbowLyrics = true)
+        val start = colors()
+        check(hasSpectrum(start)) { "Rainbow must override cover color within a single line" }
+        repeat(9) { frame().close() }
+        val moved = colors()
+        check(start.indices.count { start[it] != moved[it] } > start.size * .9) {
+            "Colors must move even with reduced motion and stable karaoke timing"
+        }
+        playing = false
+        val still = colors()
+        check(still == colors()) { "Paused lyrics changed hue" }
+        foreground.value = Color.Black
+        val dark = colors()
+        check(hasSpectrum(dark) && dark.all { Color(it).luminance() < .5f }) {
+            "A light backdrop needs a dark rainbow instead of the adaptive foreground"
+        }
+        foreground.value = null
+        options.value = options.value.copy(rainbowLyrics = false)
+        check(colors().all { it == song.lyricColor }) { "Disabling the effect lost the cover color" }
+    } finally { scene.close() }
 }
 
 @OptIn(ExperimentalComposeUiApi::class)

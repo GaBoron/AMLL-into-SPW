@@ -42,7 +42,7 @@ internal class WordHighlightPainter : AutoCloseable {
         val texture = atlas.get(layout, this)
         // Even short emphasized notes must retain a stronger peak than their resting halo.
         val bloomOpacity = when {
-            !options.coloredLyrics -> 0f
+            !options.usesColoredInk -> 0f
             region.animation.peakGlow > 0f -> minOf(BLOOM_OPACITY, region.animation.peakGlow * .2f)
             else -> BLOOM_OPACITY
         }
@@ -83,7 +83,7 @@ internal class WordHighlightPainter : AutoCloseable {
                         val emphasis = if (bloom > 0f) (animation.glow / bloom).coerceIn(0f, 1f) else 1f
                         val radiusEm = BLOOM_RADIUS_EM + (animation.blurEm - BLOOM_RADIUS_EM) * emphasis
                         val radius = (radiusEm * layout.emPx).roundToInt().coerceIn(1, 24)
-                        paintGlowLayers(texture, source, target, strength * highlight * opacity, radius, options.coloredLyrics)
+                        paintGlowLayers(texture, source, target, strength * highlight * opacity, radius, options.usesColoredInk)
                     }
                 }
                 imagePaint.alpha = (unsungOpacity * opacity * 255).roundToInt()
@@ -112,7 +112,7 @@ internal class WordHighlightPainter : AutoCloseable {
     }
 
     fun DrawScope.paintBloom(layout: LineLayout, highlight: Float, options: RenderOptions, color: Color) {
-        if (!options.coloredLyrics || !options.glow || options.reducedMotion || highlight <= .001f) return
+        if (!options.usesColoredInk || !options.glow || options.reducedMotion || highlight <= .001f) return
         updateGlowTint(color.toArgb())
         val texture = atlas.get(layout, this)
         val padding = texture.padding
@@ -129,7 +129,7 @@ internal class WordHighlightPainter : AutoCloseable {
             paintGlow(texture, source, target, opacity, radius)
             return
         }
-        // A broad colored halo carries the artwork hue; the tighter halo adds brightness
+        // A broad colored halo carries the lyric hue; the tighter halo adds brightness
         // around the ink. Both reuse white cached masks and are tinted only at draw time.
         paintGlow(texture, source, target, opacity * .65f, (radius * 1.4f).roundToInt().coerceIn(1, 32))
         paintGlow(texture, source, target, opacity * .8f, (radius * .65f).roundToInt().coerceAtLeast(1))

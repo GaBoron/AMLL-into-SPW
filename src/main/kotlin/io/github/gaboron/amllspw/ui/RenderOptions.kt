@@ -27,5 +27,8 @@ internal data class RenderOptions(
     val flowBassDisturbance: Boolean = false,
     val reducedMotion: Boolean = false,
     val coloredLyrics: Boolean = false,
+    val rainbowLyrics: Boolean = false,
     val typography: LyricTypography = LyricTypography(),
-)
+) {
+    val usesColoredInk: Boolean get() = coloredLyrics || rainbowLyrics
+}
