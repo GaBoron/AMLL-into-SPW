@@ -32,6 +32,7 @@ object RegressionChecks {
         verifyPlayerFirstRender()
         verifyPlayerStages()
         verifyBadApple()
+        verifySungSweep()
         verifyLyricOrbit()
         verifyHdrLyrics()
         verifyLyricLoop()

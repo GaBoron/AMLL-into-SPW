@@ -1,0 +1,125 @@
+package io.github.gaboron.amllspw.verify
+
+import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.ui.ExperimentalComposeUiApi
+import androidx.compose.ui.ImageComposeScene
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.text.rememberTextMeasurer
+import io.github.gaboron.amllspw.lyrics.LyricDocument
+import io.github.gaboron.amllspw.lyrics.LyricLine
+import io.github.gaboron.amllspw.lyrics.LyricWord
+import io.github.gaboron.amllspw.ui.*
+import org.jetbrains.skia.Bitmap
+import kotlin.math.abs
+
+private data class Mark(val row: Int, val left: Float, val right: Float)
+
+private fun LineLayout.marks(ms: Long) = buildList {
+    sungSweep.forEachSpan(ms) { row, left, right -> add(Mark(row, left, right)) }
+}
+
+@OptIn(ExperimentalComposeUiApi::class)
+internal fun verifySungSweep() {
+    val scene = ImageComposeScene(width = 500, height = 400) {
+        val measurer = rememberTextMeasurer()
+        fun layout(vararg words: LyricWord, width: Int = 440): LineLayout {
+            val line = LyricLine(0, 5000, words.toList())
+            val doc = LyricDocument(listOf(line), LyricDocument.Origin.TTML)
+            return layoutLyrics(doc, measurer, width, 36f, false, true, false).single().rows.single()
+        }
+        val first = LyricWord("M", 1000, 2000)
+        val space = LyricWord("   ", 0, 5000, timed = false)
+        val last = LyricWord("N", 3000, 4000)
+        val paused = layout(first, space, last)
+        val left = paused.words.first().rects.single().right
+        val right = paused.words.last().rects.single().left
+        check(right > left)
+        check(paused.marks(999).isEmpty())
+        check(paused.marks(1500).single().right < left)
+        check(abs(paused.marks(2000).single().right - left) < .01f)
+        val halfway = paused.marks(2500).single().right
+        check(halfway > left && halfway < right)
+        check(abs(paused.marks(3000).single().right - right) < .01f)
+        check(paused.marks(2500).single().right == halfway) // Seeking back cannot leave a stale strip.
+
+        // An untimed TTML separator and an instantaneous host cell must cross in several frames,
+        // including when there is no silence available between the two notes.
+        for (gap in listOf(space, LyricWord("   ", 2000, 2000), LyricWord("   ", 2000, 2001))) {
+            val joined = layout(first, gap, last.copy(startMs = if (gap.timed) gap.endMs else 2000))
+            val edges = (1856L..2144L step 16).map { joined.marks(it).single().right }
+            check(edges.zipWithNext().all { (a, b) -> b >= a && b - a < (right - left) * .5f })
+            check(edges.count { it > left && it < right } >= 3)
+        }
+
+        val ruby = layout(first.copy(ruby = "first"), last.copy(startMs = 2000, ruby = "second"))
+        check(ruby.rubyRuns.isNotEmpty())
+        val band = ruby.baseBands.single()
+        check(ruby.rubyRuns.all { it.offset.y + it.text.size.height <= band.top })
+        check(band.top < ruby.main.firstBaseline && band.bottom > ruby.main.firstBaseline)
+        val gapStart = ruby.words.first().rects.single().right
+        val gapEnd = ruby.words.last().rects.single().left
+        check(gapEnd > gapStart)
+        check(ruby.marks(2000).single().right in gapStart..gapEnd)
+        check(abs(ruby.marks(4000).single().right - ruby.words.last().rects.single().right) < .01f)
+
+        val wrapped = layout(first, space, last, width = 50)
+        check(wrapped.main.lineCount > 1)
+        check(wrapped.marks(2500).single().row == 0)
+        check(wrapped.marks(4000).map { it.row }.distinct().size == 2)
+        val rtl = layout(first.copy(text = "אב"), space, last.copy(text = "גד"))
+        check(rtl.marks(2500).single().left < rtl.marks(2000).single().left)
+        check(rtl.marks(3000).single().right == rtl.marks(2000).single().right)
+        val plain = layout(LyricWord("one two", 0, 5000, timed = false))
+        check(plain.marks(100).single() == plain.marks(4900).single())
+    }
+    try {
+        scene.render(0L).close()
+    } finally {
+        scene.close()
+    }
+    for (binary in listOf(false, true)) verifyPaintedSweep(binary)
+    println("Lyric marks: untimed spaces, seamless ruby, continuous gaps, wrapping and RTL passed")
+}
+
+@OptIn(ExperimentalComposeUiApi::class)
+private fun verifyPaintedSweep(binary: Boolean) {
+    val line = LyricLine(0, 4000, listOf(LyricWord("M", 1000, 2000, ruby = "first"),
+        LyricWord("   ", 0, 4000, timed = false), LyricWord("N", 2000, 3000, ruby = "second"),
+        LyricWord("O", 3000, 4000, ruby = "third")))
+    val doc = LyricDocument(listOf(line), LyricDocument.Origin.TTML)
+    val options = RenderOptions(reducedMotion = true).withStage(PlayerStage.TAPE).withBadApple(binary)
+    val time = mutableStateOf(500L)
+    lateinit var layout: LineLayout
+    val scene = ImageComposeScene(width = 500, height = 160) {
+        val measurer = rememberTextMeasurer()
+        val painter = remember { LyricLinePainter(measurer) }
+        DisposableEffect(painter) { onDispose { painter.close() } }
+        layout = remember { layoutLyrics(doc, measurer, 500, 42f, false, true, false).single().rows.single() }
+        Canvas(Modifier.fillMaxSize().badAppleOutput(binary).background(Color.Black).badAppleInk(binary)) {
+            with(painter) { paintLine(layout, time.value, options, 1f, Color.White, 0f, adaptiveInk = true) }
+        }
+    }
+    var frame = 0L
+    fun sample(ms: Long, gap: Int): Boolean {
+        time.value = ms
+        return scene.render(frame++ * 16_000_000L).use { image ->
+            val left = layout.words[gap].rects.last().right
+            val right = layout.words[gap + 1].rects.first().left
+            val y = if (binary) layout.baseBands.first().bottom - 2 else layout.main.firstBaseline - layout.emPx * .4f
+            Bitmap.makeFromImage(image).use { it.getColor(((left + right) / 2).toInt(), y.toInt()) != 0xff000000.toInt() }
+        }
+    }
+    try {
+        check(!sample(500, 1) && sample(2500, 1)) // Space before the second timed word.
+        check(!sample(2500, 2) && sample(4000, 2)) // Padding between two ruby bases.
+        check(!sample(500, 1))
+    } finally {
+        scene.close()
+    }
+}

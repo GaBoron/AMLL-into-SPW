@@ -7,7 +7,6 @@ import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.rotate
 import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.text.drawText
-import io.github.gaboron.amllspw.timeline.WordAnimation
 
 /** Paint below the live glyphs, inside the same transition, scroll, and opacity transforms. */
 internal fun DrawScope.paintStageLyric(stage: PlayerStage, row: LineLayout, ms: Long,
@@ -17,30 +16,14 @@ internal fun DrawScope.paintStageLyric(stage: PlayerStage, row: LineLayout, ms: 
     val text = row.main
     when (stage) {
         PlayerStage.TAPE -> {
-            // Draw a strip of fluorescent ink behind each sung fragment, including wrapped RTL runs.
             val marker = Color(0xffff742d).copy(alpha = .86f * strength)
-            if (row.line.hasWordTiming) {
-                for (region in row.words) {
-                    val progress = WordAnimation.progress(region.word, ms)
-                    region.rects.forEachIndexed { i, box ->
-                        val width = (progress * region.totalWidth - region.partOffsets[i]).coerceAtMost(box.width)
-                        if (width > 0f) {
-                            val left = if (region.rightToLeft) box.right - width else box.left
-                            drawRect(marker, Offset(left, box.center.y - .43f * em), Size(width, .92f * em))
-                        }
-                    }
-                }
-            } else for (i in 0 until text.lineCount) {
-                val start = text.getLineLeft(i)
-                drawRect(marker, Offset(start, text.getLineTop(i) + .13f * em),
-                    Size(text.getLineRight(i) - start, .92f * em))
-            }
+            paintSungSweep(row, ms, marker, underline = false)
             return ink
         }
         PlayerStage.VINYL -> {
             val gold = Color(0xffffcb72)
             val width = text.size.width.toFloat()
-            val y = text.size.height.toFloat() - .03f * em
+            val y = row.baseBands.last().bottom
             val progress = if (still) .5f else ((ms - row.line.startMs).toFloat() /
                 (row.line.endMs - row.line.startMs).coerceAtLeast(1)).coerceIn(0f, 1f)
             val point = Offset(width * (.28f + .44f * progress), y)
@@ -61,11 +44,10 @@ internal fun DrawScope.paintStageLyric(stage: PlayerStage, row: LineLayout, ms: 
         PlayerStage.POSTER -> {
             val yellow = Color(0xffffdf71)
             val gap = em * (if (still) .13f else .13f + .25f * (1f - strength))
-            for (i in 0 until text.lineCount) {
-                val y = text.getLineTop(i) + .1f * em
-                val start = text.getLineLeft(i) - gap
-                val end = text.getLineRight(i) + gap
-                drawRect(Color.Black.copy(alpha = .62f * strength), Offset(start, y), Size(end - start, em * 1.09f))
+            for (band in row.baseBands) {
+                if (band.isEmpty) continue
+                drawRect(Color.Black.copy(alpha = .62f * strength), Offset(band.left - gap, band.top),
+                    Size(band.width + gap * 2, band.height))
             }
             return lerp(ink, yellow, strength)
         }

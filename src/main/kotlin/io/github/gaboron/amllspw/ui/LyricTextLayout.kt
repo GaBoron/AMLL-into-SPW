@@ -38,6 +38,8 @@ internal data class LineLayout(
     val romanizationFirst: Boolean = false,
     val orbitLetters: OrbitLetters? = null,
 ) {
+    val baseBands by lazy { measureBaseBands() }
+    val sungSweep by lazy { SungSweep(this) }
     val content = LyricRowContent(rubyHeight + main.firstBaseline, buildList {
         var top = rubyHeight + main.size.height + 6f
         for (text in auxiliary) {

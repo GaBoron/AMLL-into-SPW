@@ -1,11 +1,9 @@
 package io.github.gaboron.amllspw.ui
 
 import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.*
 import androidx.compose.ui.graphics.drawscope.*
 import androidx.compose.ui.text.*
-import io.github.gaboron.amllspw.timeline.WordAnimation
 import org.jetbrains.skia.Rect as SkiaRect
 
 internal fun immersiveUnsungOpacity(highlight: Float) = .33f + .15f * highlight
@@ -66,7 +64,8 @@ internal class LyricLinePainter(private val measurer: TextMeasurer) : AutoClosea
         val lineOpacity = baseline + (1f - baseline) * highlight
         layout.upperRomanization?.let { with(ruby) { paintUpper(it, layout.emPx, highlight, color, adaptiveInk) } }
         translate(top = layout.rubyHeight) {
-            if (options.badApple && highlight > 0f) paintSungUnderline(layout, positionMs, highlight)
+            if (options.badApple && highlight > 0f)
+                paintSungSweep(layout, positionMs, Color.White.copy(alpha = highlight.coerceAtMost(1f)), underline = true)
             val mainInk = if (highlight > 0f && options.stage != PlayerStage.DEFAULT &&
                 !options.badApple && !options.rainbowLyrics && !options.orbitLyrics)
                 paintStageLyric(options.stage, layout, positionMs, highlight, color, options.reducedMotion)
@@ -87,20 +86,6 @@ internal class LyricLinePainter(private val measurer: TextMeasurer) : AutoClosea
             }
             if (options.romanization || options.original != null)
                 with(ruby) { paintRuby(layout, positionMs, highlight, options, color, adaptiveInk) }
-        }
-    }
-
-    /** A hard edge tracks the sung part of each wrapped word even when both halves have identical ink. */
-    private fun DrawScope.paintSungUnderline(layout: LineLayout, positionMs: Long, highlight: Float) {
-        val stroke = maxOf(1f, layout.emPx * .075f)
-        for (region in layout.words) {
-            val progress = WordAnimation.progress(region.word, positionMs)
-            for ((part, rect) in region.rects.withIndex()) {
-                val width = (progress * region.totalWidth - region.partOffsets[part]).coerceAtMost(rect.width)
-                if (width <= 0f) break
-                val left = if (region.rightToLeft) rect.right - width else rect.left
-                drawRect(Color.White, Offset(left, rect.bottom - stroke), Size(width, stroke), alpha = highlight)
-            }
         }
     }
 
