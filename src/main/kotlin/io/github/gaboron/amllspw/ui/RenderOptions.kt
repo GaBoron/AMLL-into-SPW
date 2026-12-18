@@ -44,10 +44,11 @@ internal data class RenderOptions(
     // Apply to the effective page only. Keep the stored layout, colors and HDR choices intact.
     fun withStage(style: PlayerStage) = if (style == PlayerStage.DEFAULT) this else copy(
         stage = style, rebuildPlayerPage = true, immersiveCover = false,
-        blur = blur && style != PlayerStage.TAPE, glow = glow && style != PlayerStage.TAPE,
+        blur = blur && style != PlayerStage.TAPE && style != PlayerStage.COMIC,
+        glow = glow && style != PlayerStage.TAPE && style != PlayerStage.COMIC,
         typography = when (style) {
             PlayerStage.VINYL -> typography.copy(letterSpacingEm = .055f)
-            PlayerStage.TAPE, PlayerStage.POSTER -> if (typography.weight == LyricFontWeight.DEFAULT)
+            PlayerStage.TAPE, PlayerStage.POSTER, PlayerStage.COMIC -> if (typography.weight == LyricFontWeight.DEFAULT)
                 typography.copy(weight = LyricFontWeight.BOLD, bundledFamily = null) else typography
             else -> typography
         },

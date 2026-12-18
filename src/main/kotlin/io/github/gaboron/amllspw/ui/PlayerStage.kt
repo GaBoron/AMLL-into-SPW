@@ -12,7 +12,10 @@ internal enum class PlayerStage(val key: String, foreground: Color = Color.White
     VINYL("vinyl", Color(0xffffedce), centered = true),
     TAPE("tape", Color(0xff25231f)),
     NEON("neon", Color(0xffdbfaff)),
-    POSTER("poster", centered = true);
+    POSTER("poster", centered = true),
+    ORRERY("orrery", Color(0xffe5fff8)),
+    COMIC("comic", Color(0xff181429)),
+    HARBOR("harbor", Color(0xffdcf6ff), centered = true);
 
     val controls = ImmersiveInk(
         foreground.toArgb(), foreground.copy(alpha = .76f).toArgb(),
@@ -42,7 +45,7 @@ internal class StageLayout(style: AmllPlayerStyle, stage: PlayerStage, visible: 
         val height = style.height
         val standardSize = maxOf(height * .05f, width * .025f, 14f)
         fun Rect.mirror() = Rect(width - right, top, width - left, bottom)
-        if (stage == PlayerStage.POSTER && !style.vertical) {
+        if ((stage == PlayerStage.POSTER || stage == PlayerStage.HARBOR) && !style.vertical) {
             val dockHeight = style.controlsHeight.coerceAtMost(style.minimumControlsHeight + 12f)
             val bottom = height - 26f
             val top = bottom - dockHeight
@@ -54,10 +57,10 @@ internal class StageLayout(style: AmllPlayerStyle, stage: PlayerStage, visible: 
             cover = lerp(full, Rect(left, y, left + side, y + side), visible)
             controls = lerp(style.controls(full), Rect(left + side + gap, top, width - left, bottom), visible)
             lyrics = Rect(width * .09f, maxOf(36f, height * .065f), width * .91f, top - 10f)
-            focus = .53f
-            fontSize = standardSize * 1.36f
+            focus = if (stage == PlayerStage.HARBOR) .47f else .53f
+            fontSize = standardSize * if (stage == PlayerStage.HARBOR) 1.12f else 1.36f
         } else {
-            val flip = stage == PlayerStage.TAPE
+            val flip = stage == PlayerStage.TAPE || stage == PlayerStage.COMIC
             cover = lerp(full, if (flip) normal.mirror() else normal, visible)
             controls = style.controls(cover)
             lyrics = if (flip) column.mirror() else column

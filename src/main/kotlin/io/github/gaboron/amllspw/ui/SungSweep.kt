@@ -132,11 +132,15 @@ internal class SungSweep(layout: LineLayout) {
         run.parts += part
     }
 
-    fun forEachSpan(ms: Long, emit: (row: Int, left: Float, right: Float) -> Unit) {
+    fun forEachRun(ms: Long, emit: (row: Int, origin: Float, edge: Float) -> Unit) {
         for (run in runs) {
             val edge = run.edge(ms.toDouble())
-            if (edge != run.origin) emit(run.row, minOf(run.origin, edge), maxOf(run.origin, edge))
+            if (edge != run.origin) emit(run.row, run.origin, edge)
         }
+    }
+
+    fun forEachSpan(ms: Long, emit: (row: Int, left: Float, right: Float) -> Unit) {
+        forEachRun(ms) { row, start, end -> emit(row, minOf(start, end), maxOf(start, end)) }
     }
 
     private companion object {

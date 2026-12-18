@@ -64,6 +64,9 @@ internal fun StageArtwork(stage: PlayerStage, song: LyricsPresentation, slot: Mo
         PlayerStage.VINYL -> VinylBackdrop()
         PlayerStage.TAPE -> TapeBackdrop()
         PlayerStage.NEON -> NeonBackdrop(fft) { position }
+        PlayerStage.ORRERY -> OrreryBackdrop()
+        PlayerStage.COMIC -> ComicBackdrop()
+        PlayerStage.HARBOR -> HarborBackdrop { position }
         PlayerStage.POSTER -> {
             Crossfade(cover, Modifier.fillMaxSize().clipToBounds(), animationSpec = fade) { frame ->
                 PosterBackdrop(frame.image) { position }
@@ -94,6 +97,9 @@ private fun StageFace(stage: PlayerStage, image: () -> ImageBitmap?, position: (
                 PlayerStage.TAPE -> drawTape(art, position(), duration, checkNotNull(tape))
                 PlayerStage.NEON -> drawNeonCover(art, position(), spectrum)
                 PlayerStage.POSTER -> drawPosterPrint(art)
+                PlayerStage.ORRERY -> drawOrrery(art, position())
+                PlayerStage.COMIC -> drawComicCover(art, position())
+                PlayerStage.HARBOR -> drawHarborCover(art)
                 PlayerStage.DEFAULT -> Unit
             }
         }

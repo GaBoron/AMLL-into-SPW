@@ -39,6 +39,7 @@ internal data class LineLayout(
     val orbitLetters: OrbitLetters? = null,
 ) {
     val baseBands by lazy { measureBaseBands() }
+    val alignRight get() = main.layoutInput.style.textAlign == TextAlign.Right
     val sungSweep by lazy { SungSweep(this) }
     val content = LyricRowContent(rubyHeight + main.firstBaseline, buildList {
         var top = rubyHeight + main.size.height + 6f
@@ -74,12 +75,13 @@ internal fun layoutLyrics(document: LyricDocument, measurer: TextMeasurer, width
     original: Boolean = false,
     centered: Boolean = false,
     orbit: Boolean = centered,
+    dialogue: Boolean = false,
     checkActive: () -> Unit = {}): List<GroupLayout> {
     var top = 0f
     val hasDuet = document.lines.any { it.duet }
     val rowWidth = (width * if (hasDuet) .85f else 1f).roundToInt().coerceAtLeast(1)
     val groups = document.lines.withIndex().groupBy { it.value.group }.values
-    return groups.sortedBy { rows -> rows.minOf { it.value.startMs } }.map { rows ->
+    return groups.sortedBy { rows -> rows.minOf { it.value.startMs } }.mapIndexed { groupIndex, rows ->
         checkActive()
         val layouts = rows.sortedBy { it.value.background }.map { (index, line) ->
             val size = if (!line.background) fontSize else (fontSize * .7f).coerceAtLeast(if (original) 10f else 0f)
@@ -87,7 +89,7 @@ internal fun layoutLyrics(document: LyricDocument, measurer: TextMeasurer, width
             val style = typography.textStyle(size).copy(lineHeight = (size * 1.24f).sp,
                 textAlign = when {
                     centered -> TextAlign.Center
-                    line.duet -> TextAlign.Right
+                    line.duet || (dialogue && !hasDuet && groupIndex % 2 == 1) -> TextAlign.Right
                     else -> TextAlign.Left
                 })
             val text = line.text

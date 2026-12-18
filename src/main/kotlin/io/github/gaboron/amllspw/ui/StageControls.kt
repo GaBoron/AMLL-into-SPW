@@ -32,12 +32,16 @@ internal fun StagePlayKey(stage: PlayerStage, content: @Composable () -> Unit) {
         PlayerStage.TAPE -> Modifier.background(vermilion, RoundedCornerShape(14))
         PlayerStage.NEON -> Modifier.background(Color(0xff221343), CircleShape).border(2.dp, electric, CircleShape)
         PlayerStage.POSTER -> Modifier.border(1.5.dp, lemon, CircleShape)
+        PlayerStage.ORRERY -> Modifier.background(starGold, CircleShape)
+        PlayerStage.HARBOR -> Modifier.background(Color(0x4054cfff), CircleShape).border(1.dp, harborLight, CircleShape)
+        PlayerStage.COMIC -> Modifier.background(comicPink, RoundedCornerShape(30)).border(2.dp, comicInk, RoundedCornerShape(30))
         PlayerStage.DEFAULT -> Modifier
     }
     val tint = when (stage) {
         PlayerStage.VINYL -> Color(0xff301411)
         PlayerStage.TAPE -> Color.White
         PlayerStage.POSTER -> lemon
+        PlayerStage.ORRERY -> Color(0xff08232c)
         else -> LocalPlayerColor.current
     }
     Box(modifier) { CompositionLocalProvider(LocalPlayerColor provides tint, content = content) }
@@ -50,7 +54,8 @@ internal fun DrawScope.drawStageProgress(stage: PlayerStage, progress: Float, he
     val h = height * if (stage == PlayerStage.TAPE) .84f else .45f
     val top = Offset(0f, y - h / 2)
     val thumb = Offset(x, y)
-    drawRect(if (stage == PlayerStage.TAPE) Color(0x3529211b) else Color(0x48ffffff), top, Size(size.width, h))
+    val dark = stage == PlayerStage.TAPE || stage == PlayerStage.COMIC
+    drawRect(if (dark) Color(0x3529211b) else Color(0x48ffffff), top, Size(size.width, h))
     when (stage) {
         PlayerStage.VINYL -> {
             drawRect(amber, top, Size(x, h))
@@ -72,6 +77,20 @@ internal fun DrawScope.drawStageProgress(stage: PlayerStage, progress: Float, he
         PlayerStage.POSTER -> {
             drawRect(lemon, top, Size(x, h))
             drawCircle(lemon, h * .5f + 2.dp.toPx(), thumb)
+        }
+        PlayerStage.ORRERY -> {
+            drawRect(starGold, top, Size(x, h))
+            drawStar(thumb, h + 5.dp.toPx(), starGold)
+        }
+        PlayerStage.COMIC -> {
+            drawRect(comicInk, top, Size(x, h))
+            drawCircle(comicInk, h + 4.dp.toPx(), thumb)
+            drawCircle(comicPink, h + 2.dp.toPx(), thumb)
+        }
+        PlayerStage.HARBOR -> {
+            drawRect(harborLight, top, Size(x, h))
+            drawCircle(harborLight.copy(alpha = .27f), h + 6.dp.toPx(), thumb)
+            drawCircle(harborLight, h * .5f + 2.dp.toPx(), thumb)
         }
         PlayerStage.DEFAULT -> Unit
     }

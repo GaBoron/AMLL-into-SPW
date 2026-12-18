@@ -10,6 +10,10 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.input.pointer.PointerEventType
 import androidx.compose.ui.input.pointer.PointerType
 import androidx.compose.ui.semantics.*
+import androidx.compose.ui.text.rememberTextMeasurer
+import io.github.gaboron.amllspw.lyrics.LyricDocument
+import io.github.gaboron.amllspw.lyrics.LyricLine
+import io.github.gaboron.amllspw.lyrics.LyricWord
 import io.github.gaboron.amllspw.timeline.PlaybackClock
 import io.github.gaboron.amllspw.ui.*
 import kotlinx.coroutines.runBlocking
@@ -17,6 +21,7 @@ import kotlin.math.abs
 
 @OptIn(ExperimentalComposeUiApi::class)
 internal fun verifyPlayerStages() = runBlocking {
+    verifyDialogueLayout()
     val ordinary = RenderOptions(immersiveCover = true, reducedMotion = true)
     check(ordinary.withStage(PlayerStage.fromPreference("unknown")) === ordinary)
     val song = LyricsPresentation(trackKey = "no-artwork", title = "Test", durationMs = 60000L)
@@ -62,8 +67,8 @@ internal fun verifyPlayerStages() = runBlocking {
             } else check(rail.height > progress.height)
             check(!jacket.overlaps(lyrics) && !progress.overlaps(lyrics) && !jacket.overlaps(progress))
             when (style) {
-                PlayerStage.TAPE -> check(jacket.left > lyrics.right)
-                PlayerStage.POSTER -> check(progress.top > lyrics.bottom && jacket.top > lyrics.bottom)
+                PlayerStage.TAPE, PlayerStage.COMIC -> check(jacket.left > lyrics.right)
+                PlayerStage.POSTER, PlayerStage.HARBOR -> check(progress.top > lyrics.bottom && jacket.top > lyrics.bottom)
                 else -> check(jacket.right < lyrics.left)
             }
             seek = -1
@@ -79,4 +84,34 @@ internal fun verifyPlayerStages() = runBlocking {
         scene.close()
     }
     println("Player stages: missing art, layouts, seeking and lyric toggles passed")
+}
+
+@OptIn(ExperimentalComposeUiApi::class)
+private fun verifyDialogueLayout() {
+    val scene = ImageComposeScene(width = 360, height = 420) {
+        val measurer = rememberTextMeasurer()
+        fun sides(dialogue: Boolean, duet: Boolean = false): List<Boolean> {
+            val lines = listOf(0, 0, 1, 2).mapIndexed { index, group ->
+                val start = group * 1000L
+                LyricLine(start, start + 1000, listOf(LyricWord("A", start, start + 1000, ruby = "a")),
+                    translation = "First", group = group, duet = duet && group == 2, background = index == 1)
+            }
+            val document = LyricDocument(lines, LyricDocument.Origin.TTML)
+            val layouts = layoutLyrics(document, measurer, 360, 28f, true, true, true,
+                dialogue = dialogue).flatMap { it.rows }
+            return layouts.map { row ->
+                check(row.line === lines[row.documentIndex] && row.rubyRuns.isNotEmpty())
+                check(row.auxiliary.single().layout.layoutInput.style.textAlign == row.main.layoutInput.style.textAlign)
+                row.alignRight
+            }
+        }
+        check(sides(false).none { it })
+        check(sides(true) == listOf(false, false, true, false))
+        check(sides(true, duet = true) == listOf(false, false, false, true))
+    }
+    try {
+        scene.render(0L).close()
+    } finally {
+        scene.close()
+    }
 }

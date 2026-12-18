@@ -4,6 +4,7 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.drawscope.DrawScope
+import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.rotate
 import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.text.drawText
@@ -51,6 +52,24 @@ internal fun DrawScope.paintStageLyric(stage: PlayerStage, row: LineLayout, ms: 
             }
             return lerp(ink, yellow, strength)
         }
-        PlayerStage.DEFAULT -> return ink
+        PlayerStage.ORRERY, PlayerStage.HARBOR -> {
+            val sky = stage == PlayerStage.ORRERY
+            val accent = (if (sky) starGold else harborLight).copy(alpha = strength)
+            row.sungSweep.forEachRun(ms) { index, origin, edge ->
+                val band = row.baseBands[index]
+                val at = Offset(edge, band.bottom)
+                if (sky) {
+                    drawLine(accent, Offset(origin, at.y), at, em * .027f)
+                    drawStar(at, em * .17f, accent)
+                } else {
+                    val radius = em * (if (still) .23f else .23f + .07f * kotlin.math.sin(ms.mod(1200) * .005236f))
+                    drawOval(accent, at - Offset(radius, radius * .24f), Size(radius * 2, radius * .48f),
+                        style = Stroke(em * .024f))
+                    drawCircle(accent, em * .056f, at)
+                }
+            }
+            return lerp(ink, if (sky) starGold else Color.White, strength)
+        }
+        PlayerStage.COMIC, PlayerStage.DEFAULT -> return ink
     }
 }

@@ -107,7 +107,7 @@ internal fun NativeLyricsSurface(presentation: LyricsPresentation, options: Rend
     // the worker its own resolver and hand completed paragraphs to the draw pass.
     val layoutDirection = LocalLayoutDirection.current
     val geometry = remember(layoutWidth, requestedFontSize, density, locales, layoutDirection, showSecondary,
-        options.typography, options.translationLanguage, options.romanizationFirst, original, camera, options.stage.centered) {
+        options.typography, options.translationLanguage, options.romanizationFirst, original, camera, options.stage) {
         LyricMeasurementSpec(layoutWidth, requestedFontSize, camera)
     }
     LaunchedEffect(cache, geometry, contentKey, footerContent, options.reducedMotion) {
@@ -128,7 +128,7 @@ internal fun NativeLyricsSurface(presentation: LyricsPresentation, options: Rend
                     geometry.fontSize, showSecondary, key.romanization, key.translation, options.typography,
                     options.translationLanguage, romanizationFirst = options.romanizationFirst,
                     original = original, centered = geometry.orbit != null || options.stage.centered,
-                    orbit = geometry.orbit != null) { ensureActive() }
+                    orbit = geometry.orbit != null, dialogue = options.stage == PlayerStage.COMIC) { ensureActive() }
             }
             val footer = if (reusable != null && reusable.footerContent == footerContent) reusable.footer
                 else layoutLyricFooter(footerContent, layoutMeasurer, geometry.width, geometry.fontSize, options.typography)
@@ -289,17 +289,21 @@ internal fun NativeLyricsSurface(presentation: LyricsPresentation, options: Rend
                     if (flight != null && !row.line.background) {
                         paintLetterEcho(row, flight, screen, rowOpacity, lyricColor, presentation.palette)
                     }
-                    val blurRadius = if (projection == null) voice.blur.radius else voice.blur.radius * .45f
+                    val blurRadius = if (projection != null || options.stage == PlayerStage.HARBOR)
+                        voice.blur.radius * .45f else voice.blur.radius
                     val hoverAlpha = voice.hover.value * visibility
                     if (projection == null) paintRowHover(bounds, hoverAlpha, pointer.pressed, row.emPx, options.badApple)
                     else if (hoverAlpha > .001f) withTransform({ transform(projection.matrix) }) {
                         paintRowHover(bounds, hoverAlpha, pointer.pressed, row.emPx, options.badApple)
                     }
+                    val dial = options.stage == PlayerStage.ORRERY && orbit == null
+                    val dialOffset = if (dial) (bounds.center.y / size.height - alignPosition).coerceIn(-.5f, .5f) else 0f
                     val scale = if (!options.scale || options.reducedMotion) 1f else
-                        motion.scale.value * voice.scale.value * motion.overflowScale
+                        motion.scale.value * voice.scale.value * motion.overflowScale *
+                            (1f - .82f * dialOffset * dialOffset)
                     val pivotX = when {
                         options.stage.centered -> row.main.size.width * .5f
-                        row.line.duet -> row.main.size.width.toFloat()
+                        dial || row.alignRight -> row.main.size.width.toFloat()
                         else -> 0f
                     }
                     val pivot = Offset(pivotX, rowHeight / 2)
@@ -312,6 +316,9 @@ internal fun NativeLyricsSurface(presentation: LyricsPresentation, options: Rend
                         scale(scale, scale, pivot)
                     }) {
                         val content = lyricRowContent(layers, index, voiceIndex)
+                        if (options.stage == PlayerStage.COMIC && !options.badApple && orbit == null) {
+                            paintSpeechBubble(row, content, rowHeight, margin, voice.highlight.value, rowOpacity)
+                        }
                         with(painter) {
                             paintRow(row, rowHeight, layers.size > 1, lyricColor, glowColor, darkInk && !bright) { ink, glow ->
                                 layers.forEachIndexed { layerIndex, layer ->
