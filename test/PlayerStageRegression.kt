@@ -23,9 +23,10 @@ internal fun verifyPlayerStages() = runBlocking {
     val selection = mutableStateOf(PlayerStage.VINYL)
     val hidden = mutableStateOf(false)
     var seek = -1L
+    var volume = .5f
     val scene = ImageComposeScene(width = 840, height = 530, coroutineContext = coroutineContext) {
         val options = ordinary.withStage(selection.value)
-        PlayerPage(song, options, Modifier, lyricsHidden = hidden, readVolume = { .5f },
+        PlayerPage(song, options, Modifier, lyricsHidden = hidden, readVolume = { volume }, onVolume = { volume = it },
             onPlayback = { PlaybackClock.Sample(12000, false, 0, 1f) }, onSeek = { seek = it }, onTransport = {}) {
             Box(Modifier.fillMaxSize().semantics { contentDescription = "lyrics" })
         }
@@ -53,6 +54,12 @@ internal fun verifyPlayerStages() = runBlocking {
             val jacket = bounds("歌曲封面")
             val lyrics = bounds("lyrics")
             val progress = bounds("播放进度")
+            val rail = bounds("音量")
+            if (style == PlayerStage.NEON) {
+                check(rail.height == progress.height)
+                click(Offset(rail.left + rail.width * .25f, rail.center.y))
+                check(abs(volume - .25f) < .01f)
+            } else check(rail.height > progress.height)
             check(!jacket.overlaps(lyrics) && !progress.overlaps(lyrics) && !jacket.overlaps(progress))
             when (style) {
                 PlayerStage.TAPE -> check(jacket.left > lyrics.right)

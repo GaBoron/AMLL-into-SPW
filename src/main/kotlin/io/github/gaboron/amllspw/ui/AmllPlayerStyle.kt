@@ -10,7 +10,8 @@ import kotlin.math.ceil
 internal data class AmllPlayerStyle(val width: Float, val height: Float,
     val infoTextHeight: Float? = null, val timeTextHeight: Float? = null,
     val vertical: Boolean = width < height, val immersive: Boolean = false,
-    val hasCornerControls: Boolean = false, val original: Boolean = false, val pinnedVolume: Boolean = false) {
+    val hasCornerControls: Boolean = false, val original: Boolean = false, val pinnedVolume: Boolean = false,
+    val spectrumVolume: Boolean = !original) {
     val volumeInset = if (pinnedVolume) PlayerBubbleStyle.inset.value else 0f
     val em = if (!vertical && height <= 768f) 12.8f else 16f
     val gap = if (height <= 768f) 2f else 8f
@@ -75,7 +76,7 @@ internal data class AmllPlayerStyle(val width: Float, val height: Float,
 
     private fun minimumControlsForButton(button: Float): Float =
         maxOf(menuSize, infoTextHeight ?: infoSize * 2.5f) + 24f + (timeTextHeight ?: timeSize * 1.25f) +
-            (if (height > 768f) 4f else 0f) + ceil(button) + volumeInset + if (original) 24f else PLAYER_SPECTRUM_HEIGHT_DP
+            (if (height > 768f) 4f else 0f) + ceil(button) + volumeInset + if (spectrumVolume) PLAYER_SPECTRUM_HEIGHT_DP else 24f
 
     private fun minimumControls(cover: Float) = minimumControlsForButton(cover * .18f)
     val minimumControlsHeight get() = minimumControls(coverSize)

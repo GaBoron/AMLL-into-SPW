@@ -173,7 +173,7 @@ internal fun PlayerPage(presentation: LyricsPresentation, options: RenderOptions
             BoxWithConstraints(Modifier.fillMaxSize().clipToBounds()) {
                 val preferred = AmllPlayerStyle(maxWidth.value, maxHeight.value,
                     immersive = immersiveLayers.isNotEmpty(), hasCornerControls = cornerControls != null,
-                    pinnedVolume = pinnedVolume)
+                    pinnedVolume = pinnedVolume, spectrumVolume = stage != PlayerStage.NEON)
                 val title = playerTrackTitle(presentation)
                 val artist = playerTrackArtist(presentation)
                 val minimumText = remember(measurer, title, artist, preferred.infoSize, preferred.timeSize, density) {

@@ -158,7 +158,9 @@ internal fun PlayerControls(presentation: LyricsPresentation, style: AmllPlayerS
                 queue(buttonSize.value, sideIconSize)
             }
             if (original?.showVolume != false) volume?.let { reportedVolume ->
-                if ((original == null || dynamic) && spectrum != null) DisposableEffect(spectrum) {
+                // Neon already shows the bands around the cover. Dynamic gain still needs its session.
+                val railSpectrum = spectrum.takeIf { style.spectrumVolume }
+                if ((style.spectrumVolume || dynamic) && spectrum != null) DisposableEffect(spectrum) {
                     spectrum.volumeAttached = true
                     onDispose { spectrum.volumeAttached = false }
                 }
@@ -166,10 +168,13 @@ internal fun PlayerControls(presentation: LyricsPresentation, style: AmllPlayerS
                     val speakerAlpha = if (LocalImmersiveControlInk.current != null) .85f else .5f
                     PlayerIcon("icon_speaker", null, Modifier.size(24.dp), speakerAlpha)
                     if (dynamic) {
-                        DynamicVolumeSlider(reportedVolume, enabled, options, spectrum, Modifier.weight(1f))
+                        val level = spectrum?.volumeSession?.level?.collectAsState()?.value ?: reportedVolume
+                        PlayerSlider(level, enabled, "音量", options.reducedMotion, Modifier.weight(1f),
+                            spectrum = railSpectrum, readOnly = true,
+                            formatValue = { "${(it * 100).roundToInt()}%" }, onCommit = { _, _ -> })
                     } else key("player-volume") {
                         PlayerSlider(volumeValue.value(reportedVolume), enabled, "音量", options.reducedMotion,
-                            Modifier.weight(1f), spectrum = spectrum.takeIf { original == null }, showBubble = original == null,
+                            Modifier.weight(1f), spectrum = railSpectrum, showBubble = original == null,
                             formatValue = { "${(it * 100).roundToInt()}%" },
                             onPreview = { value ->
                                 val previous = volumeValue.preview
@@ -190,15 +195,6 @@ internal fun PlayerControls(presentation: LyricsPresentation, style: AmllPlayerS
             }
         }
     }
-}
-
-@Composable
-private fun DynamicVolumeSlider(stored: Float, enabled: Boolean, options: RenderOptions,
-    spectrum: PlayerSpectrumMotion?, modifier: Modifier) {
-    val level = spectrum?.volumeSession?.level?.collectAsState()?.value ?: stored
-    PlayerSlider(level, enabled, "音量", options.reducedMotion, modifier,
-        spectrum = spectrum.takeIf { options.original == null }, readOnly = true,
-        formatValue = { "${(it * 100).roundToInt()}%" }, onCommit = { _, _ -> })
 }
 
 @Composable

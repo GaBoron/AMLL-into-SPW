@@ -75,11 +75,12 @@ internal fun verifyDynamicVolume() {
     check(writes.last() == stored && start() == null)
     verifyPluginAudio()
     verifyVolumePage(null)
+    verifyVolumePage(null, PlayerStage.NEON)
     verifyVolumePage(OriginalSettings(staticBackground = true, background = OriginalBackground.SOLID))
 }
 
 @OptIn(ExperimentalComposeUiApi::class)
-private fun verifyVolumePage(original: OriginalSettings?) {
+private fun verifyVolumePage(original: OriginalSettings?, stage: PlayerStage = PlayerStage.DEFAULT) {
     val stored = .39f
     val playing = mutableStateOf(true)
     val active = mutableStateOf(false)
@@ -92,7 +93,7 @@ private fun verifyVolumePage(original: OriginalSettings?) {
         nextPercent = { percent.get() }) { throw it }
     val scene = ImageComposeScene(width = 900, height = 540) {
         PlayerPage(LyricsPresentation(trackKey = "test|song", durationMs = 45000, externalPlayback = external.value),
-            RenderOptions(dynamicVolume = active.value, reducedMotion = true).forSession(original), Modifier,
+            RenderOptions(dynamicVolume = active.value, reducedMotion = true).withStage(stage).forSession(original), Modifier,
             onPlayback = { PlaybackClock.Sample(position.get(), playing.value, 0, 1f) },
             onTransport = {}, onSeek = {}, readVolume = { stored }, onVolume = { error("Manual volume change") },
             readSpectrum = { null }, dynamicVolume = volume, pageExpanded = expanded.value, lyrics = {})
@@ -147,6 +148,7 @@ private fun verifyVolumePage(original: OriginalSettings?) {
         expectLevel(1f)
         check(!slider().config.contains(SemanticsActions.SetProgress))
         val rail = slider().boundsInRoot
+        if (stage == PlayerStage.NEON) check(rail.height < PLAYER_SPECTRUM_HEIGHT_DP)
         scene.sendPointerEvent(PointerEventType.Press, rail.center, type = PointerType.Touch)
         scene.sendPointerEvent(PointerEventType.Move, Offset(rail.left, rail.center.y), type = PointerType.Touch)
         scene.sendPointerEvent(PointerEventType.Release, rail.center, type = PointerType.Touch)
