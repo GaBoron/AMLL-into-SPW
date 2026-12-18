@@ -34,15 +34,17 @@ internal fun verifyDynamicVolume() {
     stored = .92f
     repeat(120) { check(abs(advance(reference) - .5f) < .001f) }
     check(output == listOf(.5f, .5f)) { "Should reapply the fixed level only when the host changes volume" }
+    repeat(8) { advance(valley) }
     repeat(8) {
-        repeat(8) { advance(valley) }
         val before = output.last()
         val first = advance(beat)
         val second = advance(beat)
         check(before > .64f && first < before - .14f && second < .43f) {
             "Beat was smoothed away: $before -> $first -> $second"
         }
-        check(advance(valley) > second + .05f)
+        repeat(3) { check(advance(valley) <= second) { "Fallback released a hit before it was visible" } }
+        repeat(6) { advance(valley) }
+        check(output.last() > .64f) { "Fallback missed the rebound between hits" }
     }
     println("Dynamic volume: 60 Hz, 2-frame beats and 9-frame gaps, range ${output.min() * 100}–${output.max() * 100}%")
     check(session.accept(null, step) == null && output.last() == stored)
@@ -64,8 +66,48 @@ internal fun verifyDynamicVolume() {
     volume.close()
     check(next.accept(valley, step) == null && output.last() == stored && volume.start() == null)
     verifyOutputFeedback()
+    verifyVolumeBeats()
     verifyVolumePage(null)
     verifyVolumePage(OriginalSettings(staticBackground = true, background = OriginalBackground.SOLID))
+}
+
+private fun verifyVolumeBeats() {
+    val reference = 10.0.pow(-18.0 / 20).toFloat()
+    val output = DynamicVolume({ .38f }, {}) { throw it }
+    val session = checkNotNull(output.start())
+    val bed = toneDb(-18)
+    // A kick in a compressed mix changes the broadband level by less than 2 dB.
+    val kick = toneDb(-18).apply { magnitudes[3] = .09f }
+    val step = .008f
+    val history = ArrayDeque(List(4) { .5f })
+    fun tick(frame: SpectrumFrame?): Float {
+        if (frame != null) session.accept(frame, 2 * step)
+        val gain = history.removeFirst() * 2
+        session.observe(reference * gain * gain, step)
+        return checkNotNull(session.level.value).also { history.addLast(it) }
+    }
+    repeat(20) { tick(bed) }
+    repeat(6) {
+        val levels = List(30) { i -> tick(when {
+            i == 0 -> kick
+            i % 2 == 0 -> bed
+            else -> null
+        }) }
+        check(levels.first() < .39f && levels.slice(2..8).all { it < .32f }) {
+            "The output loop cancelled a short kick: $levels"
+        }
+        check(levels[16] > .46f && levels.last() in .47f.. .53f) { "No distinct rebound: $levels" }
+        if (it == 0) println("Volume beat at 8 ms intervals: ${levels.map { sample -> (sample * 100).roundToInt() }}")
+    }
+    repeat(80) { tick(kick) }
+    repeat(40) { check(tick(kick) in .495f.. .505f) { "Sustained bass kept retriggering the dip" } }
+    // Output-only operation still holds a single loud sample, then respects mute immediately.
+    session.observe(reference * 3, step)
+    repeat(6) { session.observe(reference, step) }
+    check(checkNotNull(session.level.value) < .36f)
+    session.observe(0f, step)
+    check(session.level.value == null)
+    output.close()
 }
 
 private fun verifyOutputFeedback() {
