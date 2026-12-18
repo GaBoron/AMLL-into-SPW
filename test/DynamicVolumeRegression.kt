@@ -14,7 +14,8 @@ import io.github.gaboron.amllspw.spectrum.nextVolumePercent
 import io.github.gaboron.amllspw.timeline.PlaybackClock
 import io.github.gaboron.amllspw.ui.*
 import java.util.concurrent.atomic.AtomicReference
-import kotlin.math.*
+import kotlin.math.abs
+import kotlin.math.roundToInt
 
 internal fun verifyDynamicVolume() {
     for (previous in 0..100) {
@@ -111,24 +112,39 @@ private fun verifyVolumePage(original: OriginalSettings?) {
                 if (condition()) return
                 Thread.sleep(16)
             } while (System.nanoTime() < deadline)
-            error("Volume did not settle: live=${live.get()}, slider=${slider().config}, bubble=${bubble()?.config}")
+            val control = slider()
+            val readout = bubble()
+            error("Volume did not settle: original=${original != null}, live=${live.get()}, " +
+                "slider=${control.config} at ${control.boundsInRoot}, bubble=${readout?.config} at ${readout?.boundsInRoot}")
         }
-        fun expectLevel(range: ClosedFloatingPointRange<Float>): Float {
+        fun expectLevel(expected: Float) {
+            val percentText = "${(expected * 100).roundToInt()}%"
             waitFor {
-                val level = slider().config[SemanticsProperties.ProgressBarRangeInfo].current
-                level in range && abs(level - live.get()) < .01f &&
-                    bubble()?.config?.get(SemanticsProperties.Text)?.single()?.text == "${(level * 100).roundToInt()}%"
+                val control = slider()
+                val readout = bubble() ?: return@waitFor false
+                val level = control.config[SemanticsProperties.ProgressBarRangeInfo].current
+                if (level != expected || live.get() != expected) return@waitFor false
+                if (readout.config[SemanticsProperties.Text].single().text != percentText) return@waitFor false
+
+                val label = readout.boundsInRoot
+                val rail = control.boundsInRoot
+                check(label.width > 0 && label.height > 0 && label.left >= rail.left && label.right <= rail.right &&
+                    label.bottom < rail.top) { "Volume bubble outside rail: $label vs $rail" }
+
+                // Original mode updates the number before the spring moves the bubble.
+                // Reaching opposite outer quarters requires more than half a rail of travel.
+                val relativeX = (label.center.x - rail.left) / rail.width
+                when (expected) {
+                    1f -> relativeX > .75f
+                    0f -> relativeX < .25f
+                    else -> true
+                }
             }
-            val label = checkNotNull(bubble()).boundsInRoot
-            val rail = slider().boundsInRoot
-            check(label.width > 0 && label.height > 0 && label.left >= rail.left && label.right <= rail.right &&
-                label.bottom < rail.top) { "Volume bubble outside rail: $label vs $rail" }
-            return label.center.x
         }
         render()
         check(bubble() == null && slider().config.contains(SemanticsActions.SetProgress))
         active.value = true
-        val right = expectLevel(1f..1f)
+        expectLevel(1f)
         check(!slider().config.contains(SemanticsActions.SetProgress))
         val rail = slider().boundsInRoot
         scene.sendPointerEvent(PointerEventType.Press, rail.center, type = PointerType.Touch)
@@ -136,25 +152,24 @@ private fun verifyVolumePage(original: OriginalSettings?) {
         scene.sendPointerEvent(PointerEventType.Release, rail.center, type = PointerType.Touch)
         percent.set(0)
         position.set(2500L)
-        val left = expectLevel(0f..0f)
-        check(right - left > rail.width * .5f)
+        expectLevel(0f)
         playing.value = false
-        expectLevel(stored..stored)
+        expectLevel(stored)
         percent.set(73)
         playing.value = true
-        expectLevel(.73f.. .73f)
+        expectLevel(.73f)
         expanded.value = false
         waitFor { live.get() == stored }
         expanded.value = true
-        expectLevel(.73f.. .73f)
+        expectLevel(.73f)
         external.value = true
         waitFor { live.get() == stored && bubble() == null && slider().config.contains(SemanticsActions.SetProgress) }
         external.value = false
-        expectLevel(.73f.. .73f)
+        expectLevel(.73f)
         active.value = false
         waitFor { live.get() == stored && bubble() == null && slider().config.contains(SemanticsActions.SetProgress) }
         active.value = true
-        expectLevel(.73f.. .73f)
+        expectLevel(.73f)
     } finally {
         scene.close()
     }
