@@ -36,6 +36,7 @@ internal data class LineLayout(
     val rubyRuns: List<RubyRun> = emptyList(),
     val upperRomanization: TextLayoutResult? = null,
     val romanizationFirst: Boolean = false,
+    val orbitLetters: OrbitLetters? = null,
 ) {
     val content = LyricRowContent(rubyHeight + main.firstBaseline, buildList {
         var top = rubyHeight + main.size.height + 6f
@@ -69,6 +70,7 @@ internal fun layoutLyrics(document: LyricDocument, measurer: TextMeasurer, width
     prepareWordAnimation: Boolean = true,
     romanizationFirst: Boolean = false,
     original: Boolean = false,
+    centered: Boolean = false,
     checkActive: () -> Unit = {}): List<GroupLayout> {
     var top = 0f
     val hasDuet = document.lines.any { it.duet }
@@ -80,7 +82,11 @@ internal fun layoutLyrics(document: LyricDocument, measurer: TextMeasurer, width
             val size = if (!line.background) fontSize else (fontSize * .7f).coerceAtLeast(if (original) 10f else 0f)
             val annotations = if (original || romanization) line.rubyAnnotations() else emptyList()
             val style = typography.textStyle(size).copy(lineHeight = (size * 1.24f).sp,
-                textAlign = if (line.duet) TextAlign.Right else TextAlign.Left)
+                textAlign = when {
+                    centered -> TextAlign.Center
+                    line.duet -> TextAlign.Right
+                    else -> TextAlign.Left
+                })
             val text = line.text
             val ruby = if (annotations.isEmpty()) null else layoutRubyLine(line, annotations, rowWidth, style, measurer)
             val wrapped = if (ruby == null) wrapLyricLine(line, rowWidth, style, measurer) else
@@ -134,9 +140,11 @@ internal fun layoutLyrics(document: LyricDocument, measurer: TextMeasurer, width
             LineLayout(line, index, main, regions, if (romanizationFirst) secondary.asReversed() else secondary,
                 main.size.height + rubyHeight + secondary.sumOf { it.layout.size.height + 5 } + 10f, rubyHeight,
                 ruby?.emPx ?: ((main.getLineBottom(0) - main.getLineTop(0)) / 1.24f),
-                if (line.duet) (width - rowWidth).toFloat() else 0f, ruby?.runs.orEmpty(), upper, romanizationFirst)
+                if (line.duet) (width - rowWidth).toFloat() else 0f, ruby?.runs.orEmpty(), upper, romanizationFirst,
+                if (centered && prepareWordAnimation) OrbitLetters(line, regions) else null)
         }
-        val h = layouts.sumOf { it.height.toDouble() }.toFloat() + fontSize * .65f
+        val h = layouts.sumOf { it.height.toDouble() }.toFloat() +
+            if (centered) layouts.first().emPx * 1.14f else fontSize * .65f
         GroupLayout(layouts, top, h).also { top += h }
     }
 }

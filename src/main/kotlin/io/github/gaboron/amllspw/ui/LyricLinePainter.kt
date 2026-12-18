@@ -37,7 +37,7 @@ internal class LyricLinePainter(private val measurer: TextMeasurer) : AutoClosea
 
     fun DrawScope.paintLine(layout: LineLayout, positionMs: Long, options: RenderOptions,
         highlight: Float, color: Color, blurRadius: Float, viewport: SkiaRect? = null, opacity: Float = 1f,
-        glowColor: Color = color, adaptiveInk: Boolean = false) {
+        glowColor: Color = color, adaptiveInk: Boolean = false, flight: OrbitLetters.Flight? = null) {
         if (opacity <= 0f) return
         with(textBlur) {
             val contrast = if (options.usesColoredInk && !adaptiveInk) layout.emPx else 0f
@@ -47,7 +47,7 @@ internal class LyricLinePainter(private val measurer: TextMeasurer) : AutoClosea
                 // Preserve the ink/glow colors drawn below; a final SRC_IN tint would
                 // erase their chroma difference. White leaves this layer untinted.
                 paintLive(layout.layerBounds, blurRadius, Color.White, contrast, opacity) {
-                    paintContent(layout, positionMs, options, highlight, color, glowColor, adaptiveInk)
+                    paintContent(layout, positionMs, options, highlight, color, glowColor, adaptiveInk, flight)
                 }
                 return
             }
@@ -59,12 +59,12 @@ internal class LyricLinePainter(private val measurer: TextMeasurer) : AutoClosea
     }
 
     private fun DrawScope.paintContent(layout: LineLayout, positionMs: Long, options: RenderOptions, highlight: Float,
-        color: Color, glowColor: Color, adaptiveInk: Boolean) {
-        val baseline = if (adaptiveInk) .33f else .2f
+        color: Color, glowColor: Color, adaptiveInk: Boolean, flight: OrbitLetters.Flight? = null) {
+        val baseline = if (options.orbitLyrics) .42f else if (adaptiveInk) .33f else .2f
         val lineOpacity = baseline + (1f - baseline) * highlight
         layout.upperRomanization?.let { with(ruby) { paintUpper(it, layout.emPx, highlight, color, adaptiveInk) } }
         translate(top = layout.rubyHeight) {
-            if (!layout.line.hasWordTiming || highlight <= .001f) {
+            if ((!layout.line.hasWordTiming && flight == null) || highlight <= .001f) {
                 with(words) { paintBloom(layout, highlight, options, glowColor) }
                 drawText(layout.main, color = color, alpha = lineOpacity)
             } else {
@@ -75,7 +75,7 @@ internal class LyricLinePainter(private val measurer: TextMeasurer) : AutoClosea
                     drawText(layout.main, color = color, alpha = lineOpacity * (1f - wordOpacity))
                 val unsung = if (adaptiveInk) immersiveUnsungOpacity(highlight) else .2f + .2f * highlight
                 for (region in layout.words) {
-                    with(words) { paint(layout, region, positionMs, highlight, options, color, wordOpacity, glowColor, unsung) }
+                    with(words) { paint(layout, region, positionMs, highlight, options, color, wordOpacity, glowColor, unsung, flight) }
                 }
             }
             if (options.romanization || options.original != null)

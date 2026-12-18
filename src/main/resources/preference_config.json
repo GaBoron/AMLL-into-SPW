@@ -164,6 +164,10 @@
           "summary": "播放时，彩虹沿歌词、翻译和注音流动。优先于「彩色歌词」和「减少动态效果」，关闭后恢复原配色。"
         },
         {
+          "type": "switch", "key": "orbit_lyrics", "title": "3D 歌词", "default_value": false,
+          "summary": "歌词沿螺旋向你转来，唱到的字翻转放大，在身后留下巨幅轮廓。手动滚动时视角收平，开启「减少动态效果」时保留静态透视。"
+        },
+        {
           "type": "switch", "key": "bright_hdr_lyrics", "title": "超亮 HDR 歌词", "default_value": false,
           "summary": "亮度极高，请留意环境光。Windows 已开启 HDR 时，唱到的字会冲到屏幕峰值亮度。优先于「HDR 歌词」、封面配色和自适应深色，可叠加「彩虹歌词」。"
         }

@@ -34,7 +34,7 @@ internal class WordHighlightPainter : AutoCloseable {
 
     fun DrawScope.paint(layout: LineLayout, region: WordRegion, timeMs: Long, highlight: Float, options: RenderOptions,
         color: Color = Color.White, opacity: Float = 1f, glowColor: Color = color,
-        unsungOpacity: Float = .2f + .2f * highlight) {
+        unsungOpacity: Float = .2f + .2f * highlight, flight: OrbitLetters.Flight? = null) {
         updateTint(color.toArgb())
         updateGlowTint(glowColor.toArgb())
         val word = region.word
@@ -63,8 +63,12 @@ internal class WordHighlightPainter : AutoCloseable {
                 (target.top + texture.padding) * GlyphAtlas.RESOLUTION, (target.right + texture.padding) * GlyphAtlas.RESOLUTION,
                 (target.bottom + texture.padding) * GlyphAtlas.RESOLUTION)
             withTransform({
-                translate(if (options.scale) animation.shiftXEm * layout.emPx * highlight else 0f, -lift)
-                scale(scale, scale, Offset(rect.center.x, rect.bottom))
+                val projected = flight?.get(glyph)
+                if (projected != null) transform(projected)
+                else {
+                    translate(if (options.scale) animation.shiftXEm * layout.emPx * highlight else 0f, -lift)
+                    scale(scale, scale, Offset(rect.center.x, rect.bottom))
+                }
             }) {
                 val native = drawContext.canvas.skiaCanvas
                 if (options.glow && !options.reducedMotion && highlight > .001f) {

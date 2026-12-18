@@ -41,7 +41,7 @@ internal class LyricPointerState {
     fun timeHint(hits: List<ViewportMotion.Hit>, frameNanos: Long): ViewportMotion.Hit? {
         val point = position ?: return null
         if (!mouse || pressed) return null
-        val hit = hits.firstOrNull { it.bounds.contains(point) && it.marker?.contains(point) != true }
+        val hit = hits.firstOrNull { it.contains(point) && it.marker?.contains(point) != true }
         if (hit?.documentIndex != hoveredRow) {
             hoveredRow = hit?.documentIndex
             rowSince = frameNanos

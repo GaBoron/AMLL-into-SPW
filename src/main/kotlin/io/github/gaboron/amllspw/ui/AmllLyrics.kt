@@ -63,6 +63,7 @@ internal fun NativeLyricsSurface(presentation: LyricsPresentation, options: Rend
     val original = options.original != null
     val viewport = remember(frames, original) { ViewportMotion(frames::wake, original) }
     val pointer = remember(viewport) { LyricPointerState() }
+    val camera = remember(viewport, options.orbitLyrics) { if (options.orbitLyrics) LyricOrbit() else null }
     val timeHint = remember(measurer) { LyricTimeHintPainter(measurer) }
     val idleIcon = LocalPlayerIdlePointerIcon.current
     val timeline = remember(presentation.document, original) { LyricTimeline(presentation.document, original) }
@@ -106,8 +107,8 @@ internal fun NativeLyricsSurface(presentation: LyricsPresentation, options: Rend
     // the worker its own resolver and hand completed paragraphs to the draw pass.
     val layoutDirection = LocalLayoutDirection.current
     val geometry = remember(layoutWidth, requestedFontSize, density, locales, layoutDirection, showSecondary,
-        options.typography, options.translationLanguage, options.romanizationFirst, original) {
-        LyricMeasurementSpec(layoutWidth, requestedFontSize)
+        options.typography, options.translationLanguage, options.romanizationFirst, original, camera) {
+        LyricMeasurementSpec(layoutWidth, requestedFontSize, camera)
     }
     LaunchedEffect(cache, geometry, contentKey, footerContent, options.reducedMotion) {
         if (canvasWidth <= 0) return@LaunchedEffect
@@ -126,7 +127,7 @@ internal fun NativeLyricsSurface(presentation: LyricsPresentation, options: Rend
                 reusable?.variants?.get(key) ?: layoutLyrics(presentation.document, layoutMeasurer, geometry.width,
                     geometry.fontSize, showSecondary, key.romanization, key.translation, options.typography,
                     options.translationLanguage, romanizationFirst = options.romanizationFirst,
-                    original = original) { ensureActive() }
+                    original = original, centered = geometry.orbit != null) { ensureActive() }
             }
             val footer = if (reusable != null && reusable.footerContent == footerContent) reusable.footer
                 else layoutLyricFooter(footerContent, layoutMeasurer, geometry.width, geometry.fontSize, options.typography)
@@ -141,7 +142,7 @@ internal fun NativeLyricsSurface(presentation: LyricsPresentation, options: Rend
     }
     val scroll = rememberScrollableState { delta -> viewport.scroll(delta); delta }
     val hovering = pointer.position?.let { point ->
-        viewport.hits.any { it.bounds.contains(point) || it.marker?.contains(point) == true }
+        viewport.hits.any { it.contains(point) || it.marker?.contains(point) == true }
     } == true
     var origin by remember(hdr) { mutableStateOf<IntOffset?>(null) }
     val hdrPosition = if (hdr == null) Modifier else Modifier.onGloballyPositioned { coordinates ->
@@ -160,7 +161,7 @@ internal fun NativeLyricsSurface(presentation: LyricsPresentation, options: Rend
         .lyricPointerScroll(scroll)
         .pointerInput(viewport) {
             detectTapGestures(onTap = { point ->
-                viewport.hits.firstOrNull { it.bounds.contains(point) }?.let {
+                viewport.hits.firstOrNull { it.contains(point) }?.let {
                     val target = (it.positionMs + offsetMs).coerceAtLeast(0)
                     seekTo(target)
                     viewport.followAfterSeek((target - offsetMs).coerceAtLeast(0))
@@ -198,6 +199,8 @@ internal fun NativeLyricsSurface(presentation: LyricsPresentation, options: Rend
             return@Canvas
         }
         val fontSize = layout.geometry.fontSize
+        // Switch camera and alignment together once the worker has finished centering the lines.
+        val orbit = layout.geometry.orbit
         val margin = horizontalPaddingDp?.let { it * density.density } ?: (size.width * .075f)
         val contentTransition = layout.transition
         val target = if (layout.key == contentKey) options else options.copy(
@@ -208,7 +211,8 @@ internal fun NativeLyricsSurface(presentation: LyricsPresentation, options: Rend
         }
         val groups = blendLyricLayouts(layers)
         val layerOptions = layers.map {
-            if (it.key.romanization == options.romanization) options else options.copy(romanization = it.key.romanization)
+            if (it.key.romanization == options.romanization && orbit === camera) options
+            else options.copy(romanization = it.key.romanization, orbitLyrics = orbit != null)
         }
         viewport.height = size.height
         val frame = timeline.frame(position)
@@ -224,6 +228,7 @@ internal fun NativeLyricsSurface(presentation: LyricsPresentation, options: Rend
             footerBlurEnabled = options.blur && !options.reducedMotion && pointer.position == null,
             alignPosition = alignPosition, alignAnchor = alignAnchor, frame = frame, spring = options.spring)
         val manual = viewport.isManual(nanos) || scroll.isScrollInProgress
+        orbit?.update(size, alignPosition, dt, playing != false, manual, options.reducedMotion)
         frames.observe(playback, dt, manual || pointer.position != null, options, size, alignPosition, alignAnchor)
         cache.backgroundTime += dt * if (position != cache.backgroundPosition) 1f else 0f
         cache.backgroundPosition = position
@@ -265,22 +270,36 @@ internal fun NativeLyricsSurface(presentation: LyricsPresentation, options: Rend
                     }
                     val paintY = rowY + if (row.line.background) motion.backgroundSlide.value.coerceIn(-80f, 0f) / 100 * backgroundHeight else 0f
                     val bounds = Rect(margin - 10, paintY, size.width - margin + 10, paintY + rowHeight)
-                    val hover = pointer.position?.let { bounds.contains(it) } == true
+                    val emphasis = if (orbit == null || options.reducedMotion) 0f else voice.highlight.value * orbit.strength
+                    val flight = if (emphasis > .001f) row.orbitLetters?.frame(row, position, emphasis) else null
+                    val raised = flight?.raised?.translate(Offset(margin + row.inset, paintY + row.rubyHeight))
+                    val projection = orbit?.project(bounds, row.emPx, voice.highlight.value, raised)
+                    val screen = projection?.bounds ?: bounds
+                    val hover = pointer.position?.let { projection?.contains(it) ?: bounds.contains(it) } == true
                     voice.hover.update(hover, dt)
                     if (original) {
                         val depth = if (index < blurFocus) distance + 1 else abs(index - latestActive)
                         val radius = (1 + depth) * if (size.width <= 1024 * density.density) .8f else 1f
                         voice.blur.updateRadius(if (clearBlur || groupActive) 0f else radius * density.density, dt)
                     } else voice.blur.update(distance, clearBlur || groupActive || hover, dt)
-                    paintRowHover(bounds, voice.hover.value * visibility, pointer.pressed, row.emPx)
                     val rowOpacity = voice.opacity.value.coerceIn(0f, 1f) * visibility
+                    if (flight != null && !row.line.background) {
+                        paintLetterEcho(row, flight, screen, rowOpacity, lyricColor, presentation.palette)
+                    }
+                    val blurRadius = if (projection == null) voice.blur.radius else voice.blur.radius * .45f
+                    val hoverAlpha = voice.hover.value * visibility
+                    if (projection == null) paintRowHover(bounds, hoverAlpha, pointer.pressed, row.emPx)
+                    else if (hoverAlpha > .001f) withTransform({ transform(projection.matrix) }) {
+                        paintRowHover(bounds, hoverAlpha, pointer.pressed, row.emPx)
+                    }
                     val scale = if (!options.scale || options.reducedMotion) 1f else
                         motion.scale.value * voice.scale.value * motion.overflowScale
                     val pivot = Offset(if (row.line.duet) row.main.size.width.toFloat() else 0f, rowHeight / 2)
                     val rowViewport = lyricViewportInRow(size, Offset(margin + row.inset, paintY), scale, pivot)
                     val live = hdr?.takeIf { it.available && origin != null && voice.highlight.value > .001f }
                     val bright = live != null && options.brightHdrLyrics
-                    drawLyricRow(live, bounds, row.emPx, {
+                    drawLyricRow(live, projection?.inkBounds ?: bounds, row.emPx, {
+                        if (projection != null) transform(projection.matrix)
                         translate(margin + row.inset, paintY)
                         scale(scale, scale, pivot)
                     }) {
@@ -294,14 +313,16 @@ internal fun NativeLyricsSurface(presentation: LyricsPresentation, options: Rend
                                         rowViewport.right, rowViewport.bottom - top)
                                     translate(top = top) {
                                         paintLine(layout, position, layerOptions[layerIndex],
-                                            voice.highlight.value, ink, voice.blur.radius, viewport,
-                                            rowOpacity * layer.opacity, glowColor = glow, adaptiveInk = adaptiveInk)
+                                            voice.highlight.value, ink, blurRadius, viewport,
+                                            rowOpacity * layer.opacity, glowColor = glow, adaptiveInk = adaptiveInk,
+                                            flight = if (flight == null || layout === row) flight
+                                                else layout.orbitLetters?.frame(layout, position, emphasis))
                                     }
                                 }
                                 for (auxiliary in content.auxiliary) {
                                     paintAuxiliary(auxiliary.layout, auxiliary.top, auxiliary.height, row.emPx,
                                         if (original) 0f else voice.highlight.value,
-                                        ink, voice.blur.radius, rowViewport, rowOpacity * auxiliary.opacity,
+                                        ink, blurRadius, rowViewport, rowOpacity * auxiliary.opacity,
                                         options.usesColoredInk, adaptiveInk)
                                 }
                             }
@@ -310,7 +331,7 @@ internal fun NativeLyricsSurface(presentation: LyricsPresentation, options: Rend
                     val marker = loop?.let {
                         paintLoopMarker(it, row, bounds, margin, lyricColor, visibility, markerLabels, pointer.position)
                     }
-                    hits += ViewportMotion.Hit(bounds, row.line.startMs, row.documentIndex, marker)
+                    hits += ViewportMotion.Hit(screen, row.line.startMs, row.documentIndex, marker, projection)
                     rowY += rowHeight
                 }
             }
@@ -337,7 +358,7 @@ private fun lyricLayoutWidth(canvasWidth: Float, horizontalPaddingPx: Float?) =
     (canvasWidth - 2 * (horizontalPaddingPx ?: (canvasWidth * .075f))).roundToInt().coerceAtLeast(1)
 
 // Identity also tracks the remembered font, locale and density inputs.
-private class LyricMeasurementSpec(val width: Int, val fontSize: Float)
+private class LyricMeasurementSpec(val width: Int, val fontSize: Float, val orbit: LyricOrbit?)
 
 private class PreparedLyricLayout(
     val geometry: LyricMeasurementSpec,

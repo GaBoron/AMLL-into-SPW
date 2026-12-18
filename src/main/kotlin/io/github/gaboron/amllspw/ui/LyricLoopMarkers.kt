@@ -26,7 +26,7 @@ internal fun Modifier.lyricLoopClicks(viewport: ViewportMotion, select: (Int?) -
             if (down.isConsumed || !down.changedToDownIgnoreConsumed()) return@awaitEachGesture
             val index = when {
                 event.buttons.isTertiaryPressed -> viewport.hits.firstOrNull {
-                    it.bounds.contains(down.position) || it.marker?.contains(down.position) == true
+                    it.contains(down.position) || it.marker?.contains(down.position) == true
                 }?.documentIndex ?: return@awaitEachGesture
                 event.buttons.isPrimaryPressed &&
                     viewport.hits.any { it.marker?.contains(down.position) == true } -> null
