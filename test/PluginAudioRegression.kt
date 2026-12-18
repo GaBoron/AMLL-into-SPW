@@ -32,6 +32,7 @@ private fun verifyBeats() {
     check(abs(grid.periodMs - period) < 1.0)
     check(abs(grid.firstBeatMs - startMs - offset) < 8)
     check(BeatDetector.detect(rate, 1, 0) { it.size } == null)
+    verifySpectralBeats()
 
     val exact = BeatGrid(60000.0 / 137, 207.5)
     var last = -1L
@@ -56,6 +57,25 @@ private fun verifyBeats() {
     val estimate = BeatGrid(400.0, 8060.0, estimated = true)
     check(cursor.due(null, 5000) && !cursor.due(estimate, 5100))
     check(cursor.due(estimate, 5260) && cursor.due(estimate, 5660))
+}
+
+private fun verifySpectralBeats() {
+    // Switch between two FFT bins without changing RMS or adding a bass pulse.
+    // The arbitrary decoder packet length must not change the spectral hop.
+    val rate = 48000
+    val startMs = 4200L
+    var frame = 0
+    val grid = checkNotNull(BeatDetector.detect(rate, 1, startMs) { samples ->
+        val count = 1373
+        repeat(count) { i ->
+            val frequency = if (frame % rate < rate / 2) 750 else 1500
+            samples[i] = (.4 * sin(2 * PI * frequency * frame / rate)).toFloat()
+            frame++
+        }
+        count
+    })
+    check(!grid.estimated && abs(grid.periodMs - 500.0) < 1.5)
+    check(abs(grid.firstBeatMs - startMs - 500.0) < 12)
 }
 
 private fun verifyWaveform(rate: Int) {
