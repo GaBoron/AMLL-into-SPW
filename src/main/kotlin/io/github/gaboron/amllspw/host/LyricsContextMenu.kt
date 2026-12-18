@@ -72,11 +72,7 @@ internal fun LyricsContextMenu(runtime: AmllRuntime, presentation: LyricsPresent
                 LyricMenuItem("显示底栏信息", checked = !options.hideFooter) {
                     save { runtime.preferences.setFooterVisible(options.hideFooter) }
                 },
-                LyricMenuItem("原生 AMLL", enabled = runtime.playerAvailable, separatorBefore = true) {
-                    dismiss()
-                    runtime.showOriginal(OriginalSettings())
-                },
-                LyricMenuItem("插件设置") {
+                LyricMenuItem("插件设置", separatorBefore = true) {
                     runCatching {
                         val host = navigation.getOrThrow()
                         val route = host.route("ModConfigContent", String::class.java).newInstance(runtime.pluginId)

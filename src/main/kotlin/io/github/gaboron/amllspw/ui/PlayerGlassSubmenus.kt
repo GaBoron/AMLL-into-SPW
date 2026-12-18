@@ -9,7 +9,6 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxScope
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.requiredSize
 import androidx.compose.foundation.shape.GenericShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.*
@@ -30,10 +29,9 @@ import androidx.compose.ui.layout.Layout
 import androidx.compose.ui.layout.LayoutCoordinates
 import androidx.compose.ui.layout.layout
 import androidx.compose.ui.layout.onGloballyPositioned
-import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.clearAndSetSemantics
-import androidx.compose.ui.unit.IntSize
+import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.constrainWidth
 import androidx.compose.ui.unit.dp
 import com.kyant.backdrop.Backdrop
@@ -213,7 +211,6 @@ internal fun <T> PlayerGlassSubmenus(pages: List<GlassMenuPage<T>>,
                 unfolding, child?.trigger?.id,
                 coverOpacity = { if (depth == 1) GlassSubmenuMotion.handoff(phase()) else 1f },
                 headerOrigin = { trigger?.bounds?.translate(openerOffset() - Offset(inset.toFloat(), inset.toFloat())) })
-            var size by remember { mutableStateOf(IntSize.Zero) }
             val frame: (Rect) -> RoundRect = { bounds ->
                 if (parent != null && top && host?.expanded?.invoke() != false) {
                     val source = trigger?.bounds ?: Rect(inset.toFloat(), inset.toFloat(),
@@ -222,7 +219,6 @@ internal fun <T> PlayerGlassSubmenus(pages: List<GlassMenuPage<T>>,
                 } else RoundRect(bounds, CornerRadius(24f * density))
             }
             Box(Modifier.fillMaxWidth().onGloballyPositioned { level.coordinates = it }
-                .onSizeChanged { size = it }
                 .then(if (interactive) Modifier else Modifier.clearAndSetSemantics {}), propagateMinConstraints = true) {
                 if (host?.drawCardStack == true) {
                     // Move the glass edges in window coordinates so the sampled background stays at full scale.
@@ -230,7 +226,7 @@ internal fun <T> PlayerGlassSubmenus(pages: List<GlassMenuPage<T>>,
                         GlassSubmenuMotion.parentOutline(bounds, openerTop,
                             GlassSubmenuMotion.parentScale(depth, phase()), density)
                     }
-                    GlassSubmenuPane(host.backdrop, dark, size, glassFrame,
+                    GlassSubmenuPane(host.backdrop, dark, glassFrame,
                         optics = { (unfolding() / .35f).coerceIn(0f, 1f) },
                         opacity = { GlassSubmenuMotion.handoff(unfolding()) },
                         shadow = { if (top) unfolding().coerceIn(0f, 1f) else GlassSubmenuMotion.parentShadow(depth, phase()) })
@@ -314,21 +310,20 @@ internal fun <T> PlayerGlassSubmenus(pages: List<GlassMenuPage<T>>,
 }
 
 @Composable
-private fun BoxScope.GlassSubmenuPane(backdrop: Backdrop, dark: Boolean, size: IntSize, frame: (Rect) -> RoundRect,
+private fun BoxScope.GlassSubmenuPane(backdrop: Backdrop, dark: Boolean, frame: (Rect) -> RoundRect,
     optics: () -> Float, opacity: () -> Float, shadow: () -> Float) {
-    if (size.width <= 0 || size.height <= 0) return
-    val bounds = Rect(Offset.Zero, Size(size.width.toFloat(), size.height.toFloat()))
-    val outline = frame(bounds)
-    val rect = outline.boundingRect
-    val density = LocalDensity.current
-    val translation = rect.center - bounds.center
-    val radius = with(density) { outline.topLeftCornerRadius.x.toDp() }
-    Box(Modifier.matchParentSize().requiredSize(with(density) { rect.width.coerceAtLeast(1f).toDp() },
-        with(density) { rect.height.coerceAtLeast(1f).toDp() })
-        .playerGlassSurface(backdrop, dark, shape = { RoundedCornerShape(radius) }, optics = optics,
-            frost = { 6f }, opacity = opacity, shadowAlpha = shadow, layer = {
-                translationX = translation.x
-                translationY = translation.y
-                alpha = opacity()
-            }))
+    var radius by remember { mutableFloatStateOf(0f) }
+    // Measure the glass against this frame's card. A size callback would lag animated rows by one frame.
+    Box(Modifier.matchParentSize().layout { measurable, constraints ->
+        val bounds = Rect(Offset.Zero, Size(constraints.maxWidth.toFloat(), constraints.maxHeight.toFloat()))
+        val outline = frame(bounds)
+        radius = outline.topLeftCornerRadius.x
+        val rect = outline.boundingRect
+        val pane = measurable.measure(Constraints.fixed(rect.width.roundToInt().coerceAtLeast(1),
+            rect.height.roundToInt().coerceAtLeast(1)))
+        layout(constraints.maxWidth, constraints.maxHeight) {
+            pane.place(rect.left.roundToInt(), rect.top.roundToInt())
+        }
+    }.playerGlassSurface(backdrop, dark, shape = { RoundedCornerShape(radius) }, optics = optics,
+        frost = { 6f }, opacity = opacity, shadowAlpha = shadow, layer = { alpha = opacity() }))
 }

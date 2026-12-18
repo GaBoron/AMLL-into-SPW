@@ -20,6 +20,13 @@ import androidx.compose.ui.unit.dp
 import com.moriafly.salt.ui.popup.PopupMenuScope
 import io.github.gaboron.amllspw.ui.*
 
+// Keep self-interactive controls out of the menu's press-and-drag row selection.
+private class SubmenuControls(val content: @Composable (Boolean) -> Unit) : Modifier.Element
+
+internal fun PopupMenuScope.glassSubmenu(title: String, content: @Composable (active: Boolean) -> Unit) {
+    submenu(text = { PlayerGlassMenuText(title) }, modifier = SubmenuControls(content)) {}
+}
+
 /** Draws the host's menu entries using the rebuilt player's glass rows and submenu transitions. */
 @Composable
 internal fun NativeGlassMenu(builder: PopupMenuScope.() -> Unit, dismiss: () -> Unit) {
@@ -45,7 +52,10 @@ internal fun NativeGlassMenu(builder: PopupMenuScope.() -> Unit, dismiss: () -> 
                     })
             }
             Column(Modifier.graphicsLayer { alpha = GlassSubmenuMotion.items(state.unfoldProgress()) }) {
-                if (owner != null) PlayerGlassMenuDivider()
+                if (owner != null) {
+                    PlayerGlassMenuDivider()
+                    (owner.modifier() as? SubmenuControls)?.content?.invoke(state.active)
+                }
                 items.forEachIndexed { index, row ->
                     if (row.text() == null) PlayerGlassMenuDivider()
                     else {

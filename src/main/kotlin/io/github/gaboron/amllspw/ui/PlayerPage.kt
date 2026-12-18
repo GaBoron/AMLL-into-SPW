@@ -95,7 +95,8 @@ internal fun PlayerPage(presentation: LyricsPresentation, options: RenderOptions
             Box(modifier.fillMaxSize()) {
                 val surface = if (glassPopups.active && pageExpanded) Modifier.playerGlassBackdrop(backdrop) else Modifier
                 OriginalPlayerPage(presentation, original, surface, coverPreview, coverDirection,
-                    onPlayback, onSeek, transport, readVolume, onVolume, readMode, onMode, queue, spectrum, onOriginalChange)
+                    onPlayback, onSeek, transport, readVolume, onVolume, readMode, onMode, queue, spectrum,
+                    onOriginalChange, pageMenu)
                 if (pageExpanded) PlayerGlassPopupHost(glassPopups, backdrop, false)
             }
         }

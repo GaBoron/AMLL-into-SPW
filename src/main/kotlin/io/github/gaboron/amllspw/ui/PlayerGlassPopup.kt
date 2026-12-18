@@ -200,12 +200,15 @@ private fun PlayerGlassPopup(entry: PlayerGlassPopupEntry, host: PlayerGlassPopu
                 Box(press.surface(), propagateMinConstraints = true) {
                     if (!stackOwnsSurface && frame.opacity > 0f) {
                         val bounds = frame.outline.bounds
-                        Box(Modifier.matchParentSize().requiredSize(with(density) { bounds.width.coerceAtLeast(1f).toDp() },
-                            with(density) { bounds.height.coerceAtLeast(1f).toDp() }).playerGlassSurface(backdrop, dark,
+                        val followContent = settled && expanded
+                        val surfaceSize = if (followContent) Modifier else Modifier.requiredSize(
+                            with(density) { bounds.width.coerceAtLeast(1f).toDp() },
+                            with(density) { bounds.height.coerceAtLeast(1f).toDp() })
+                        Box(Modifier.matchParentSize().then(surfaceSize).playerGlassSurface(backdrop, dark,
                             shape = { current.surfaceShape(density) }, optics = { current.optics }, frost = { current.frost }, opacity = { current.opacity },
                             clipResult = { !opening && returning }, layer = {
-                                translationX = current.outline.bounds.center.x - target.center.x
-                                translationY = current.outline.bounds.center.y - target.center.y
+                                translationX = if (followContent) 0f else current.outline.bounds.center.x - target.center.x
+                                translationY = if (followContent) 0f else current.outline.bounds.center.y - target.center.y
                                 alpha = current.opacity
                             }))
                     }

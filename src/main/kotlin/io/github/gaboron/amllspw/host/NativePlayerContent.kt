@@ -390,7 +390,8 @@ internal class NativePlayerContent(val target: NativePlayerTarget,
             },
             pageMenu = { size ->
                 val menu = moreMenu
-                if (menu != null) key(presentation.trackKey) {
+                if (options.original != null) OriginalMenu(size, options.original, runtime::showOriginal)
+                else if (menu != null) key(presentation.trackKey) {
                     NativePlayerPopup("更多", "icon_more", size, size * .72f, presentation.trackKey.isNotBlank(),
                         options.reducedMotion, width = 280.dp, hasSubmenus = true) { state ->
                         menu.Content(!presentation.externalPlayback, state::dismiss)

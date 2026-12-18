@@ -6,26 +6,17 @@ import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.snap
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
-import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.*
-import androidx.compose.foundation.selection.selectable
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.text.BasicText
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.focus.onFocusChanged
-import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.drawscope.Stroke
-import androidx.compose.ui.input.InputMode
-import androidx.compose.ui.platform.LocalInputModeManager
-import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.TextStyle
@@ -74,38 +65,11 @@ private fun QueueOrderSwitch(motion: Transition<Boolean>, reducedMotion: Boolean
         transitionSpec = { if (reducedMotion) snap() else tween(queueOrderMotionMillis, easing = FastOutSlowInEasing) },
         label = "Selected queue order",
     ) { if (it) 1f else 0f }
-    Box(Modifier.width(if (compact) 100.dp else 132.dp).height(44.dp)) {
-        Canvas(Modifier.matchParentSize()) {
-            val height = 30.dp.toPx()
-            val inset = 2.dp.toPx()
-            if (size.width <= inset * 4f) return@Canvas
-            val top = (size.height - height) / 2f
-            val thumbWidth = size.width / 2f - inset * 2f
-            drawRoundRect(ink.copy(alpha = .07f), Offset(0f, top), Size(size.width, height), CornerRadius(height / 2f))
-            drawRoundRect(ink.copy(alpha = .16f), Offset(inset + position * size.width / 2f, top + inset),
-                Size(thumbWidth, height - inset * 2f), CornerRadius(height / 2f - inset))
-        }
-        Row(Modifier.fillMaxSize()) {
-            QueueOrderTab("原始顺序", if (compact) "原始" else "原始顺序", !motion.targetState,
-                ink.copy(alpha = 1f - .37f * position), Modifier.weight(1f)) { if (motion.targetState) onChange(false) }
-            QueueOrderTab("实际顺序", if (compact) "实际" else "实际顺序", motion.targetState,
-                ink.copy(alpha = .63f + .37f * position), Modifier.weight(1f)) { if (!motion.targetState) onChange(true) }
-        }
-    }
-}
-
-@Composable
-private fun QueueOrderTab(label: String, text: String, selected: Boolean, ink: Color, modifier: Modifier,
-    onClick: () -> Unit) {
-    var focused by remember { mutableStateOf(false) }
-    val keyboard = LocalInputModeManager.current.inputMode == InputMode.Keyboard
-    Box(modifier.fillMaxHeight().onFocusChanged { focused = it.isFocused }
-        .selectable(selected, interactionSource = null, indication = null, role = Role.Tab, onClick = onClick)
-        .semantics { contentDescription = label }, contentAlignment = Alignment.Center) {
-        if (focused && keyboard) Box(Modifier.fillMaxWidth().height(30.dp).padding(horizontal = 2.dp)
-            .border(1.dp, ink.copy(alpha = .65f), CircleShape))
-        BasicText(text, style = TextStyle(ink, 12.sp, FontWeight.Medium), maxLines = 1)
-    }
+    PlayerSegmentedSwitch(
+        listOf(PlayerSegment(if (compact) "原始" else "原始顺序", "原始顺序"),
+            PlayerSegment(if (compact) "实际" else "实际顺序", "实际顺序")),
+        if (motion.targetState) 1 else 0, position, ink, Modifier.width(if (compact) 100.dp else 132.dp),
+    ) { onChange(it == 1) }
 }
 
 private enum class QueueHeaderIcon { Locate, Clear }

@@ -77,7 +77,10 @@ internal fun OriginalPlayerPage(song: LyricsPresentation, settings: OriginalSett
     preview: CoverPreview, direction: Int, playback: () -> PlaybackClock.Sample, seek: (Long) -> Unit,
     transport: (String) -> Unit, readVolume: () -> Float?, changeVolume: (Float) -> Unit,
     readMode: () -> String?, changeMode: (String) -> Unit, queue: @Composable (Float, Float) -> Unit,
-    spectrum: PlayerSpectrumMotion, change: (OriginalSettings?) -> Unit) {
+    spectrum: PlayerSpectrumMotion, change: (OriginalSettings?) -> Unit, menu: (@Composable (Float) -> Unit)?) {
+    // Keep the same popup state as the button moves between the two portrait layouts.
+    val currentMenu by rememberUpdatedState(menu)
+    val more = remember { movableContentOf<Float> { side -> currentMenu?.invoke(side) } }
     val video = rememberAnimatedPlayerCover((preview as? CoverPreview.Ready)?.cover, false)
     val options = remember(settings) { settings.renderOptions() }
     val quality = rememberOriginalQuality(song.animatedCover?.audio.takeUnless { song.externalPlayback })
@@ -85,47 +88,46 @@ internal fun OriginalPlayerPage(song: LyricsPresentation, settings: OriginalSett
     val showing by animateFloatAsState(if (hidden) 0f else 1f, tween(500, easing = CubicBezierEasing(.5f, 0f, .5f, 1f)))
     val lyricAlpha by animateFloatAsState(if (hidden) 0f else 1f,
         if (hidden) tween(250) else tween(500, delayMillis = 250))
-    OriginalMenu(settings, change) { gesture, anchor, open ->
-        BoxWithConstraints(modifier.fillMaxSize().clipToBounds().background(Color(0xff111111)).then(gesture)) {
-            val style = AmllPlayerStyle(maxWidth.value, maxHeight.value, original = true)
-            val layout = OriginalLayout(style, settings, video != null)
-            val cover = lerp(layout.full, layout.header, showing)
-            val density = LocalDensity.current
-            if (video != null) {
-                val edge = CoverVideoDecoder.outputEdge(cover.width * density.density)
-                LaunchedEffect(edge, video) {
-                    if (video.outputEdge != 0) kotlinx.coroutines.delay(240)
-                    video.outputEdge = edge
-                }
+    BoxWithConstraints(modifier.fillMaxSize().clipToBounds().background(Color(0xff111111))) {
+        val style = AmllPlayerStyle(maxWidth.value, maxHeight.value, original = true)
+        val layout = OriginalLayout(style, settings, video != null)
+        val cover = lerp(layout.full, layout.header, showing)
+        val density = LocalDensity.current
+        if (video != null) {
+            val edge = CoverVideoDecoder.outputEdge(cover.width * density.density)
+            LaunchedEffect(edge, video) {
+                if (video.outputEdge != 0) kotlinx.coroutines.delay(240)
+                video.outputEdge = edge
             }
-            OriginalBackdrop(song, video?.poster, settings, spectrum)
-            OriginalArtwork(song, video, direction, layout.immersive && hidden,
-                maxOf(cover.width * .02f, style.height * .007f), Modifier.frame(cover), playback, transport)
-            if (layout.immersive && showing < 1f) Box(Modifier.frame(cover).graphicsLayer { alpha = 1f - showing }
-                .background(Brush.verticalGradient(0f to Color.Transparent, .7f to Color.Transparent, 1f to Color(0xff111111))))
-            val controlsAlpha = if (style.vertical) 1f - showing else 1f
-            if (controlsAlpha > 0f) {
-                PlayerControls(song, style, options, Modifier.frame(layout.controls(cover))
-                    .graphicsLayer { alpha = controlsAlpha }, playback, seek, transport, readVolume,
-                    changeVolume, readMode, changeMode, spectrum = spectrum, quality = quality,
-                    onToggleTime = { change(settings.copy(remainingTime = !settings.remainingTime)) }) {
-                    OriginalInfo(song, settings, style.infoSize, style.menuSize, anchor, open)
-                }
-            }
-            if (style.vertical && showing > 0f) {
-                Box(Modifier.offset((layout.header.right + 16).dp, layout.header.top.dp)
-                    .size((style.width - layout.header.right - layout.header.left - 16).coerceAtLeast(1f).dp,
-                        layout.header.height.dp).graphicsLayer { alpha = showing }, contentAlignment = Alignment.CenterStart) {
-                    OriginalInfo(song, settings, style.smallInfoSize, style.menuSize, anchor, open)
-                }
-            }
-            if (lyricAlpha > 0f) {
-                OriginalLyricColumn(song, options, layout, Modifier.frame(layout.lyrics)
-                    .graphicsLayer { alpha = lyricAlpha }, playback, seek)
-            }
-            if (settings.showButtons) OriginalBottomControls(style, hidden, Modifier.offset(y = layout.buttonTop.dp),
-                queue) { change(settings.copy(hideLyrics = !hidden)) }
         }
+        OriginalBackdrop(song, video?.poster, settings, spectrum)
+        OriginalArtwork(song, video, direction, layout.immersive && hidden,
+            maxOf(cover.width * .02f, style.height * .007f), Modifier.frame(cover), playback, transport)
+        if (layout.immersive && showing < 1f) Box(Modifier.frame(cover).graphicsLayer { alpha = 1f - showing }
+            .background(Brush.verticalGradient(0f to Color.Transparent, .7f to Color.Transparent, 1f to Color(0xff111111))))
+        val controlsAlpha = if (style.vertical) 1f - showing else 1f
+        val menuInHeader = style.vertical && showing >= .5f
+        if (controlsAlpha > 0f) {
+            PlayerControls(song, style, options, Modifier.frame(layout.controls(cover))
+                .graphicsLayer { alpha = controlsAlpha }, playback, seek, transport, readVolume,
+                changeVolume, readMode, changeMode, spectrum = spectrum, quality = quality,
+                onToggleTime = { change(settings.copy(remainingTime = !settings.remainingTime)) }) {
+                OriginalInfo(song, settings, style.infoSize, style.menuSize, more.takeUnless { menuInHeader })
+            }
+        }
+        if (style.vertical && showing > 0f) {
+            Box(Modifier.offset((layout.header.right + 16).dp, layout.header.top.dp)
+                .size((style.width - layout.header.right - layout.header.left - 16).coerceAtLeast(1f).dp,
+                    layout.header.height.dp).graphicsLayer { alpha = showing }, contentAlignment = Alignment.CenterStart) {
+                OriginalInfo(song, settings, style.smallInfoSize, style.menuSize, more.takeIf { menuInHeader })
+            }
+        }
+        if (lyricAlpha > 0f) {
+            OriginalLyricColumn(song, options, layout, Modifier.frame(layout.lyrics)
+                .graphicsLayer { alpha = lyricAlpha }, playback, seek)
+        }
+        if (settings.showButtons) OriginalBottomControls(style, hidden, Modifier.offset(y = layout.buttonTop.dp),
+            queue) { change(settings.copy(hideLyrics = !hidden)) }
     }
 }
 
@@ -153,7 +155,7 @@ private fun OriginalLyricColumn(song: LyricsPresentation, options: RenderOptions
 
 @Composable
 private fun OriginalInfo(song: LyricsPresentation, settings: OriginalSettings, font: Float, side: Float,
-    anchor: Modifier, open: () -> Unit) {
+    menu: (@Composable (Float) -> Unit)?) {
     Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
         Column(Modifier.weight(1f).clipToBounds()) {
             @Composable fun line(value: String, primary: Boolean) {
@@ -166,6 +168,6 @@ private fun OriginalInfo(song: LyricsPresentation, settings: OriginalSettings, f
             if (settings.showAlbum && song.album.isNotBlank()) line(song.album, false)
         }
         Spacer(Modifier.width(16.dp))
-        Box(anchor) { PlayerMediaButton("原生 AMLL 菜单", "icon_more", side, side * .72f, onClick = open) }
+        if (menu != null) menu(side) else Spacer(Modifier.size(side.dp))
     }
 }

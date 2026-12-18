@@ -12,6 +12,7 @@ import androidx.compose.ui.input.pointer.PointerButtons
 import androidx.compose.ui.input.pointer.PointerEventType
 import androidx.compose.ui.semantics.*
 import androidx.compose.ui.text.rememberTextMeasurer
+import io.github.gaboron.amllspw.host.OriginalMenu
 import io.github.gaboron.amllspw.lyrics.*
 import io.github.gaboron.amllspw.timeline.PlaybackClock
 import io.github.gaboron.amllspw.timeline.LyricTimeline
@@ -77,7 +78,8 @@ internal fun verifyOriginalPlayer() {
         durationMs = 9000L, artwork = art, document = raw)
     verifyOriginalShaders(art, song.palette)
     verifyOriginalMotion(processed)
-    verifyOriginalControls(song)
+    verifyOriginalControls(song, portrait = false)
+    verifyOriginalControls(song, portrait = true)
     println("Original AMLL: isolated settings, optimized timing, native backgrounds, cover commands, menu and exit passed")
 }
 
@@ -131,17 +133,20 @@ private fun verifyOriginalShaders(art: ImageBitmap, palette: List<Int>) {
 }
 
 @OptIn(ExperimentalComposeUiApi::class)
-private fun verifyOriginalControls(song: LyricsPresentation) {
-    val settings = mutableStateOf<OriginalSettings?>(OriginalSettings(background = OriginalBackground.SOLID))
+private fun verifyOriginalControls(song: LyricsPresentation, portrait: Boolean) {
+    val settings = mutableStateOf<OriginalSettings?>(OriginalSettings(background = OriginalBackground.SOLID, staticBackground = true))
     val commands = mutableListOf<String>()
     var seek = -1L
     var volume = -1f
     var mode = ""
-    val scene = ImageComposeScene(width = 880, height = 580) {
+    val width = if (portrait) 420 else 880
+    val height = if (portrait) 810 else 580
+    val scene = ImageComposeScene(width = width, height = height) {
         settings.value?.let { active ->
             PlayerPage(song, active.renderOptions(), Modifier,
                 onPlayback = { PlaybackClock.Sample(1500, true, 0L, 1f) }, onSeek = { seek = it }, onTransport = { commands += it },
                 readVolume = { .5f }, onVolume = { volume = it }, readMode = { "Circle" }, onMode = { mode = it },
+                pageMenu = { size -> OriginalMenu(size, active) { settings.value = it } },
                 onOriginalChange = { settings.value = it }) {
                 error("Ordinary lyrics leaked into the original page")
             }
@@ -161,19 +166,31 @@ private fun verifyOriginalControls(song: LyricsPresentation) {
     fun control(text: String) = nodes().firstOrNull { node ->
         node.config.getOrNull(SemanticsProperties.ContentDescription)?.contains(text) == true
     } ?: error("Missing control $text")
-    fun label(text: String) = nodes().firstOrNull { node ->
+    fun findLabel(text: String) = nodes().firstOrNull { node ->
         node.config.getOrNull(SemanticsProperties.Text)?.any { it.text == text } == true
-    } ?: error("Missing menu command $text")
+    }
+    fun label(text: String) = findLabel(text) ?: error("Missing menu command $text")
+    fun back() {
+        val header = nodes().first { it.config.getOrNull(SemanticsActions.OnClick)?.label == "返回上一级" }
+        click(header.boundsInWindow.center)
+        repeat(16) { render() }
+    }
     try {
         repeat(4) { render() }
-        val cover = OriginalLayout(AmllPlayerStyle(880f, 580f, original = true), checkNotNull(settings.value), false).header
+        val cover = OriginalLayout(AmllPlayerStyle(width.toFloat(), height.toFloat(), original = true),
+            checkNotNull(settings.value), false).header
         for (x in listOf(.15f, .5f, .85f)) click(Offset(cover.left + cover.width * x, cover.center.y))
         check(commands == listOf("previous", "pause", "next")) { commands }
-        click(control("播放进度").boundsInWindow.center)
-        click(control("音量").boundsInWindow.center)
-        click(control("循环播放").boundsInWindow.center)
-        check(seek == 4500L && volume == .5f && mode == "RepeatOne") { "seek=$seek volume=$volume mode=$mode" }
-        click(Offset(640f, 100f), true)
+        if (!portrait) {
+            click(control("播放进度").boundsInWindow.center)
+            click(control("音量").boundsInWindow.center)
+            click(control("循环播放").boundsInWindow.center)
+            check(seek == 4500L && volume == .5f && mode == "RepeatOne") { "seek=$seek volume=$volume mode=$mode" }
+        }
+        click(Offset(width * .7f, height * .45f), true)
+        repeat(4) { render() }
+        check(findLabel("退出原生 AMLL") == null) { "A secondary click opened the Easter egg menu" }
+        click(control("原生 AMLL 菜单").boundsInWindow.center)
         repeat(14) { render() }
         click(label("显示翻译").boundsInWindow.center)
         check(settings.value?.translation == false)
@@ -181,15 +198,55 @@ private fun verifyOriginalControls(song: LyricsPresentation) {
         click(label("显示歌词").boundsInWindow.center)
         check(settings.value?.hideLyrics == true)
         repeat(14) { render() }
-        click(label("背景效果　›").boundsInWindow.center)
+        click(label("背景效果").boundsInWindow.center)
+        repeat(16) { render() }
+        click(control("背景 Mesh").boundsInWindow.center)
         repeat(10) { render() }
-        click(label("背景　纯色").boundsInWindow.center)
-        repeat(10) { render() }
-        click(label("渲染分辨率　100%").boundsInWindow.center)
+        click(control("渲染分辨率 75%").boundsInWindow.center)
         check(settings.value?.effects?.scale == .75f)
+        if (portrait) {
+            click(control("背景 Titanium").boundsInWindow.center)
+            repeat(8) { render() }
+            click(control("金属化").boundsInWindow.center)
+            check(settings.value?.effects?.metalness in 49..51)
+            click(control("背景 纯色").boundsInWindow.center)
+            repeat(8) { render() }
+            check(findLabel("渲染分辨率") == null)
+        }
         repeat(4) { render() }
-        click(label("‹　返回原生 AMLL").boundsInWindow.center)
-        repeat(10) { render() }
+        back()
+        click(label("歌词样式").boundsInWindow.center)
+        repeat(16) { render() }
+        click(control("字体 无衬线").boundsInWindow.center)
+        check(settings.value?.font == OriginalFont.SANS)
+        click(control("字重 900").boundsInWindow.center)
+        check(settings.value?.weight == LyricFontWeight.HEAVY)
+        click(control("歌词大小 极小").boundsInWindow.center)
+        check(settings.value?.size == OriginalSize.TINY)
+        repeat(8) { render() }
+        check(control("歌词大小 极小").config[SemanticsProperties.Selected])
+        check(!control("歌词大小 中").config[SemanticsProperties.Selected])
+        back()
+        click(label("封面与控件").boundsInWindow.center)
+        repeat(16) { render() }
+        fun optionGap() = label("显示歌名").boundsInWindow.center.y - control("控制区 频谱").boundsInWindow.center.y
+        val collapsed = optionGap()
+        click(control("控制区 频谱").boundsInWindow.center)
+        check(settings.value?.controls == OriginalControls.SPECTRUM)
+        val heights = List(9) { render(); optionGap() }
+        check(heights.last() > collapsed + 80 && heights.any { it > collapsed + 1 && it < heights.last() - 1 }) {
+            "Spectrum settings did not expand gradually: $collapsed -> $heights"
+        }
+        click(control("频谱范围 40–16000 Hz").boundsInWindow.center)
+        check(settings.value?.frequencyRange == OriginalFrequencyRange.FULL)
+        click(control("控制区 播放按钮").boundsInWindow.center)
+        check(settings.value?.controls == OriginalControls.BUTTONS)
+        val closing = List(12) { render(); optionGap() }
+        check(kotlin.math.abs(closing.last() - collapsed) < 2 && closing.any { it > collapsed + 1 && it < heights.last() - 1 }) {
+            "Spectrum settings did not fold back to $collapsed: $closing"
+        }
+        check(findLabel("频谱范围") == null)
+        back()
         click(label("恢复上游默认设置").boundsInWindow.center)
         check(settings.value == OriginalSettings())
         repeat(4) { render() }
