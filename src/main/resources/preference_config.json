@@ -164,6 +164,10 @@
           "on_click": "io.github.gaboron.amllspw.host.AmllPlugin.toggleOriginal"
         },
         {
+          "type": "switch", "key": "dynamic_volume", "title": "响度动态调节", "default_value": false,
+          "summary": "让音量条蹦迪！在重构播放页和原生 AMLL 中按固定响度调节本地歌曲，音量气泡常显，不能手调。音量最高可达 85%，暂停或收起播放页后恢复原音量。需要曲目提供频谱。"
+        },
+        {
           "type": "switch", "key": "rainbow_lyrics", "title": "彩虹歌词", "default_value": false,
           "summary": "播放时，彩虹沿歌词、翻译和注音流动。优先于「彩色歌词」和「减少动态效果」，关闭后恢复原配色。"
         },

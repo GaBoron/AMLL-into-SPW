@@ -87,4 +87,5 @@ internal data class OriginalSettings(
     )
 }
 
-internal fun RenderOptions.forSession(original: OriginalSettings?): RenderOptions = original?.renderOptions() ?: this
+internal fun RenderOptions.forSession(original: OriginalSettings?): RenderOptions =
+    original?.renderOptions()?.copy(dynamicVolume = dynamicVolume) ?: this

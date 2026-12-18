@@ -20,6 +20,7 @@ object RegressionChecks {
         verifyExternalSources()
         verifyOriginalPlayer()
         verifySpectrumEnvelope()
+        verifyDynamicVolume()
         verifyFooterProtocol()
         verifyConcurrentFooterUpdate()
         verifyHostLyricsAvailability()

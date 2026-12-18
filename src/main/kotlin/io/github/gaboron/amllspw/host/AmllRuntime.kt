@@ -401,7 +401,7 @@ internal class AmllRuntime(val pluginId: String, val preferences: AmllPreference
         val remote = externalTrack
         if (remote != null) check(external.volume(remote, (request.value * 100).roundToInt())) {
             "外部音源未接受音量操作"
-        } else if (external.snapshot() == null) request.local(request.value)
+        } else if (!preferences.options.value.dynamicVolume && external.snapshot() == null) request.local(request.value)
     }
 
     fun localPlayerAction(trackKey: String, action: () -> Unit) = enqueue {

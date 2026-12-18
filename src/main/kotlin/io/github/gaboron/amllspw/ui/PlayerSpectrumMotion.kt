@@ -3,6 +3,7 @@ package io.github.gaboron.amllspw.ui
 import androidx.compose.runtime.*
 import io.github.gaboron.amllspw.timeline.SpringMotion
 import io.github.gaboron.amllspw.spectrum.BassPulse
+import io.github.gaboron.amllspw.spectrum.DynamicVolume
 import io.github.gaboron.amllspw.spectrum.SpectrumAnalyzer
 import io.github.gaboron.amllspw.spectrum.SpectrumFrame
 import io.github.gaboron.amllspw.spectrum.SpectrumTargetBuffer
@@ -28,6 +29,8 @@ internal class PlayerSpectrumMotion(val bands: Int = 48) {
     private var revision by mutableIntStateOf(0)
     private var hasData = false
     internal var volumeAttached by mutableStateOf(false)
+    var volumeSession: DynamicVolume.Session? = null
+    var playbackVolume by mutableStateOf<Float?>(null)
 
     fun accept(frame: SpectrumFrame?, seconds: Float = 1f / 60f, detectBass: Boolean = false) {
         hasData = frame != null && (frame.sampleRate == 0 || frame.sampleRate >= 8000) && frame.magnitudes.size >= 16
@@ -113,6 +116,7 @@ internal class PlayerSpectrumMotion(val bands: Int = 48) {
 @Composable
 internal fun rememberPlayerSpectrum(
     read: () -> SpectrumFrame?, onActive: () -> Unit, onIdle: () -> Unit, pageExpanded: Boolean, detectBass: Boolean,
+    dynamicVolume: DynamicVolume?, trackKey: String,
 ): PlayerSpectrumMotion {
     val reader by rememberUpdatedState(read)
     val bassEnabled by rememberUpdatedState(detectBass)
@@ -123,11 +127,26 @@ internal fun rememberPlayerSpectrum(
         onActive()
         onDispose(onIdle)
     }
+    if (dynamicVolume != null && motion.volumeAttached) DisposableEffect(dynamicVolume, trackKey) {
+        motion.volumeSession = dynamicVolume.start()
+        onDispose {
+            motion.volumeSession?.close()
+            motion.volumeSession = null
+            motion.playbackVolume = null
+        }
+    }
     LaunchedEffect(motion) {
         launch { motion.animate() }
         var previous = System.nanoTime()
         while (true) {
-            val frame = withContext(Dispatchers.Default) { runCatching { reader() }.getOrNull() }
+            val session = motion.volumeSession
+            var applied: Float? = null
+            val frame = withContext(Dispatchers.Default) {
+                val data = runCatching { reader() }.getOrNull()
+                applied = session?.accept(data, (System.nanoTime() - previous) / 1_000_000_000f)
+                data
+            }
+            if (session === motion.volumeSession) motion.playbackVolume = applied
             val now = System.nanoTime()
             motion.accept(frame, (now - previous) / 1_000_000_000f, detectBass = bassEnabled)
             previous = now

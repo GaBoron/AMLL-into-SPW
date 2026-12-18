@@ -46,7 +46,7 @@ internal class OriginalLayout(val style: AmllPlayerStyle, settings: OriginalSett
     private val controlsBottom = if (settings.showButtons) buttonTop else bottom
     private val controlsHeight = minOf(h * .54f,
         2.5f * style.infoSize + (if (settings.showAlbum) style.infoSize * 1.25f else 0f) +
-            24f + style.timeSize * 1.25f + (if (settings.showVolume) 24f else 0f) +
+            24f + style.timeSize * 1.25f + (if (settings.showVolume) 24f + style.volumeInset else 0f) +
             (if (settings.controls == OriginalControls.NONE) 0f else h * .1f) + h * .095f)
     val controlsTop = controlsBottom - controlsHeight
     private val large = minOf(w - edge * 2, controlsTop - top - 12f).coerceAtLeast(1f)
@@ -73,7 +73,7 @@ private fun Modifier.frame(rect: Rect) = offset(rect.left.dp, rect.top.dp)
     .size(rect.width.coerceAtLeast(1f).dp, rect.height.coerceAtLeast(1f).dp)
 
 @Composable
-internal fun OriginalPlayerPage(song: LyricsPresentation, settings: OriginalSettings, modifier: Modifier,
+internal fun OriginalPlayerPage(song: LyricsPresentation, options: RenderOptions, modifier: Modifier,
     preview: CoverPreview, direction: Int, playback: () -> PlaybackClock.Sample, seek: (Long) -> Unit,
     transport: (String) -> Unit, readVolume: () -> Float?, changeVolume: (Float) -> Unit,
     readMode: () -> String?, changeMode: (String) -> Unit, queue: @Composable (Float, Float) -> Unit,
@@ -83,14 +83,15 @@ internal fun OriginalPlayerPage(song: LyricsPresentation, settings: OriginalSett
     val currentMenu by rememberUpdatedState(menu)
     val more = remember { movableContentOf<Float> { side -> currentMenu?.invoke(side) } }
     val video = rememberAnimatedPlayerCover((preview as? CoverPreview.Ready)?.cover, false)
-    val options = remember(settings) { settings.renderOptions() }
+    val settings = checkNotNull(options.original)
     val quality = rememberOriginalQuality(song.animatedCover?.audio.takeUnless { song.externalPlayback })
     var hidden by lyricsHidden
     val showing by animateFloatAsState(if (hidden) 0f else 1f, tween(500, easing = CubicBezierEasing(.5f, 0f, .5f, 1f)))
     val lyricAlpha by animateFloatAsState(if (hidden) 0f else 1f,
         if (hidden) tween(250) else tween(500, delayMillis = 250))
     BoxWithConstraints(modifier.fillMaxSize().clipToBounds().background(Color(0xff111111))) {
-        val style = AmllPlayerStyle(maxWidth.value, maxHeight.value, original = true)
+        val style = AmllPlayerStyle(maxWidth.value, maxHeight.value, original = true,
+            pinnedVolume = settings.showVolume && options.dynamicVolume && !song.externalPlayback)
         val layout = OriginalLayout(style, settings, video != null)
         val cover = lerp(layout.full, layout.header, showing)
         val density = LocalDensity.current

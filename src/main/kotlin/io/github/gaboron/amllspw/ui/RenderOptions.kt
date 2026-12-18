@@ -29,6 +29,7 @@ internal data class RenderOptions(
     val flowBassDisturbance: Boolean = false,
     val reducedMotion: Boolean = false,
     val coloredLyrics: Boolean = false,
+    val dynamicVolume: Boolean = false,
     val rainbowLyrics: Boolean = false,
     val orbitLyrics: Boolean = false,
     val hdrLyrics: Boolean = true,

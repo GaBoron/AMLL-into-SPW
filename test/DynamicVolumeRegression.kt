@@ -1,0 +1,148 @@
+package io.github.gaboron.amllspw.verify
+
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.ui.ExperimentalComposeUiApi
+import androidx.compose.ui.ImageComposeScene
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.input.pointer.PointerEventType
+import androidx.compose.ui.input.pointer.PointerType
+import androidx.compose.ui.semantics.*
+import io.github.gaboron.amllspw.spectrum.DynamicVolume
+import io.github.gaboron.amllspw.spectrum.SpectrumFrame
+import io.github.gaboron.amllspw.timeline.PlaybackClock
+import io.github.gaboron.amllspw.ui.*
+import java.util.concurrent.atomic.AtomicReference
+import kotlin.math.*
+
+private fun toneDb(db: Int) = SpectrumFrame(FloatArray(1024).apply {
+    this[43] = 10.0.pow(db / 20.0).toFloat()
+}, 48000)
+
+internal fun verifyDynamicVolume() {
+    var stored = .12f
+    val output = mutableListOf<Float>()
+    val volume = DynamicVolume({ stored }, { output += it }) { throw it }
+    val reference = toneDb(-18)
+    val beat = toneDb(-12)
+    val valley = toneDb(-24)
+    val step = 1f / 60
+    val session = checkNotNull(volume.start())
+    fun advance(frame: SpectrumFrame) = checkNotNull(session.accept(frame, step))
+    check(abs(advance(reference) - .5f) < .001f)
+    stored = .92f
+    repeat(120) { check(abs(advance(reference) - .5f) < .001f) }
+    check(output == listOf(.5f, .5f)) { "Should reapply the fixed level only when the host changes volume" }
+    repeat(8) {
+        repeat(8) { advance(valley) }
+        val before = output.last()
+        val first = advance(beat)
+        val second = advance(beat)
+        check(before > .64f && first < before - .14f && second < .43f) {
+            "Beat was smoothed away: $before -> $first -> $second"
+        }
+        check(advance(valley) > second + .05f)
+    }
+    println("Dynamic volume: 60 Hz, 2-frame beats and 9-frame gaps, range ${output.min() * 100}–${output.max() * 100}%")
+    check(session.accept(null, step) == null && output.last() == stored)
+    for (invalid in listOf(toneDb(-80), toneDb(-18).copy(sampleRate = 5),
+        SpectrumFrame(FloatArray(128) { Float.NaN }, 48000),
+        SpectrumFrame(FloatArray(1024).apply { this[0] = 1f }, 44100))) {
+        check(session.accept(invalid, step) == null && output.last() == stored)
+    }
+    check(advance(toneDb(-45)) == .85f)
+    stored = 0f
+    check(session.accept(valley, step) == null && output.last() == 0f)
+    stored = .43f
+    check(advance(toneDb(0)) == .08f)
+    val next = checkNotNull(volume.start())
+    check(output.last() == stored)
+    check(next.accept(reference, step) == .5f)
+    session.close()
+    check(session.accept(beat, step) == null && output.last() == .5f)
+    volume.close()
+    check(next.accept(valley, step) == null && output.last() == stored && volume.start() == null)
+    verifyVolumePage(null)
+    verifyVolumePage(OriginalSettings(staticBackground = true, background = OriginalBackground.SOLID))
+}
+
+@OptIn(ExperimentalComposeUiApi::class)
+private fun verifyVolumePage(original: OriginalSettings?) {
+    val stored = .39f
+    val playing = AtomicReference<SpectrumFrame?>(toneDb(-24))
+    val active = mutableStateOf(false)
+    val expanded = mutableStateOf(true)
+    val external = mutableStateOf(false)
+    val live = AtomicReference(stored)
+    val volume = DynamicVolume({ stored }, live::set) { throw it }
+    val scene = ImageComposeScene(width = 900, height = 540) {
+        PlayerPage(LyricsPresentation(trackKey = "test|song", durationMs = 45000, externalPlayback = external.value),
+            RenderOptions(dynamicVolume = active.value, reducedMotion = true).forSession(original), Modifier,
+            onPlayback = { PlaybackClock.Sample(2000, playing.get() != null, 0, 1f) },
+            onTransport = {}, onSeek = {}, readVolume = { stored }, onVolume = { error("Manual volume change") },
+            readSpectrum = playing::get, dynamicVolume = volume, pageExpanded = expanded.value, lyrics = {})
+    }
+    try {
+        var time = 0L
+        fun render() { scene.render(time.also { time += 16_666_667L }).close() }
+        fun nodes() = scene.semanticsOwners.single().getAllSemanticsNodes(mergingEnabled = false)
+        fun slider() = nodes().single { it.config.getOrNull(SemanticsProperties.ContentDescription) == listOf("音量") }
+        fun bubble() = nodes().singleOrNull { node ->
+            node.config.getOrNull(SemanticsProperties.Text)?.any { it.text.endsWith("%") } == true
+        }
+        fun waitFor(condition: () -> Boolean) {
+            val deadline = System.nanoTime() + 3_000_000_000L
+            do {
+                render()
+                if (condition()) return
+                Thread.sleep(16)
+            } while (System.nanoTime() < deadline)
+            error("Volume did not settle: live=${live.get()}, slider=${slider().config}, bubble=${bubble()?.config}")
+        }
+        fun expectLevel(range: ClosedFloatingPointRange<Float>): Float {
+            waitFor {
+                val level = slider().config[SemanticsProperties.ProgressBarRangeInfo].current
+                level in range && abs(level - live.get()) < .01f &&
+                    bubble()?.config?.get(SemanticsProperties.Text)?.single()?.text == "${(level * 100).roundToInt()}%"
+            }
+            val label = checkNotNull(bubble()).boundsInRoot
+            val rail = slider().boundsInRoot
+            check(label.width > 0 && label.height > 0 && label.left >= rail.left && label.right <= rail.right &&
+                label.bottom < rail.top) { "Volume bubble outside rail: $label vs $rail" }
+            return label.center.x
+        }
+        render()
+        check(bubble() == null && slider().config.contains(SemanticsActions.SetProgress))
+        active.value = true
+        val right = expectLevel(.68f.. .73f)
+        check(!slider().config.contains(SemanticsActions.SetProgress))
+        val rail = slider().boundsInRoot
+        scene.sendPointerEvent(PointerEventType.Press, rail.center, type = PointerType.Touch)
+        scene.sendPointerEvent(PointerEventType.Move, Offset(rail.left, rail.center.y), type = PointerType.Touch)
+        scene.sendPointerEvent(PointerEventType.Release, rail.center, type = PointerType.Touch)
+        playing.set(toneDb(-12))
+        val left = expectLevel(.28f.. .33f)
+        check(right - left > rail.width * .3f) { "Bubble did not follow the beat: $left..$right" }
+        playing.set(null)
+        expectLevel(stored..stored)
+        playing.set(toneDb(0))
+        expectLevel(.08f.. .09f)
+        playing.set(toneDb(-45))
+        expectLevel(.84f.. .85f)
+        expanded.value = false
+        waitFor { live.get() == stored }
+        expanded.value = true
+        expectLevel(.84f.. .85f)
+        external.value = true
+        waitFor { live.get() == stored && bubble() == null && slider().config.contains(SemanticsActions.SetProgress) }
+        external.value = false
+        expectLevel(.84f.. .85f)
+        active.value = false
+        waitFor { live.get() == stored && bubble() == null && slider().config.contains(SemanticsActions.SetProgress) }
+        active.value = true
+        expectLevel(.84f.. .85f)
+    } finally {
+        scene.close()
+    }
+    check(live.get() == stored)
+}

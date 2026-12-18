@@ -35,6 +35,7 @@ import io.github.gaboron.amllspw.cover.compactBackdropWeight
 import io.github.gaboron.amllspw.cover.inkLuminance
 import io.github.gaboron.amllspw.lyrics.InstrumentalLyrics
 import io.github.gaboron.amllspw.timeline.PlaybackClock
+import io.github.gaboron.amllspw.spectrum.DynamicVolume
 import io.github.gaboron.amllspw.spectrum.SpectrumFrame
 import com.kyant.backdrop.backdrops.rememberLayerBackdrop
 import kotlinx.coroutines.Dispatchers
@@ -73,6 +74,7 @@ internal fun PlayerPage(presentation: LyricsPresentation, options: RenderOptions
     readMode: () -> String? = { null }, onMode: (String) -> Unit = {},
     pageMenu: (@Composable (Float) -> Unit)? = null, pageExpanded: Boolean = true, autoHidePointer: Boolean = false,
     readSpectrum: () -> SpectrumFrame? = { null }, onSpectrumActive: () -> Unit = {}, onSpectrumIdle: () -> Unit = {},
+    dynamicVolume: DynamicVolume? = null,
     cornerControls: (@Composable (Float) -> Unit)? = null, mix: PlayerMix? = null,
     onBackgroundDarkChanged: ((Boolean) -> Unit)? = null,
     coverPreview: CoverPreview = CoverPreview.Unavailable,
@@ -107,15 +109,18 @@ internal fun PlayerPage(presentation: LyricsPresentation, options: RenderOptions
     }
     LaunchedEffect(presentation.trackKey) { if (skipIntent === usedIntent) skipIntent = null }
     val original = options.original
+    val pinnedVolume = options.dynamicVolume && !presentation.externalPlayback
+    val volume = dynamicVolume.takeIf { pinnedVolume && presentation.trackKey.isNotBlank() }
     if (original != null) {
         SideEffect { onBackgroundDarkChanged?.invoke(true) }
         val spectrum = rememberPlayerSpectrum(readSpectrum, onSpectrumActive, onSpectrumIdle, pageExpanded,
             original.controls == OriginalControls.SPECTRUM || !original.staticBackground &&
-                original.background in listOf(OriginalBackground.MESH, OriginalBackground.TITANIUM))
+                original.background in listOf(OriginalBackground.MESH, OriginalBackground.TITANIUM),
+            volume, presentation.trackKey)
         CompositionLocalProvider(LocalPlayerGlassPopups provides glassPopups) {
             Box(modifier.fillMaxSize()) {
                 val surface = if (glassPopups.active && pageExpanded) Modifier.playerGlassBackdrop(backdrop) else Modifier
-                OriginalPlayerPage(presentation, original, surface, coverPreview, coverDirection,
+                OriginalPlayerPage(presentation, options, surface, coverPreview, coverDirection,
                     onPlayback, onSeek, transport, readVolume, onVolume, readMode, onMode, queue, spectrum,
                     onOriginalChange, pageMenu, onTogether, lyricsHidden)
                 if (pageExpanded) PlayerGlassPopupHost(glassPopups, backdrop, false)
@@ -149,7 +154,7 @@ internal fun PlayerPage(presentation: LyricsPresentation, options: RenderOptions
     val flowPointer = if (canDisturbFlow && options.flowMouseDisturbance) remember { ArtworkFlowFluid() } else null
     val flowBass = canDisturbFlow && options.flowBassDisturbance
     val spectrum = rememberPlayerSpectrum(readSpectrum, onSpectrumActive, onSpectrumIdle,
-        pageExpanded = pageExpanded, detectBass = flowBass)
+        pageExpanded = pageExpanded, detectBass = flowBass, dynamicVolume = volume, trackKey = presentation.trackKey)
     val flowInput = if (flowPointer == null) Modifier else Modifier.trackArtworkFlowPointer(flowPointer)
     val measurer = rememberTextMeasurer()
     val density = LocalDensity.current
@@ -163,7 +168,8 @@ internal fun PlayerPage(presentation: LyricsPresentation, options: RenderOptions
         Box(modifier.fillMaxSize().then(pointerModifier).then(flowInput)) {
             BoxWithConstraints(Modifier.fillMaxSize().clipToBounds()) {
                 val preferred = AmllPlayerStyle(maxWidth.value, maxHeight.value,
-                    immersive = immersiveLayers.isNotEmpty(), hasCornerControls = cornerControls != null)
+                    immersive = immersiveLayers.isNotEmpty(), hasCornerControls = cornerControls != null,
+                    pinnedVolume = pinnedVolume)
                 val title = playerTrackTitle(presentation)
                 val artist = playerTrackArtist(presentation)
                 val minimumText = remember(measurer, title, artist, preferred.infoSize, preferred.timeSize, density) {

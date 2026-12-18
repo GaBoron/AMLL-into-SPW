@@ -208,7 +208,7 @@ internal class NativePlayerContent(val target: NativePlayerTarget,
         handles.clear()
         val bridge = pageBridge
         pageBridge = null
-        closePluginResources(bridge, *old, spectrum)
+        closePluginResources(actions?.dynamicVolume, bridge, *old, spectrum)
     }
 
     private fun rebuilding(runtime: AmllRuntime): Boolean = ready && rebuildPage && runtime.isActive
@@ -380,12 +380,16 @@ internal class NativePlayerContent(val target: NativePlayerTarget,
             coverPreview = cover,
             incomingCoverPreview = incoming,
             lyricsHidden = lyricVisibility.hidden,
+            // Together listeners have no local media path. Mixed playback has two sources.
+            dynamicVolume = actions?.dynamicVolume.takeIf {
+                mix == null && presentation.trackKey.substringAfterLast('|', "").isNotBlank()
+            },
             readSpectrum = {
                 val sample = runtime.clock.sample(presentation.trackKey)
                 if (presentation.externalPlayback && sample.playing == true) {
                     spectrum?.pause()
                     runtime.externalSpectrum(presentation.trackKey)
-                } else if (sample.playing == true)
+                } else if (sample.playing == true && (!options.dynamicVolume || actions?.buffering() != true))
                     runCatching { spectrum?.read(sample.positionMs) }.getOrNull()
                 else {
                     spectrum?.pause()

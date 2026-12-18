@@ -1,6 +1,8 @@
 package io.github.gaboron.amllspw.host
 
 import com.xuncorp.spw.workshop.api.WorkshopApi
+import io.github.gaboron.amllspw.diagnostics.AmllLog
+import io.github.gaboron.amllspw.spectrum.DynamicVolume
 import kotlinx.coroutines.flow.StateFlow
 import java.lang.reflect.ParameterizedType
 
@@ -28,6 +30,10 @@ internal class NativePlayerActions(loader: ClassLoader = WorkshopApi::class.java
         require(modeType.enumConstants.map { (it as Enum<*>).name }.toSet() == setOf("CircleEnd", "Circle", "RepeatOne", "Random")) {
             "宿主播放模式已改变"
         }
+    }
+
+    val dynamicVolume = DynamicVolume(::volume, { changeVolume.invoke(controller, it) }) {
+        AmllLog.warn("动态音量调节失败", it)
     }
 
     fun volume(): Float = (getVolume.invoke(config) as Float).coerceIn(0f, 1f)

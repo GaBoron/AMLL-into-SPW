@@ -49,6 +49,7 @@ internal const val PLAYER_SPECTRUM_PEAK_DP = 47.4f
 
 internal object PlayerBubbleStyle {
     val height = 34.dp
+    val inset = height + 6.dp
     val radius = 10.dp
     val padding = 12.dp
     val text = TextStyle(fontSize = 14.sp)
@@ -63,8 +64,10 @@ internal fun PlayerSlider(value: Float, enabled: Boolean, label: String, reduced
     formatValue: (Float) -> String = { "${(it * 100).toInt()}%" },
     previewText: String? = null,
     showBubble: Boolean = true,
+    readOnly: Boolean = false,
     displayedValue: Float = value,
     onPreview: (Float?) -> Unit = {}, onCommit: (fraction: Float, shift: Boolean) -> Unit) {
+    val adjustable = enabled && !readOnly
     val interactions = remember { MutableInteractionSource() }
     val hovered by interactions.collectIsHoveredAsState()
     var dragging by remember { mutableStateOf(false) }
@@ -88,8 +91,8 @@ internal fun PlayerSlider(value: Float, enabled: Boolean, label: String, reduced
     Box(modifier.fillMaxWidth().height(if (spectrum != null) PLAYER_SPECTRUM_HEIGHT_DP.dp else 24.dp)
         .zIndex(if (dragging) 1f else 0f)) {
         Canvas(Modifier.fillMaxSize().graphicsLayer { translationX = bounce.dp.toPx() }
-            .hoverable(interactions, enabled).pointerInput(enabled, gestureKey, cancelOnSecondaryPress) {
-                if (!enabled) return@pointerInput
+            .hoverable(interactions, adjustable).pointerInput(adjustable, gestureKey, cancelOnSecondaryPress) {
+                if (!adjustable) return@pointerInput
                 awaitEachGesture {
                     val down = awaitFirstDown()
                     val primaryMouseDrag = cancelOnSecondaryPress && down.type == PointerType.Mouse
@@ -133,17 +136,17 @@ internal fun PlayerSlider(value: Float, enabled: Boolean, label: String, reduced
                     }
                 }
             }.onKeyEvent { event ->
-                if (!enabled || event.type != KeyEventType.KeyDown) false else when (event.key) {
+                if (!adjustable || event.type != KeyEventType.KeyDown) false else when (event.key) {
                     Key.DirectionLeft -> { commit((value - .01f).coerceAtLeast(0f), false); true }
                     Key.DirectionRight -> { commit((value + .01f).coerceAtMost(1f), false); true }
                     else -> false
                 }
-            }.focusable(enabled).semantics {
+            }.focusable(adjustable).semantics {
                 contentDescription = label
                 stateDescription = formatValue(value)
                 progressBarRangeInfo = ProgressBarRangeInfo(value.coerceIn(0f, 1f), 0f..1f)
                 if (!enabled) disabled()
-                setProgress { if (enabled) { commit(it.coerceIn(0f, 1f), false); true } else false }
+                if (!readOnly) setProgress { if (enabled) { commit(it.coerceIn(0f, 1f), false); true } else false }
             }) {
             if (spectrum != null) {
                 val step = size.width / spectrum.bands
@@ -173,7 +176,8 @@ internal fun PlayerSlider(value: Float, enabled: Boolean, label: String, reduced
                     size = Size(size.width * railProgress.coerceIn(0f, 1f), size.height))
             }
         }
-        AnimatedVisibility(dragging && showBubble, modifier = Modifier.align(Alignment.TopStart).requiredHeight(PlayerBubbleStyle.height).offset(y = (-40).dp),
+        AnimatedVisibility((dragging || readOnly) && showBubble, modifier = Modifier.align(Alignment.TopStart)
+            .requiredHeight(PlayerBubbleStyle.height).offset(y = -PlayerBubbleStyle.inset),
             enter = fadeIn(tween(if (reducedMotion) 0 else 100)), exit = fadeOut(tween(if (reducedMotion) 0 else 180))) {
             if (returnFrom == null) {
                 SliderBubble(displayedValue, formatValue(displayedValue), previewText, reducedMotion)

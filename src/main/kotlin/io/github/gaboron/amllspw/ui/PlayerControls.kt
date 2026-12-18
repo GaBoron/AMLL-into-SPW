@@ -50,18 +50,19 @@ internal fun PlayerControls(presentation: LyricsPresentation, style: AmllPlayerS
     info: @Composable () -> Unit) {
     val readPlayback by rememberUpdatedState(onPlayback)
     val original = options.original
+    val dynamic = options.dynamicVolume && !presentation.externalPlayback
     val volumeReader by rememberUpdatedState(readVolume)
     val modeReader by rememberUpdatedState(readMode)
     var playback by remember(presentation.trackKey) { mutableStateOf(readPlayback()) }
-    var volume by remember { mutableStateOf(volumeReader()) }
+    var volume by remember(presentation.externalPlayback) { mutableStateOf(volumeReader()) }
     var mode by remember(presentation.trackKey) { mutableStateOf(modeReader()) }
     var pendingMode by remember(presentation.trackKey) { mutableStateOf<Pair<String, Long>?>(null) }
     val duration = presentation.durationMs.coerceAtLeast(0)
     val seekValue = remember(presentation.trackKey, duration) { PlayerValueHandoff(if (duration > 0) 300f / duration else 0f) }
-    val volumeValue = remember { PlayerValueHandoff(.01f) }
+    val volumeValue = remember(dynamic) { PlayerValueHandoff(.01f) }
     var ordinaryRemaining by remember { mutableStateOf(true) }
     val remaining = original?.remainingTime ?: ordinaryRemaining
-    VisiblePlayerEffect(presentation.trackKey, duration) {
+    VisiblePlayerEffect(presentation.trackKey, duration, dynamic) {
         while (true) {
             playback = readPlayback()
             volume = volumeReader()
@@ -156,14 +157,16 @@ internal fun PlayerControls(presentation: LyricsPresentation, style: AmllPlayerS
                 queue(buttonSize.value, sideIconSize)
             }
             if (original?.showVolume != false) volume?.let { reportedVolume ->
-                if (original == null && spectrum != null) DisposableEffect(spectrum) {
+                if ((original == null || dynamic) && spectrum != null) DisposableEffect(spectrum) {
                     spectrum.volumeAttached = true
                     onDispose { spectrum.volumeAttached = false }
                 }
-                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                Row(Modifier.fillMaxWidth().padding(top = style.volumeInset.dp), verticalAlignment = Alignment.CenterVertically) {
                     val speakerAlpha = if (LocalImmersiveControlInk.current != null) .85f else .5f
                     PlayerIcon("icon_speaker", null, Modifier.size(24.dp), speakerAlpha)
-                    key("player-volume") {
+                    if (dynamic) {
+                        DynamicVolumeSlider(reportedVolume, enabled, options, spectrum, Modifier.weight(1f))
+                    } else key("player-volume") {
                         PlayerSlider(volumeValue.value(reportedVolume), enabled, "音量", options.reducedMotion,
                             Modifier.weight(1f), spectrum = spectrum.takeIf { original == null }, showBubble = original == null,
                             formatValue = { "${(it * 100).roundToInt()}%" },
@@ -186,6 +189,15 @@ internal fun PlayerControls(presentation: LyricsPresentation, style: AmllPlayerS
             }
         }
     }
+}
+
+@Composable
+private fun DynamicVolumeSlider(stored: Float, enabled: Boolean, options: RenderOptions,
+    spectrum: PlayerSpectrumMotion?, modifier: Modifier) {
+    val level = spectrum?.playbackVolume ?: stored
+    PlayerSlider(level, enabled, "音量", options.reducedMotion, modifier,
+        spectrum = spectrum.takeIf { options.original == null }, readOnly = true,
+        formatValue = { "${(it * 100).roundToInt()}%" }, onCommit = { _, _ -> })
 }
 
 @Composable
