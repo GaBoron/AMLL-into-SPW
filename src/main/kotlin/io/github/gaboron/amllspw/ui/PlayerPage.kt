@@ -59,6 +59,7 @@ internal fun PlayerPage(presentation: LyricsPresentation, options: RenderOptions
     incomingCoverPreview: CoverPreview = CoverPreview.Unavailable,
     lyricsHidden: MutableState<Boolean> = remember { mutableStateOf(false) },
     onOriginalChange: (OriginalSettings?) -> Unit = {},
+    onTogether: (() -> Unit)? = null,
     lyrics: @Composable () -> Unit) {
     val glassPopups = remember(options.original != null) { PlayerGlassPopups() }
     val backdrop = rememberLayerBackdrop()
@@ -96,7 +97,7 @@ internal fun PlayerPage(presentation: LyricsPresentation, options: RenderOptions
                 val surface = if (glassPopups.active && pageExpanded) Modifier.playerGlassBackdrop(backdrop) else Modifier
                 OriginalPlayerPage(presentation, original, surface, coverPreview, coverDirection,
                     onPlayback, onSeek, transport, readVolume, onVolume, readMode, onMode, queue, spectrum,
-                    onOriginalChange, pageMenu)
+                    onOriginalChange, pageMenu, onTogether)
                 if (pageExpanded) PlayerGlassPopupHost(glassPopups, backdrop, false)
             }
         }

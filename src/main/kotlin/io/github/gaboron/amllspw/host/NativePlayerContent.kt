@@ -344,12 +344,31 @@ internal class NativePlayerContent(val target: NativePlayerTarget,
     }
 
     @Composable
+    private fun rememberTogetherAction(): (() -> Unit)? {
+        val locals = currentComposer.currentCompositionLocalMap
+        return remember(loader, locals) {
+            runCatching {
+                val navigation = NativeNavigation(loader)
+                val open = navigation.togetherSheet(locals[navigation.localNavigator])
+                val action: () -> Unit = {
+                    runCatching { open() }.onFailure { error ->
+                        AmllLog.warn("无法打开一起听弹窗", error)
+                        runCatching { WorkshopApi.ui.toast("无法打开一起听弹窗", WorkshopApi.Ui.ToastType.Warning) }
+                    }
+                }
+                action
+            }.onFailure { AmllLog.warn("一起听弹窗不可用", it) }.getOrNull()
+        }
+    }
+
+    @Composable
     private fun RebuiltPage(runtime: AmllRuntime, expanded: Boolean, presentation: LyricsPresentation,
         options: RenderOptions, mix: PlayerMix?, cover: CoverPreview, incoming: CoverPreview,
         lyricsHidden: MutableState<Boolean>,
         onBackgroundDarkChanged: (Boolean) -> Unit) {
         PlayerPage(presentation, options, Modifier,
             onOriginalChange = runtime::showOriginal,
+            onTogether = if (options.original?.showButtons == true && expanded) rememberTogetherAction() else null,
             pageExpanded = expanded,
             onBackgroundDarkChanged = onBackgroundDarkChanged,
             autoHidePointer = ownsPointer && runCatching { actions?.autoHidePointer() == true }.getOrDefault(false),

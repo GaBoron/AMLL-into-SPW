@@ -20,4 +20,11 @@ internal class NativeNavigation(private val loader: ClassLoader) {
         collapse.invoke(navigator)
         navigate.invoke(navigator, destination)
     }
+
+    /** SPW registers SteamTogether as an overlay. Keep the player expanded underneath it. */
+    fun togetherSheet(navigator: Any): () -> Unit {
+        val route = loader.loadClass("${routeType.name}\$SteamTogether").asSubclass(routeType)
+        val destination = route.cast(route.getField("INSTANCE").get(null))
+        return { navigate.invoke(navigator, destination) }
+    }
 }

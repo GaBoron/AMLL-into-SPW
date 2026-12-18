@@ -77,7 +77,8 @@ internal fun OriginalPlayerPage(song: LyricsPresentation, settings: OriginalSett
     preview: CoverPreview, direction: Int, playback: () -> PlaybackClock.Sample, seek: (Long) -> Unit,
     transport: (String) -> Unit, readVolume: () -> Float?, changeVolume: (Float) -> Unit,
     readMode: () -> String?, changeMode: (String) -> Unit, queue: @Composable (Float, Float) -> Unit,
-    spectrum: PlayerSpectrumMotion, change: (OriginalSettings?) -> Unit, menu: (@Composable (Float) -> Unit)?) {
+    spectrum: PlayerSpectrumMotion, change: (OriginalSettings?) -> Unit, menu: (@Composable (Float) -> Unit)?,
+    onTogether: (() -> Unit)?) {
     // Keep the same popup state as the button moves between the two portrait layouts.
     val currentMenu by rememberUpdatedState(menu)
     val more = remember { movableContentOf<Float> { side -> currentMenu?.invoke(side) } }
@@ -127,7 +128,7 @@ internal fun OriginalPlayerPage(song: LyricsPresentation, settings: OriginalSett
                 .graphicsLayer { alpha = lyricAlpha }, playback, seek)
         }
         if (settings.showButtons) OriginalBottomControls(style, hidden, Modifier.offset(y = layout.buttonTop.dp),
-            queue) { change(settings.copy(hideLyrics = !hidden)) }
+            queue, onTogether) { change(settings.copy(hideLyrics = !hidden)) }
     }
 }
 

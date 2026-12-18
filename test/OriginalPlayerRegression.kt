@@ -136,6 +136,7 @@ private fun verifyOriginalShaders(art: ImageBitmap, palette: List<Int>) {
 private fun verifyOriginalControls(song: LyricsPresentation, portrait: Boolean) {
     val settings = mutableStateOf<OriginalSettings?>(OriginalSettings(background = OriginalBackground.SOLID, staticBackground = true))
     val commands = mutableListOf<String>()
+    var togetherRequests = 0
     var seek = -1L
     var volume = -1f
     var mode = ""
@@ -147,6 +148,7 @@ private fun verifyOriginalControls(song: LyricsPresentation, portrait: Boolean) 
                 onPlayback = { PlaybackClock.Sample(1500, true, 0L, 1f) }, onSeek = { seek = it }, onTransport = { commands += it },
                 readVolume = { .5f }, onVolume = { volume = it }, readMode = { "Circle" }, onMode = { mode = it },
                 pageMenu = { size -> OriginalMenu(size, active) { settings.value = it } },
+                onTogether = { togetherRequests++ },
                 onOriginalChange = { settings.value = it }) {
                 error("Ordinary lyrics leaked into the original page")
             }
@@ -177,6 +179,10 @@ private fun verifyOriginalControls(song: LyricsPresentation, portrait: Boolean) 
     }
     try {
         repeat(4) { render() }
+        val together = control("一起听").boundsInWindow.center
+        check(if (portrait) together.x > control("隐藏歌词").boundsInWindow.center.x else together.x < width / 2)
+        click(together)
+        check(togetherRequests == 1 && commands.isEmpty() && settings.value?.hideLyrics == false)
         val cover = OriginalLayout(AmllPlayerStyle(width.toFloat(), height.toFloat(), original = true),
             checkNotNull(settings.value), false).header
         for (x in listOf(.15f, .5f, .85f)) click(Offset(cover.left + cover.width * x, cover.center.y))

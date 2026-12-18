@@ -123,19 +123,21 @@ private fun OriginalSpectrum(spectrum: PlayerSpectrumMotion, settings: OriginalS
 
 @Composable
 internal fun OriginalBottomControls(style: AmllPlayerStyle, hidden: Boolean, modifier: Modifier,
-    queue: @Composable (Float, Float) -> Unit, toggle: () -> Unit) {
+    queue: @Composable (Float, Float) -> Unit, onTogether: (() -> Unit)?, toggle: () -> Unit) {
     val gap = style.em * if (style.compactControls) 2 else 4
     val side = minOf(style.bottomButton, style.width / 5)
+    @Composable fun TogetherButton() {
+        PlayerMediaButton("一起听", "airplay", side, side, enabled = onTogether != null) { onTogether?.invoke() }
+    }
     Row(modifier.fillMaxWidth().padding(horizontal = minOf(gap, style.width * .08f).dp),
         verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.SpaceEvenly) {
-        // The reference reserves this slot without an AirPlay callback. SPW has no routing API.
         if (!style.vertical) {
-            PlayerIcon("airplay", "AirPlay 不可用", Modifier.size(side.dp), .45f)
+            TogetherButton()
             Spacer(Modifier.weight(1f))
         }
         PlayerMediaButton(if (hidden) "显示歌词" else "隐藏歌词", if (hidden) "lyrics_off" else "lyrics_on",
             side, side, onClick = toggle)
-        if (style.vertical) PlayerIcon("airplay", "AirPlay 不可用", Modifier.size(side.dp), .45f)
+        if (style.vertical) TogetherButton()
         else Spacer(Modifier.width(gap.dp))
         queue(side, side * .64f)
     }
