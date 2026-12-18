@@ -3,29 +3,16 @@ package io.github.gaboron.amllspw.ui
 import androidx.compose.animation.*
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.layout.*
-import androidx.compose.foundation.text.BasicText
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import kotlin.math.roundToInt
 
 @Composable
 private fun menuInk() = if (LocalPlayerGlassDark.current) Color.White else Color(0xff202020)
-
-@Composable
-private fun SettingTitle(title: String, detail: String) {
-    val ink = menuInk()
-    Row(Modifier.fillMaxWidth().padding(horizontal = 4.dp).padding(top = 5.dp),
-        verticalAlignment = Alignment.CenterVertically) {
-        BasicText(title, Modifier.weight(1f), style = TextStyle(ink, 14.sp, FontWeight.SemiBold))
-        BasicText(detail, style = TextStyle(ink.copy(alpha = .65f), 12.sp))
-    }
-}
 
 @Composable
 private fun <T> Choice(title: String, selected: T, choices: List<T>, active: Boolean,
@@ -37,7 +24,7 @@ private fun <T> Choice(title: String, selected: T, choices: List<T>, active: Boo
             (value as? LyricFontWeight)?.fontWeight ?: FontWeight.Medium)
     }
     Column(Modifier.padding(horizontal = 8.dp)) {
-        SettingTitle(title, detail)
+        PlayerSettingTitle(title, detail, menuInk())
         AnimatedPlayerSwitch(segments, index, menuInk(), Modifier.fillMaxWidth(), active,
             LocalPlayerGlassReducedMotion.current) { change(choices[it]) }
     }
@@ -123,7 +110,7 @@ private fun Percentage(title: String, value: Int, active: Boolean, change: (Int)
     val displayed = preview ?: level
     CompositionLocalProvider(LocalPlayerColor provides menuInk()) {
         Column(Modifier.padding(horizontal = 12.dp, vertical = 2.dp)) {
-            SettingTitle(title, "${(displayed * 100).roundToInt()}%")
+            PlayerSettingTitle(title, "${(displayed * 100).roundToInt()}%", menuInk())
             PlayerSlider(level, active, title, LocalPlayerGlassReducedMotion.current,
                 cancelOnSecondaryPress = true, displayedValue = displayed, showBubble = false, onPreview = { preview = it },
                 onCommit = { fraction, _ -> change((fraction * 100).roundToInt()) })

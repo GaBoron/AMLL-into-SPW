@@ -1,5 +1,6 @@
 package io.github.gaboron.amllspw.ui
 
+import androidx.compose.animation.animateContentSize
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.snap
 import androidx.compose.animation.core.tween
@@ -133,15 +134,19 @@ private fun ExtensionPanel(client: PlayerExtensionClient, panel: PlayerExtension
     val color = if (LocalPlayerGlassDark.current) Color.White else Color(0xff202020)
     CompositionLocalProvider(LocalPlayerColor provides color) {
         PlayerGlassSubmenus(state.pages, onReturnTo = state::back) { controls, level, layer ->
-            val actions = ExtensionPageActions(level, layer, state::send)
-            Box(Modifier.graphicsLayer { alpha = GlassSubmenuMotion.items(layer.unfoldProgress()) }) {
-                key(context, controls.firstOrNull()?.text("scrollKey")) {
-                    PlayerGlassMenu(layer.active) {
-                        ExtensionControls(controls, color, reducedMotion, actions)
-                    }
-                }
+            key(context, controls.firstOrNull()?.text("scrollKey")) {
+                ExtensionPageContent(controls, color, reducedMotion, level, layer, state::send)
             }
         }
+    }
+}
+
+@Composable
+internal fun ExtensionPageContent(controls: List<Control>, color: Color, reducedMotion: Boolean,
+    level: GlassMenuLevel, layer: GlassMenuLayerState, send: (String, Int, GlassMenuTrigger?) -> Unit) {
+    val actions = ExtensionPageActions(level, layer, send)
+    Box(Modifier.graphicsLayer { alpha = GlassSubmenuMotion.items(layer.unfoldProgress()) }) {
+        PlayerGlassMenu(layer.active) { ExtensionControls(controls, color, reducedMotion, actions) }
     }
 }
 
@@ -246,14 +251,22 @@ private fun ExtensionControl(control: Control, color: Color, reducedMotion: Bool
     val padding = control.number("padding").coerceIn(0, 32).dp
     val gap = control.number("gap", 5).coerceIn(0, 24).dp
     when (control.type) {
-        "column" -> Column(sizing.fillMaxWidth().padding(padding), verticalArrangement = Arrangement.spacedBy(gap)) {
-            ExtensionControls(control.children, color, reducedMotion, actions, path)
+        "column" -> {
+            val bounds = if (control.flag("animateSize") && !reducedMotion) sizing.animateContentSize(tween(260)) else sizing
+            Column(bounds.fillMaxWidth().padding(padding), verticalArrangement = Arrangement.spacedBy(gap)) {
+                ExtensionControls(control.children, color, reducedMotion, actions, path)
+            }
         }
-        "row" -> Row(sizing.fillMaxWidth().padding(horizontal = padding), verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(gap)) {
-            for (child in control.children) key(child.id) {
-                val weight = if (child.flag("fill")) Modifier.weight(1f) else Modifier
-                ExtensionControl(child, color, reducedMotion, weight, actions, path + child.id)
+        "row" -> {
+            val row = sizing.fillMaxWidth().padding(horizontal = padding)
+            val selected = control.selectedSegment()
+            if (selected != null) {
+                ExtensionSwitch(control, selected, color, reducedMotion, row, actions, path)
+            } else Row(row, verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(gap)) {
+                for (child in control.children) key(child.id) {
+                    val weight = if (child.flag("fill")) Modifier.weight(1f) else Modifier
+                    ExtensionControl(child, color, reducedMotion, weight, actions, path + child.id)
+                }
             }
         }
         "wrap" -> FlowRow(sizing.padding(horizontal = padding), horizontalArrangement = Arrangement.spacedBy(gap),
@@ -290,6 +303,32 @@ private fun ExtensionControl(control: Control, color: Color, reducedMotion: Bool
             Box(sizing.fillMaxWidth().height(3.dp).clip(RoundedCornerShape(2.dp)).background(color.copy(alpha = .13f))) {
                 Box(Modifier.fillMaxWidth(displayed).height(3.dp).background(color.copy(alpha = .75f)))
             }
+        }
+    }
+}
+
+// Older hosts and malformed groups keep the same buttons and actions in an ordinary row.
+private fun Control.selectedSegment(): Int? {
+    if (text("style") != "segmented" || children.size !in 2..7) return null
+    if (children.any { it.type != "button" || it.text("text").isBlank() || it.text("svg").isNotBlank() }) return null
+    return children.indices.singleOrNull { children[it].flag("selected") }
+}
+
+@Composable
+private fun ExtensionSwitch(control: Control, selected: Int, color: Color, reducedMotion: Boolean,
+    modifier: Modifier, actions: ExtensionPageActions, path: List<String>) {
+    val title = control.text("text")
+    val position = remember { ExtensionControlPosition() }
+    val segments = control.children.map { child ->
+        val text = child.text("text")
+        PlayerSegment(text, if (title.isBlank()) text else "$title $text",
+            enabled = child.flag("enabled", true) && child.text("action").isNotBlank())
+    }
+    Column(modifier.onGloballyPositioned { position.coordinates = it }
+        .graphicsLayer { alpha = actions.state.openerOpacity(path) }) {
+        if (title.isNotBlank()) PlayerSettingTitle(title, segments[selected].text, color)
+        AnimatedPlayerSwitch(segments, selected, color, Modifier.fillMaxWidth(), actions.state.active, reducedMotion) { index ->
+            actions.send(control.children[index].text("action"), 0, actions.level.trigger(position.coordinates, path))
         }
     }
 }

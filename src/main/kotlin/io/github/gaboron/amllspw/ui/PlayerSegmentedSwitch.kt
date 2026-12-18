@@ -26,18 +26,31 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import kotlin.math.abs
 
+@Composable
+internal fun PlayerSettingTitle(title: String, detail: String, ink: Color) {
+    Row(Modifier.fillMaxWidth().padding(horizontal = 4.dp).padding(top = 5.dp),
+        verticalAlignment = Alignment.CenterVertically) {
+        BasicText(title, Modifier.weight(1f), style = TextStyle(ink, 14.sp, FontWeight.SemiBold),
+            maxLines = 1, overflow = TextOverflow.Ellipsis)
+        BasicText(detail, Modifier.fillMaxWidth(.5f).wrapContentWidth(Alignment.End),
+            style = TextStyle(ink.copy(alpha = .65f), 12.sp), maxLines = 1, overflow = TextOverflow.Ellipsis)
+    }
+}
+
 internal data class PlayerSegment(val text: String, val label: String = text, val size: Int = 12,
-    val weight: FontWeight = FontWeight.Medium)
+    val weight: FontWeight = FontWeight.Medium, val enabled: Boolean = true)
 
 @Composable
 internal fun AnimatedPlayerSwitch(segments: List<PlayerSegment>, selected: Int, ink: Color,
     modifier: Modifier, enabled: Boolean, reducedMotion: Boolean, onChange: (Int) -> Unit) {
     val position by animateFloatAsState(selected.toFloat(), if (reducedMotion) snap() else tween(260))
-    PlayerSegmentedSwitch(segments, selected, position, ink, modifier, enabled, onChange)
+    PlayerSegmentedSwitch(segments, selected, position.coerceIn(0f, segments.lastIndex.toFloat()),
+        ink, modifier, enabled, onChange)
 }
 
 /** The queue couples this position to its list transition. Settings can animate it independently. */
@@ -59,15 +72,15 @@ internal fun PlayerSegmentedSwitch(segments: List<PlayerSegment>, selected: Int,
         Row(Modifier.fillMaxSize()) {
             segments.forEachIndexed { index, segment ->
                 var focused by remember { mutableStateOf(false) }
-                val color = ink.copy(alpha = 1f - .37f * abs(index - position).coerceAtMost(1f))
+                val color = ink.copy(alpha = if (!segment.enabled) .35f else 1f - .37f * abs(index - position).coerceAtMost(1f))
                 Box(Modifier.weight(1f).fillMaxHeight().onFocusChanged { focused = it.isFocused }
                     .selectable(index == selected, interactionSource = null, indication = null,
-                        enabled = enabled, role = Role.Tab, onClick = { if (index != selected) onChange(index) })
+                        enabled = enabled && segment.enabled, role = Role.Tab, onClick = { if (index != selected) onChange(index) })
                     .semantics { contentDescription = segment.label }, contentAlignment = Alignment.Center) {
                     if (focused && keyboard) Box(Modifier.fillMaxWidth().height(30.dp).padding(horizontal = 2.dp)
                         .border(1.dp, color.copy(alpha = .65f), CircleShape))
                     BasicText(segment.text, Modifier.padding(horizontal = 3.dp),
-                        style = TextStyle(color, segment.size.sp, segment.weight), maxLines = 1,
+                        style = TextStyle(color, segment.size.sp, segment.weight), maxLines = 1, overflow = TextOverflow.Ellipsis,
                         autoSize = remember(segment.size) { TextAutoSize.StepBased(9.sp, segment.size.sp, .5.sp) })
                 }
             }

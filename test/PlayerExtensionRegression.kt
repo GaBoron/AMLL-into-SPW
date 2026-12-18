@@ -1,8 +1,23 @@
 package io.github.gaboron.amllspw.verify
 
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.ui.ExperimentalComposeUiApi
+import androidx.compose.ui.ImageComposeScene
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.input.pointer.PointerButton
+import androidx.compose.ui.input.pointer.PointerButtons
+import androidx.compose.ui.input.pointer.PointerEventType
+import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.semantics.*
 import io.github.gaboron.amllspw.interop.PlayerExtensionClient
 import io.github.gaboron.amllspw.interop.RebuiltPlayerBridge
+import io.github.gaboron.amllspw.ui.ExtensionPageContent
 import io.github.gaboron.amllspw.ui.ExtensionPanelState
+import io.github.gaboron.amllspw.ui.GlassMenuLayerState
+import io.github.gaboron.amllspw.ui.GlassMenuLevel
 import io.github.gaboron.amllspw.ui.extensionBackAction
 import io.github.gaboron.amllspw.ui.extensionPageKey
 import kotlinx.coroutines.cancelAndJoin
@@ -35,6 +50,7 @@ internal fun verifyPlayerExtensions() {
     client.close(panel, "one")
     check(first.closed == listOf("one"))
     verifySlowPanel(client, panel, context, first)
+    verifySegmentedPanel(client, panel, context, first)
     server.unregisterMBean(firstName)
     check(client.render(panel, "one", context) == null && client.panels().single().endpoint == secondName)
 
@@ -66,7 +82,66 @@ internal fun verifyPlayerExtensions() {
     val row = PlayerExtensionClient.Control("row", "heading", emptyMap<String, String>(),
         disabled + button("backFromCache"))
     check(extensionBackAction(listOf(row)) == "backFromCache")
-    println("Player extensions: independent panels, typed actions, close, spectrum, and host discovery passed")
+    println("Player extensions: independent panels, segmented controls, animated sizing, actions and discovery passed")
+}
+
+@OptIn(ExperimentalComposeUiApi::class)
+private fun verifySegmentedPanel(client: PlayerExtensionClient, panel: PlayerExtensionClient.Panel,
+    context: PlayerExtensionClient.Context, provider: PanelFixture) {
+    fun renderControls() = checkNotNull(client.render(panel, "segments", context))
+    val controls = mutableStateOf(renderControls())
+    val reduced = mutableStateOf(false)
+    val level = GlassMenuLevel()
+    val layer = GlassMenuLayerState(true, true, { 1f }, null, { 0f })
+    val scene = ImageComposeScene(width = 320, height = 220) {
+        Box(Modifier.fillMaxSize()) {
+            Box(Modifier.onGloballyPositioned { level.coordinates = it }) {
+                ExtensionPageContent(controls.value, Color.White, reduced.value, level, layer) { action, value, trigger ->
+                    check(trigger?.id == listOf("settings", "order"))
+                    client.action(panel, "segments", context, action, value)
+                    controls.value = renderControls()
+                }
+            }
+        }
+    }
+    var time = 0L
+    fun frame(): Int {
+        scene.render(time.also { time += 40_000_000L }).close()
+        return checkNotNull(level.coordinates).size.height
+    }
+    fun tabs() = scene.semanticsOwners.flatMap { it.getAllSemanticsNodes(mergingEnabled = false) }
+        .filter { it.config.getOrNull(SemanticsProperties.Role) == Role.Tab }
+    fun click(index: Int) {
+        val point = tabs()[index].boundsInWindow.center
+        scene.sendPointerEvent(PointerEventType.Press, point, buttons = PointerButtons(isPrimaryPressed = true),
+            button = PointerButton.Primary, timeMillis = time / 1_000_000)
+        frame()
+        scene.sendPointerEvent(PointerEventType.Release, point, buttons = PointerButtons(),
+            button = PointerButton.Primary, timeMillis = time / 1_000_000)
+        frame()
+    }
+    try {
+        val before = frame()
+        check(tabs().size == 3 && tabs()[0].config[SemanticsProperties.Selected])
+        val events = provider.events.size
+        click(0)
+        click(1)
+        check(provider.events.size == events)
+        click(2)
+        check(provider.events.drop(events).single() == listOf("segments", context.values(), "order-2", 0))
+        val heights = List(10) { frame() }
+        check(tabs()[2].config[SemanticsProperties.Selected] && heights.any { it in (before + 1) until heights.last() }) {
+            "No animated extension size change: $before -> $heights"
+        }
+        reduced.value = true
+        frame()
+        click(0)
+        check(frame() == before && tabs()[0].config[SemanticsProperties.Selected])
+        provider.orderSelection = -1
+        controls.value = renderControls()
+        frame()
+        check(tabs().isEmpty()) { "Rows without one selection should fall back to their buttons" }
+    } finally { scene.close() }
 }
 
 private fun verifyExtensionPageIdentity() {
@@ -93,21 +168,34 @@ fun interface SpectrumFixtureMBean {
 }
 
 private class PanelFixture(private val label: String, private val order: Int) : PanelFixtureMBean {
+    var orderSelection = 0
     @Volatile var beforeCall: () -> Unit = {}
     val events = mutableListOf<List<Any>>()
     val closed = mutableListOf<String>()
 
     override fun getDescriptor(): Map<String, Any> = mapOf("label" to label, "order" to order, "width" to 320)
 
-    override fun render(session: String, context: Map<String, String>): List<Map<String, Any>> = listOf(
-        mapOf("type" to "column", "id" to "summary", "children" to listOf(
+    override fun render(session: String, context: Map<String, String>): List<Map<String, Any>> {
+        if (session == "segments") {
+            val row = mapOf("type" to "row", "id" to "order", "style" to "segmented", "text" to "顺序",
+                "children" to List(3) { i ->
+                    mapOf("type" to "button", "id" to "option-$i", "style" to "chip", "text" to "选项$i",
+                        "action" to "order-$i", "enabled" to (i != 1), "selected" to (orderSelection == i))
+                })
+            val rows = if (orderSelection != 2) listOf(row) else listOf(row,
+                mapOf("type" to "text", "id" to "detail", "text" to "附加设置"))
+            return listOf(mapOf("type" to "column", "id" to "settings", "animateSize" to true, "children" to rows))
+        }
+        beforeCall()
+        return listOf(mapOf("type" to "column", "id" to "summary", "children" to listOf(
             mapOf("type" to "text", "id" to "song", "text" to "$label: ${context["trackId"]}"),
             mapOf("id" to "invalid")
-        ))
-    ).also { beforeCall() }
+        )))
+    }
 
     override fun action(session: String, context: Map<String, String>, action: String, value: Int) {
         beforeCall()
+        if (session == "segments") orderSelection = action.removePrefix("order-").toInt()
         events.add(listOf(session, context, action, value))
     }
 
