@@ -22,7 +22,7 @@ internal class PcmPlayback(
     private val storedVolume: () -> Float,
     private val route: (Float?, Float) -> Unit,
     private val nextLevel: () -> Float,
-    private val beats: (Long) -> BeatGrid?,
+    private val beats: () -> BeatGrid?,
     private val fallback: (Throwable) -> Unit,
 ) : AutoCloseable {
     @Volatile private var stopped = false
@@ -69,8 +69,7 @@ internal class PcmPlayback(
         while (!stopped) {
             val sample = clock()
             val stored = storedVolume()
-            val grid = beats(sample.seekGeneration)
-            if (sample.playing != true || stored == 0f || grid == null) {
+            if (sample.playing != true || stored == 0f) {
                 if (generation != null) {
                     synchronized(outputLock) { audio.discard() }
                     route(null, stored)
@@ -94,8 +93,7 @@ internal class PcmPlayback(
                 if (seek) lastWrite = now
                 exhausted = false
                 pending = null
-                if (seek) displayed = stored
-                gain.reset(origin, displayed)
+                gain.reset(origin, restart = seek)
             }
             // Show each gain when playback reaches the corresponding song frame.
             if (pending != null && heard >= gain.changeFrame) {
@@ -105,6 +103,9 @@ internal class PcmPlayback(
             }
             if (exhausted) {
                 if (queued == 0 || now - lastWrite > 100_000_000L) route(null, stored)
+                // A decoder can also return zero on a read error. If transport keeps
+                // advancing past the decoded end, let the host take over the effect.
+                check(sample.positionMs <= origin + submitted * 1000 / rate + 250) { "插件音频提前结束" }
                 Thread.sleep(8)
                 continue
             }
@@ -119,7 +120,7 @@ internal class PcmPlayback(
                 exhausted = true
                 continue
             }
-            val level = gain.render(samples, count, pcm, grid)
+            val level = gain.render(samples, count, pcm, beats())
             // File reads can finish after a seek, pause or teardown.
             val current = clock()
             if (stopped || current.playing != true || current.seekGeneration != generation || storedVolume() == 0f) continue

@@ -3,6 +3,7 @@ package io.github.gaboron.amllspw.verify
 import io.github.gaboron.amllspw.spectrum.*
 import io.github.gaboron.amllspw.timeline.PlaybackClock
 import java.util.concurrent.CopyOnWriteArrayList
+import java.util.concurrent.CountDownLatch
 import java.util.concurrent.atomic.AtomicReference
 import kotlin.math.*
 
@@ -41,23 +42,28 @@ private fun verifyBeats() {
 
     val cursor = BeatCursor(1000)
     val delayed = BeatGrid(500.0, 1637.0)
-    check(!cursor.due(delayed, 0) && !cursor.due(delayed, 1137))
+    check(cursor.due(null, 0) && !cursor.due(null, 499) && cursor.due(null, 500))
+    check(!cursor.due(delayed, 600) && cursor.due(delayed, 1137))
     check(cursor.due(delayed, 1637))
     val adjusted = delayed.copy(firstBeatMs = 1641.0)
     check(!cursor.due(adjusted, 1638) && !cursor.due(adjusted, 1641))
     check(cursor.due(adjusted, 2141))
     cursor.reset()
-    check(!cursor.due(delayed, 7120) && cursor.due(delayed, 7137))
+    check(cursor.due(delayed, 7120) && !cursor.due(delayed, 7137) && cursor.due(delayed, 7637))
     cursor.reset()
-    check(!cursor.due(delayed, 7150) && cursor.due(delayed, 7637))
+    check(cursor.due(delayed, 7150) && cursor.due(delayed, 7637))
+    cursor.reset()
+    val estimate = BeatGrid(400.0, 8060.0, estimated = true)
+    check(cursor.due(null, 5000) && !cursor.due(estimate, 5100))
+    check(cursor.due(estimate, 5260) && cursor.due(estimate, 5660))
 }
 
 private fun verifyWaveform(rate: Int) {
-    val steps = ArrayDeque(listOf(1f, .25f))
+    val steps = ArrayDeque(listOf(0f, 1f, .25f))
     val gain = PcmGain(rate, 2, steps::removeFirst)
-    val grid = BeatGrid(60000.0 / 127, 7150.0)
-    gain.reset(7100, 0f)
-    val up = rate / 20
+    val grid = BeatGrid(60000.0 / 127, 7300.0)
+    gain.reset(7100)
+    val up = rate / 5
     val down = up + (rate * grid.periodMs / 1000).roundToInt()
     val input = FloatArray(2 * (down + 2 * (rate / 2000))) { if (it % 2 == 0) .8f else -.8f }
     val pcm = ByteArray(input.size * 2)
@@ -116,18 +122,24 @@ private fun verifyPluginTransport() {
             Thread.sleep(2)
         }
     }
-    val owner = DynamicVolume(stored::get, { writes.add(it) }, openAudio = { audio },
-        detectBeats = { _, _ -> BeatGrid(500.0, 2075.0) }, nextPercent = { 80 }) { errors.add(it) }
+    val ready = CountDownLatch(1)
+    val owner = DynamicVolume(stored::get, { writes.add(it) }, openAudio = {
+        ready.await()
+        audio
+    }, detectBeats = { _, _ -> null }, nextPercent = { if (it == 80) 40 else 80 }) { errors.add(it) }
     val session = checkNotNull(owner.start("id|test.wav", position::get))
     try {
         session.tick()
+        check(writes.single() == .8f && session.level.value == .8f)
+        ready.countDown()
         await { audio.packets >= 32 }
-        check(writes == listOf(0f) && audio.seeks.single() == 2000L)
+        check(writes == listOf(.8f, 0f) && audio.seeks.single() == 2000L)
         check(session.level.value == .8f)
         position.set(PlaybackClock.Sample(7000, true, 1, 1f))
         session.tick()
         await { audio.seeks.size == 2 }
         check(audio.seeks.last() in 7000..7004)
+        await { session.level.value == .4f }
         position.updateAndGet { it.copy(playing = false) }
         await { audio.flushed && writes.last() == .21f && session.level.value == null }
         position.updateAndGet { it.copy(playing = true) }
@@ -137,6 +149,7 @@ private fun verifyPluginTransport() {
         stored.set(.36f)
         await { session.level.value != null && !audio.flushed }
     } finally {
+        ready.countDown()
         owner.close()
     }
     await { audio.closed }

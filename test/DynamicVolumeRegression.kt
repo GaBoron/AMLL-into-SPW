@@ -24,41 +24,31 @@ internal fun verifyDynamicVolume() {
         }
     }
     var position = 0L
+    var generation = 0L
     var stored = .12f
     var playing = true
     val writes = mutableListOf<Float>()
-    val steps = ArrayDeque(listOf(0, 100, 26, 84, 45))
+    val steps = ArrayDeque(listOf(0, 100, 26, 84, 45, 92))
     val volume = DynamicVolume({ stored }, { writes += it },
-        detectBeats = { _, _ -> BeatGrid(500.0, 137.0) },
+        detectBeats = { _, _ -> null },
         nextPercent = { steps.removeFirst() }) { throw it }
-    fun start() = volume.start("id|song") { PlaybackClock.Sample(position, playing, 0, 1f) }
+    fun start(song: String = "song") = volume.start("id|$song") { PlaybackClock.Sample(position, playing, generation, 1f) }
     val session = checkNotNull(start())
     fun tick(ms: Long) {
         position = ms
         session.tick()
     }
-    fun awaitBeat(active: DynamicVolume.Session) {
-        val deadline = System.nanoTime() + 2_000_000_000L
-        while (active.level.value == null) {
-            check(System.nanoTime() < deadline)
-            active.tick()
-            Thread.sleep(2)
-        }
-    }
+    // No successful scan is required to start, seek, resume or change songs.
     tick(0)
-    tick(136)
-    check(writes.isEmpty())
-    tick(137)
-    awaitBeat(session)
     check(session.level.value == 0f && writes.single() == 0f)
-    tick(636)
+    tick(499)
     check(writes.size == 1)
-    tick(637)
+    tick(500)
     check(session.level.value == 1f && writes.last() == 1f)
     stored = .92f
-    tick(1136)
+    tick(999)
     check(writes == listOf(0f, 1f, 1f))
-    tick(1137)
+    tick(1000)
     check(writes.last() == .26f)
     playing = false
     tick(1510)
@@ -66,18 +56,19 @@ internal fun verifyDynamicVolume() {
     playing = true
     stored = 0f
     tick(2000)
-    check(session.level.value == null && steps.size == 2)
+    check(session.level.value == null && steps.size == 3)
     stored = .43f
     tick(2010)
-    check(session.level.value == null)
-    tick(2137)
     check(writes.last() == .84f)
-    val next = checkNotNull(start())
+    generation++
+    tick(123)
+    check(writes.last() == .45f)
+    val next = checkNotNull(start("second"))
     check(writes.last() == stored)
-    awaitBeat(next)
+    next.tick()
     session.close()
     tick(4000)
-    check(writes.last() == .45f)
+    check(writes.last() == .92f)
     volume.close()
     next.tick()
     check(writes.last() == stored && start() == null)

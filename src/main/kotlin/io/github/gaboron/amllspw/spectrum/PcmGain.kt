@@ -20,13 +20,14 @@ internal class PcmGain(
     private var target = 0f
     private var increment = 0f
 
-    fun reset(positionMs: Long, initialLevel: Float) {
+    fun reset(positionMs: Long, restart: Boolean = true) {
         origin = (positionMs * rate / 1000.0).roundToLong()
         frame = 0
         changeFrame = 0
-        cursor.reset()
+        // A small transport drift correction is not a new user seek.
+        if (restart) cursor.reset()
         gain = 0f
-        rampTo(initialLevel)
+        rampTo(target)
     }
 
     private fun rampTo(level: Float) {
@@ -36,7 +37,7 @@ internal class PcmGain(
     }
 
     /** Ramp over half a millisecond to avoid clicks, with a shared gain for all channels. */
-    fun render(samples: FloatArray, count: Int, output: ByteArray, beats: BeatGrid): Float {
+    fun render(samples: FloatArray, count: Int, output: ByteArray, beats: BeatGrid?): Float {
         require(count in 1..samples.size && count % channels == 0 && output.size >= count * 2)
         var i = 0
         while (i < count) {

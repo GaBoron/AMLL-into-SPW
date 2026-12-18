@@ -27,10 +27,10 @@ internal object BeatDetector {
             if (previous == null || onset.ms - previous.ms >= 60) peaks.add(onset)
             else if (onset.weight > previous.weight) peaks[peaks.lastIndex] = onset
         }
-        if (peaks.size < 4) return null
-        val period = estimatePeriod(peaks)
-        val fit = fitBeats(peaks, period) ?: return null
-        return BeatGrid(fit.periodMs, startMs + fit.firstBeatMs)
+        if (peaks.size < 2) return null
+        val period = estimatePeriod(peaks) ?: return null
+        val fit = fitBeats(peaks, period)
+        return fit.copy(firstBeatMs = startMs + fit.firstBeatMs)
     }
 
     private fun hop(rate: Int) = (rate + 100) / 200
@@ -79,7 +79,7 @@ internal object BeatDetector {
 
     // Sparse autocorrelation over 60–200 BPM. Also reward intervals spanning two
     // or three beats to recover the pulse when a kick is missing or syncopated.
-    private fun estimatePeriod(peaks: List<Onset>): Double {
+    private fun estimatePeriod(peaks: List<Onset>): Double? {
         val scores = DoubleArray(MAX_PERIOD_MS * 3 + TOLERANCE_MS + 1)
         for ((i, first) in peaks.withIndex()) {
             for (j in i + 1 until peaks.size) {
@@ -92,19 +92,23 @@ internal object BeatDetector {
                 }
             }
         }
-        return (MIN_PERIOD_MS..MAX_PERIOD_MS).maxBy { period ->
+        val best = (MIN_PERIOD_MS..MAX_PERIOD_MS).maxBy { period ->
             val pulse = scores[period] + .6 * scores[2 * period] + .4 * scores[3 * period]
             pulse / (1 + .12 * abs(ln(period / 500.0)))
-        }.toDouble()
+        }
+        if (scores[best] + scores[2 * best] + scores[3 * best] == 0.0) return null
+        return best.toDouble()
     }
 
-    private fun fitBeats(peaks: List<Onset>, period: Double): BeatGrid? {
+    private fun fitBeats(peaks: List<Onset>, period: Double): BeatGrid {
         fun error(ms: Double): Double = abs(ms - round(ms / period) * period)
         val phase = peaks.maxBy { candidate ->
             peaks.sumOf { it.weight * it.weight * max(0.0, TOLERANCE_MS - error(it.ms - candidate.ms)) }
         }.ms
         val aligned = peaks.filter { error(it.ms - phase) <= TOLERANCE_MS }
-        if (aligned.size < 4 || aligned.size < .35 * (peaks.last().ms - peaks.first().ms) / period) return null
+        // A usable tempo often emerges before enough accents agree on the phase.
+        val estimate = BeatGrid(period, phase, estimated = true)
+        if (aligned.size < 4 || aligned.size < .35 * (peaks.last().ms - peaks.first().ms) / period) return estimate
         // A weighted line through the matching attacks refines both phase and
         // fractional tempo, so the timing error does not grow across the window.
         var weight = 0.0
@@ -123,11 +127,10 @@ internal object BeatDetector {
         // Dense, irregular attacks can fill many beats by chance. Keep the old
         // grid unless the chosen phase carries substantially more than its share.
         val expected = peaks.sumOf { it.weight } * (2 * TOLERANCE_MS / period)
-        if (weight < 1.65 * expected) return null
+        if (weight < 1.65 * expected) return estimate
         val refined = (xy - x * y / weight) / (xx - x * x / weight)
-        if (abs(refined - period) > 10.0) return null
-        // The fitted phase alone repeats backwards indefinitely. Retain the first
-        // supported accent so a long intro cannot acquire imaginary earlier beats.
+        if (!refined.isFinite() || abs(refined - period) > 10.0) return estimate
+        // Use an actual strong accent as the reference, including any intro offset.
         val first = aligned.first { it.weight >= .7 * weight / aligned.size }
         val firstIndex = round((first.ms - phase) / period)
         val firstBeatMs = (y - refined * x) / weight + firstIndex * refined

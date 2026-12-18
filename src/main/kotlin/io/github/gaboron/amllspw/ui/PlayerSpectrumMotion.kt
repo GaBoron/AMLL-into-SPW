@@ -135,13 +135,22 @@ internal fun rememberPlayerSpectrum(
             motion.volumeSession = null
         }
     }
+    // A slow spectrum read must not delay a new song's scan or host volume changes.
+    motion.volumeSession?.let { session ->
+        LaunchedEffect(session) {
+            withContext(Dispatchers.Default) {
+                while (true) {
+                    session.tick()
+                    delay(16)
+                }
+            }
+        }
+    }
     LaunchedEffect(motion) {
         launch { motion.animate() }
         var previous = System.nanoTime()
         while (true) {
-            val session = motion.volumeSession
             val frame = withContext(Dispatchers.Default) {
-                session?.tick()
                 runCatching { reader() }.getOrNull()
             }
             val now = System.nanoTime()

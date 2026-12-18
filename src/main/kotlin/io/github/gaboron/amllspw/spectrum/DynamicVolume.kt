@@ -26,8 +26,6 @@ internal class DynamicVolume(
     private val nextPercent: (Int?) -> Int = ::nextVolumePercent,
     private val onFailure: (Throwable) -> Unit,
 ) : AutoCloseable {
-    private data class Calibration(val generation: Long, val grid: BeatGrid)
-
     private var current: Session? = null
     private var closed = false
 
@@ -53,18 +51,18 @@ internal class DynamicVolume(
         private val playback: () -> PlaybackClock.Sample,
     ) : AutoCloseable {
         val level = MutableStateFlow<Float?>(null)
-        @Volatile private var calibration: Calibration? = null
+        // A session owns one song. A seek can reuse its tempo while a new scan refines the phase.
+        @Volatile private var beats: BeatGrid? = null
         private val analysisScope = CoroutineScope(Dispatchers.IO)
         private var analysis: Job? = null
         private var lastScan: PlaybackClock.Sample? = null
         private var player: PcmPlayback? = null
+        private var outputReady = false
+        private var hostMuted = false
         private var lastStored: Float? = null
         private var previousPercent: Int? = null
         private val hostBeats = BeatCursor(1000)
         private var generation: Long? = null
-
-        private fun beatsFor(seekGeneration: Long): BeatGrid? =
-            calibration?.takeIf { it.generation == seekGeneration }?.grid
 
         private fun nextLevel(): Float {
             val percent = nextPercent(previousPercent)
@@ -72,15 +70,27 @@ internal class DynamicVolume(
             return percent / 100f
         }
 
+        // Opening a cold device may take longer than the first beat. Keep the
+        // host's current step on handoff instead of drawing twice for one beat.
+        private fun nextAudioLevel(): Float = synchronized(this@DynamicVolume) {
+            if (!outputReady) {
+                outputReady = true
+                level.value ?: nextLevel()
+            } else nextLevel()
+        }
+
         internal fun startPlayback() {
             if (openAudio == null || trackKey.isEmpty()) return
             val output = PcmPlayback(
-                { openAudio(trackKey) }, playback, ::storedVolume, ::routeAudio, ::nextLevel, ::beatsFor,
+                { openAudio(trackKey) }, playback, ::storedVolume, ::routeAudio, ::nextAudioLevel, { beats },
             ) { error ->
                 synchronized(this@DynamicVolume) {
                     if (current !== this) return@synchronized
                     player = null
-                    restore(storedVolume())
+                    if (outputReady) {
+                        hostBeats.reset()
+                        restore(storedVolume())
+                    }
                     onFailure(error)
                 }
             }
@@ -91,18 +101,19 @@ internal class DynamicVolume(
         // Keep overlapping windows around the current position. A seek supersedes an unfinished scan.
         private fun followBeats(sample: PlaybackClock.Sample) {
             val previous = lastScan
-            if (previous != null && previous.seekGeneration == sample.seekGeneration &&
-                sample.positionMs - previous.positionMs in -500L..5999L) return
+            if (previous != null && previous.seekGeneration == sample.seekGeneration) {
+                val interval = if (beats?.estimated == false) 6000L else 2000L
+                if (sample.positionMs - previous.positionMs in -500L until interval || analysis?.isActive == true) return
+            }
             analysis?.cancel()
             lastScan = sample
             analysis = analysisScope.launch {
                 try {
                     val grid = runInterruptible { detectBeats(trackKey, sample.positionMs) } ?: return@launch
                     synchronized(this@DynamicVolume) {
-                        if (current === this@Session && lastScan === sample && isActive &&
-                            playback().seekGeneration == sample.seekGeneration) {
-                            calibration = Calibration(sample.seekGeneration, grid)
-                        }
+                        if (current !== this@Session || lastScan !== sample || !isActive ||
+                            playback().seekGeneration != sample.seekGeneration) return@synchronized
+                        if (!grid.estimated || beats?.estimated != false) beats = grid
                     }
                 } catch (error: Throwable) {
                     if (isActive) onFailure(error)
@@ -116,29 +127,31 @@ internal class DynamicVolume(
             if (gain == null) {
                 restore(stored)
             } else {
-                if (level.value == null || stored != lastStored) playAt(0f)
+                if (!hostMuted || stored != lastStored) playAt(0f)
+                hostMuted = true
                 level.value = gain
             }
             lastStored = stored
         }
 
-        /** The fallback uses song time so speed changes and pauses preserve the beat. */
+        /** Use host song time during device preparation and on unsupported output paths. */
         fun tick() = synchronized(this@DynamicVolume) {
             if (current !== this) return@synchronized
             try {
                 val sample = playback()
                 if (sample.playing == true) followBeats(sample)
-                if (player != null) return@synchronized
+                if (player != null && outputReady) return@synchronized
                 val stored = storedVolume()
-                val grid = beatsFor(sample.seekGeneration)
-                if (generation != sample.seekGeneration || stored == 0f || sample.playing != true || grid == null) {
+                if (generation != sample.seekGeneration || stored == 0f || sample.playing != true) {
                     hostBeats.reset()
-                    restore(stored)
                     generation = sample.seekGeneration
                 }
-                if (stored == 0f || sample.playing != true || grid == null) return@synchronized
+                if (stored == 0f || sample.playing != true) {
+                    restore(stored)
+                    return@synchronized
+                }
                 val previous = level.value
-                if (hostBeats.due(grid, sample.positionMs)) {
+                if (hostBeats.due(beats, sample.positionMs)) {
                     val target = nextLevel()
                     playAt(target)
                     level.value = target
@@ -157,6 +170,7 @@ internal class DynamicVolume(
         private fun restore(stored: Float) {
             if (level.value == null) return
             playAt(stored)
+            hostMuted = false
             level.value = null
         }
 
