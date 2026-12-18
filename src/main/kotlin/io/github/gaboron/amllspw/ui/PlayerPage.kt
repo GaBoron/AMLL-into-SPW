@@ -150,12 +150,14 @@ internal fun PlayerPage(presentation: LyricsPresentation, options: RenderOptions
         rememberPlayerImmersiveArtwork(presentation, activeMix, options.reducedMotion, video, coverPending)
         else PlayerImmersiveArtwork()
     val immersiveLayers = immersive.layers
-    val showsFlow = immersiveLayers.isEmpty() || immersive.reveal?.needsBackground == true
+    val stage = options.stage
+    val showsFlow = stage == PlayerStage.DEFAULT && (immersiveLayers.isEmpty() || immersive.reveal?.needsBackground == true)
     val canDisturbFlow = showsFlow && pageExpanded && options.enhancedFlow && !options.reducedMotion
     val flowPointer = if (canDisturbFlow && options.flowMouseDisturbance) remember { ArtworkFlowFluid() } else null
     val flowBass = canDisturbFlow && options.flowBassDisturbance
     val spectrum = rememberPlayerSpectrum(readSpectrum, onSpectrumActive, onSpectrumIdle,
-        pageExpanded = pageExpanded, detectBass = flowBass, dynamicVolume = volume,
+        pageExpanded = pageExpanded, detectBass = flowBass || stage == PlayerStage.NEON && !options.reducedMotion,
+        dynamicVolume = volume,
         trackKey = presentation.trackKey, playback = onPlayback)
     val flowInput = if (flowPointer == null) Modifier else Modifier.trackArtworkFlowPointer(flowPointer)
     val measurer = rememberTextMeasurer()
@@ -190,7 +192,8 @@ internal fun PlayerPage(presentation: LyricsPresentation, options: RenderOptions
                 val wide = if (style.vertical && portrait < 1f) style.copy(vertical = false) else style
                 val tall = if (!style.vertical && portrait > 0f) style.copy(vertical = true) else style
                 fun blend(a: Float, b: Float) = lerp(a, b, portrait)
-                val wideCover = lerpRect(wide.cover(true), wide.cover(false), lyricVisibility)
+                val landscape = StageLayout(wide, stage, lyricVisibility)
+                val wideCover = landscape.cover
                 val expandedCover = tall.cover(true)
                 val headerCover = tall.cover(false)
                 val tallCover = lerpRect(expandedCover, headerCover, lyricVisibility)
@@ -216,8 +219,11 @@ internal fun PlayerPage(presentation: LyricsPresentation, options: RenderOptions
                         reveal = immersive.reveal, lyricsHidden = hiddenLyrics,
                         centeredInstrumental = centeredInstrumental)
                 } else null
-                val ink = if (options.badApple) badAppleControls
-                    else palette?.ink ?: rememberFlowInk(presentation, options.coloredLyrics, themeVideo?.accent)
+                val ink = when {
+                    options.badApple -> badAppleControls
+                    stage != PlayerStage.DEFAULT -> stage.controls
+                    else -> palette?.ink ?: rememberFlowInk(presentation, options.coloredLyrics, themeVideo?.accent)
+                }
                 if (onBackgroundDarkChanged != null) {
                     val darkBackground = inkLuminance(ink.primary) >= .5
                     SideEffect { onBackgroundDarkChanged(darkBackground) }
@@ -245,7 +251,10 @@ internal fun PlayerPage(presentation: LyricsPresentation, options: RenderOptions
                         else ImmersivePlayerBackground(immersiveLayers, cover, palette.tones, palette.toneMask(lyricVisibility),
                             video = video, layoutSettled = settled, compactWeight = compactWeight)
                     }
-                    if (immersiveLayers.isEmpty()) ImmersiveControlInk(ink) {
+                    if (stage != PlayerStage.DEFAULT) {
+                        StageArtwork(stage, presentation, coverSlot, readPlayback, options.reducedMotion, pageExpanded,
+                            video, coverPending, spectrum, toggleLabel, toggleLyrics)
+                    } else if (immersiveLayers.isEmpty()) ImmersiveControlInk(ink) {
                         PlayerArtwork(presentation, coverSlot, viewportHeight = style.height, coverSize = cover.width,
                             onPlayback = readPlayback, reducedMotion = options.reducedMotion, direction = coverDirection,
                             toggleLabel = toggleLabel, onToggleLyrics = toggleLyrics, mix = activeMix.takeUnless { options.immersiveCover },
@@ -262,7 +271,7 @@ internal fun PlayerPage(presentation: LyricsPresentation, options: RenderOptions
                 Box(Modifier.fillMaxSize().badAppleInk()) {
                     val controlsAlpha = (1f - compact / .72f).coerceAtLeast(0f)
                     if (controlsAlpha > 0f) {
-                        val bounds = lerpRect(wide.controls(wideCover), tall.controls(tallCover), portrait)
+                        val bounds = lerpRect(landscape.controls, tall.controls(tallCover), portrait)
                         ImmersiveControlInk(ink) {
                             PlayerControls(presentation, style, options,
                                 Modifier.offset(bounds.left.dp, bounds.top.dp)
@@ -290,17 +299,17 @@ internal fun PlayerPage(presentation: LyricsPresentation, options: RenderOptions
                         }
                     }
                     if (lyricVisibility > .001f) {
-                        val top = blend(wide.lyricTop, tall.lyricTop)
-                        val height = (blend(wide.lyricBottom, tall.lyricBottom) - top).coerceAtLeast(1f)
-                        val wideHeight = (wide.lyricBottom - wide.lyricTop).coerceAtLeast(1f)
-                        val position = blend(((wide.coverCenter - wide.lyricTop) / wideHeight).coerceIn(0f, 1f), .1f)
-                        val fontSize = maxOf(style.height * .05f, style.width * .025f, 14f).toInt()
+                        val area = landscape.lyrics
+                        val top = blend(area.top, tall.lyricTop)
+                        val height = (blend(area.bottom, tall.lyricBottom) - top).coerceAtLeast(1f)
+                        val position = blend(landscape.focus, .1f)
+                        val fontSize = blend(landscape.fontSize, maxOf(style.height * .05f, style.width * .025f, 14f)).toInt()
                         CompositionLocalProvider(LocalHdrVisible provides (pageExpanded && settled && !hiddenLyrics),
                             LocalPlayerLyricFraming provides PlayerLyricFraming(position,
                             blend(.5f, 0f), fontSize, Color(ink.primary),
                             blend(wide.lyricDrawingPadding, tall.lyricDrawingPadding), adaptiveInk = true)) {
-                            Box(Modifier.offset(blend(wide.lyricCanvasLeft, tall.lyricCanvasLeft).dp, top.dp)
-                                .size(blend(wide.lyricCanvasWidth, tall.lyricCanvasWidth).dp, height.dp)
+                            Box(Modifier.offset(blend(area.left, tall.lyricCanvasLeft).dp, top.dp)
+                                .size(blend(area.width, tall.lyricCanvasWidth).coerceAtLeast(1f).dp, height.dp)
                                 .graphicsLayer {
                                     alpha = lyricVisibility * lerp((1f - compact * 2f).coerceAtLeast(0f),
                                         (compact * 2f - 1f).coerceAtLeast(0f), portrait)

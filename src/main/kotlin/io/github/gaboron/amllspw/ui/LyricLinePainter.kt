@@ -67,18 +67,22 @@ internal class LyricLinePainter(private val measurer: TextMeasurer) : AutoClosea
         layout.upperRomanization?.let { with(ruby) { paintUpper(it, layout.emPx, highlight, color, adaptiveInk) } }
         translate(top = layout.rubyHeight) {
             if (options.badApple && highlight > 0f) paintSungUnderline(layout, positionMs, highlight)
+            val mainInk = if (highlight > 0f && options.stage != PlayerStage.DEFAULT &&
+                !options.badApple && !options.rainbowLyrics && !options.orbitLyrics)
+                paintStageLyric(options.stage, layout, positionMs, highlight, color, options.reducedMotion)
+            else color
             if ((!layout.line.hasWordTiming && flight == null) || highlight <= .001f) {
                 with(words) { paintBloom(layout, highlight, options, glowColor) }
-                drawText(layout.main, color = color, alpha = lineOpacity)
+                drawText(layout.main, color = mainInk, alpha = lineOpacity)
             } else {
                 // Atlas sampling and direct text have slightly different antialiasing.
                 // Blend their last frames instead of changing rasterization at one threshold.
                 val wordOpacity = (highlight / .15f).coerceIn(0f, 1f)
                 if (wordOpacity < 1f)
-                    drawText(layout.main, color = color, alpha = lineOpacity * (1f - wordOpacity))
+                    drawText(layout.main, color = mainInk, alpha = lineOpacity * (1f - wordOpacity))
                 val unsung = if (adaptiveInk) immersiveUnsungOpacity(highlight) else .2f + .2f * highlight
                 for (region in layout.words) {
-                    with(words) { paint(layout, region, positionMs, highlight, options, color, wordOpacity, glowColor, unsung, flight) }
+                    with(words) { paint(layout, region, positionMs, highlight, options, mainInk, wordOpacity, glowColor, unsung, flight) }
                 }
             }
             if (options.romanization || options.original != null)

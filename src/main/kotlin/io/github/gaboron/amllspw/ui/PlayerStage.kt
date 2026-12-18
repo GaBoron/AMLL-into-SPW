@@ -1,0 +1,70 @@
+package io.github.gaboron.amllspw.ui
+
+import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.geometry.lerp
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.luminance
+import androidx.compose.ui.graphics.toArgb
+import io.github.gaboron.amllspw.cover.ImmersiveInk
+
+internal enum class PlayerStage(val key: String, foreground: Color = Color.White, val centered: Boolean = false) {
+    DEFAULT("default"),
+    VINYL("vinyl", Color(0xffffedce), centered = true),
+    TAPE("tape", Color(0xff25231f)),
+    NEON("neon", Color(0xffdbfaff)),
+    POSTER("poster", centered = true);
+
+    val controls = ImmersiveInk(
+        foreground.toArgb(), foreground.copy(alpha = .76f).toArgb(),
+        foreground.copy(alpha = .26f).toArgb(), foreground.copy(alpha = .34f).toArgb(),
+        foreground.toArgb(), if (foreground.luminance() < .5f) Color.White.toArgb() else Color.Black.toArgb(),
+    )
+
+    companion object {
+        fun fromPreference(value: String) = entries.firstOrNull { it.key == value } ?: DEFAULT
+    }
+}
+
+/** Landscape endpoints. The usual portrait header and the centered no-lyrics view are shared. */
+internal class StageLayout(style: AmllPlayerStyle, stage: PlayerStage, visible: Float) {
+    val cover: Rect
+    val controls: Rect
+    val lyrics: Rect
+    val focus: Float
+    val fontSize: Float
+
+    init {
+        val full = style.cover(true)
+        val normal = style.cover(false)
+        val column = Rect(style.lyricCanvasLeft, style.lyricTop,
+            style.lyricCanvasLeft + style.lyricCanvasWidth, style.lyricBottom)
+        val width = style.width
+        val height = style.height
+        val standardSize = maxOf(height * .05f, width * .025f, 14f)
+        fun Rect.mirror() = Rect(width - right, top, width - left, bottom)
+        if (stage == PlayerStage.POSTER && !style.vertical) {
+            val dockHeight = style.controlsHeight.coerceAtMost(style.minimumControlsHeight + 12f)
+            val bottom = height - 26f
+            val top = bottom - dockHeight
+            val side = minOf(dockHeight, width * .17f)
+            val gap = side * .18f
+            val dockWidth = minOf(width * .62f, height * 1.1f).coerceAtLeast(style.coverSize + side + gap)
+            val left = (width - dockWidth) * .5f
+            val y = top + (dockHeight - side) * .5f
+            cover = lerp(full, Rect(left, y, left + side, y + side), visible)
+            controls = lerp(style.controls(full), Rect(left + side + gap, top, width - left, bottom), visible)
+            lyrics = Rect(width * .09f, maxOf(36f, height * .065f), width * .91f, top - 10f)
+            focus = .53f
+            fontSize = standardSize * 1.36f
+        } else {
+            val flip = stage == PlayerStage.TAPE
+            cover = lerp(full, if (flip) normal.mirror() else normal, visible)
+            controls = style.controls(cover)
+            lyrics = if (flip) column.mirror() else column
+            focus = if (stage == PlayerStage.DEFAULT)
+                ((style.coverCenter - column.top) / column.height.coerceAtLeast(1f)).coerceIn(0f, 1f)
+            else .46f
+            fontSize = standardSize
+        }
+    }
+}

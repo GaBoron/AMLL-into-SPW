@@ -105,7 +105,7 @@ internal fun PlayerControls(presentation: LyricsPresentation, style: AmllPlayerS
             Column {
                 key(presentation.trackKey, duration) {
                     PlayerSlider(progress, enabled && duration > 0, "播放进度", options.reducedMotion,
-                        gestureKey = presentation.trackKey,
+                        gestureKey = presentation.trackKey, stage = options.stage,
                         cancelOnSecondaryPress = original == null, showBubble = original == null,
                         formatValue = { playerTime(draft?.positionMs ?: (it.toDouble() * duration).roundToLong()) },
                         previewText = draft?.lyric,
@@ -154,7 +154,7 @@ internal fun PlayerControls(presentation: LyricsPresentation, style: AmllPlayerS
                 PlayerMediaButton("上一首", "icon_rewind", buttonSize.value, skipIcon,
                     transportEnabled, options.reducedMotion, rollDirection = -1) { onTransport("previous") }
                 PlayerForwardControls(playback.playing == true, transportEnabled, options.reducedMotion,
-                    buttonSize.value, playIcon, skipIcon, onTransport) { playback = playback.copy(playing = it) }
+                    buttonSize.value, playIcon, skipIcon, onTransport, options.stage) { playback = playback.copy(playing = it) }
                 queue(buttonSize.value, sideIconSize)
             }
             if (original?.showVolume != false) volume?.let { reportedVolume ->
@@ -218,11 +218,14 @@ internal fun PlayerHeaderTransport(presentation: LyricsPresentation, side: Float
 
 @Composable
 private fun PlayerForwardControls(playing: Boolean, enabled: Boolean, reducedMotion: Boolean,
-    side: Float, playIcon: Float, skipIcon: Float, onTransport: (String) -> Unit, setPlaying: (Boolean) -> Unit) {
-    PlayerMediaButton(if (playing) "暂停" else "播放", if (playing) "icon_pause" else "icon_play",
-        side, playIcon, enabled, reducedMotion) {
-        setPlaying(!playing)
-        onTransport(if (playing) "pause" else "play")
+    side: Float, playIcon: Float, skipIcon: Float, onTransport: (String) -> Unit,
+    stage: PlayerStage = PlayerStage.DEFAULT, setPlaying: (Boolean) -> Unit) {
+    StagePlayKey(stage) {
+        PlayerMediaButton(if (playing) "暂停" else "播放", if (playing) "icon_pause" else "icon_play",
+            side, if (stage == PlayerStage.DEFAULT) playIcon else minOf(playIcon, side * .55f), enabled, reducedMotion) {
+            setPlaying(!playing)
+            onTransport(if (playing) "pause" else "play")
+        }
     }
     PlayerMediaButton("下一首", "icon_forward", side, skipIcon, enabled, reducedMotion, rollDirection = 1) {
         onTransport("next")

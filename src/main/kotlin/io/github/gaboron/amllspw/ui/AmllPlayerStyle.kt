@@ -78,6 +78,7 @@ internal data class AmllPlayerStyle(val width: Float, val height: Float,
             (if (height > 768f) 4f else 0f) + ceil(button) + volumeInset + if (original) 24f else PLAYER_SPECTRUM_HEIGHT_DP
 
     private fun minimumControls(cover: Float) = minimumControlsForButton(cover * .18f)
+    val minimumControlsHeight get() = minimumControls(coverSize)
 
     private fun horizontalGrid(): HorizontalGrid {
         val preferred = minOf(height * (if (height <= 1000f) .45f else .5f), width * .38f)

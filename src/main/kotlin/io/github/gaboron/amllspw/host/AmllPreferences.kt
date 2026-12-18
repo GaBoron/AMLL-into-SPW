@@ -8,6 +8,7 @@ import com.xuncorp.spw.workshop.api.config.ConfigManager
 import io.github.gaboron.amllspw.ui.LyricFontWeight
 import io.github.gaboron.amllspw.ui.LyricTypography
 import io.github.gaboron.amllspw.ui.RenderOptions
+import io.github.gaboron.amllspw.ui.PlayerStage
 import io.github.gaboron.amllspw.lyrics.TranslationSelection
 import io.github.gaboron.amllspw.ui.CustomLyricFontLoader
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -176,7 +177,8 @@ internal class AmllPreferences(private val manager: ConfigManager) : AutoCloseab
         hdrLyrics = c.get("hdr_lyrics", true),
         brightHdrLyrics = c.get("bright_hdr_lyrics", false),
         typography = LyricTypography.fromPreferences(c.get("font_weight", LyricFontWeight.DEFAULT.value), c.get("font_size", "auto")),
-    ).withBadApple(c.get("bad_apple", false))
+    ).withStage(PlayerStage.fromPreference(c.get("player_stage", "default")))
+        .withBadApple(c.get("bad_apple", false))
     companion object {
         fun configureLog(config: ConfigHelper) = AmllLog.configure(config.get("log_level", "normal"))
         internal const val FILE = "amll.json"

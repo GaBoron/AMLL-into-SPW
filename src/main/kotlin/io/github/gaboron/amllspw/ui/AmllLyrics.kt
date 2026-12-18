@@ -107,7 +107,7 @@ internal fun NativeLyricsSurface(presentation: LyricsPresentation, options: Rend
     // the worker its own resolver and hand completed paragraphs to the draw pass.
     val layoutDirection = LocalLayoutDirection.current
     val geometry = remember(layoutWidth, requestedFontSize, density, locales, layoutDirection, showSecondary,
-        options.typography, options.translationLanguage, options.romanizationFirst, original, camera) {
+        options.typography, options.translationLanguage, options.romanizationFirst, original, camera, options.stage.centered) {
         LyricMeasurementSpec(layoutWidth, requestedFontSize, camera)
     }
     LaunchedEffect(cache, geometry, contentKey, footerContent, options.reducedMotion) {
@@ -127,7 +127,8 @@ internal fun NativeLyricsSurface(presentation: LyricsPresentation, options: Rend
                 reusable?.variants?.get(key) ?: layoutLyrics(presentation.document, layoutMeasurer, geometry.width,
                     geometry.fontSize, showSecondary, key.romanization, key.translation, options.typography,
                     options.translationLanguage, romanizationFirst = options.romanizationFirst,
-                    original = original, centered = geometry.orbit != null) { ensureActive() }
+                    original = original, centered = geometry.orbit != null || options.stage.centered,
+                    orbit = geometry.orbit != null) { ensureActive() }
             }
             val footer = if (reusable != null && reusable.footerContent == footerContent) reusable.footer
                 else layoutLyricFooter(footerContent, layoutMeasurer, geometry.width, geometry.fontSize, options.typography)
@@ -296,7 +297,12 @@ internal fun NativeLyricsSurface(presentation: LyricsPresentation, options: Rend
                     }
                     val scale = if (!options.scale || options.reducedMotion) 1f else
                         motion.scale.value * voice.scale.value * motion.overflowScale
-                    val pivot = Offset(if (row.line.duet) row.main.size.width.toFloat() else 0f, rowHeight / 2)
+                    val pivotX = when {
+                        options.stage.centered -> row.main.size.width * .5f
+                        row.line.duet -> row.main.size.width.toFloat()
+                        else -> 0f
+                    }
+                    val pivot = Offset(pivotX, rowHeight / 2)
                     val rowViewport = lyricViewportInRow(size, Offset(margin + row.inset, paintY), scale, pivot)
                     val live = hdr?.takeIf { it.available && origin != null && voice.highlight.value > .001f }
                     val bright = live != null && options.brightHdrLyrics

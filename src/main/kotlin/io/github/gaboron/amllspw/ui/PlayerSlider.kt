@@ -67,6 +67,7 @@ internal fun PlayerSlider(value: Float, enabled: Boolean, label: String, reduced
     showBubble: Boolean = true,
     readOnly: Boolean = false,
     displayedValue: Float = value,
+    stage: PlayerStage = PlayerStage.DEFAULT,
     onPreview: (Float?) -> Unit = {}, onCommit: (fraction: Float, shift: Boolean) -> Unit) {
     val adjustable = enabled && !readOnly
     val interactions = remember { MutableInteractionSource() }
@@ -181,6 +182,10 @@ internal fun PlayerSlider(value: Float, enabled: Boolean, label: String, reduced
             val railProgress = if (returnFrom != null && playbackBlend != null) {
                 displayedValue + (returnFrom - displayedValue) * (1f - playbackBlend.value)
             } else motion?.value ?: displayedValue
+            if (stage != PlayerStage.DEFAULT && enabled && !badApple) {
+                drawStageProgress(stage, railProgress.coerceIn(0f, 1f), railHeight)
+                return@Canvas
+            }
             clipPath(path) {
                 if (badApple) drawPath(path, color, style = Stroke(2.dp.toPx()))
                 else drawRect(if (ink != null && enabled) Color(ink.rail) else color.copy(alpha = if (enabled) .27f else .08f))

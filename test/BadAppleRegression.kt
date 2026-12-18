@@ -101,6 +101,10 @@ internal fun verifyBadApple() = runBlocking {
                 delay(5)
             }
         }
+        for (stage in PlayerStage.entries.filterNot { it == PlayerStage.DEFAULT }) {
+            options.value = ordinary.withStage(stage).withBadApple(true)
+            frame().use { it.checkBinary() }
+        }
         options.value = ordinary
         frame().use { pixels ->
             val art = bounds("歌曲封面")

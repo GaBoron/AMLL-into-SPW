@@ -30,6 +30,7 @@ internal data class RenderOptions(
     val reducedMotion: Boolean = false,
     val coloredLyrics: Boolean = false,
     val dynamicVolume: Boolean = false,
+    val stage: PlayerStage = PlayerStage.DEFAULT,
     val badApple: Boolean = false,
     val rainbowLyrics: Boolean = false,
     val orbitLyrics: Boolean = false,
@@ -41,6 +42,17 @@ internal data class RenderOptions(
     val requestsHdr: Boolean get() = hdrLyrics || brightHdrLyrics
 
     // Apply to the effective page only. Keep the stored layout, colors and HDR choices intact.
+    fun withStage(style: PlayerStage) = if (style == PlayerStage.DEFAULT) this else copy(
+        stage = style, rebuildPlayerPage = true, immersiveCover = false,
+        blur = blur && style != PlayerStage.TAPE, glow = glow && style != PlayerStage.TAPE,
+        typography = when (style) {
+            PlayerStage.VINYL -> typography.copy(letterSpacingEm = .055f)
+            PlayerStage.TAPE, PlayerStage.POSTER -> if (typography.weight == LyricFontWeight.DEFAULT)
+                typography.copy(weight = LyricFontWeight.BOLD, bundledFamily = null) else typography
+            else -> typography
+        },
+    )
+
     fun withBadApple(enabled: Boolean) = if (!enabled) this else copy(
         badApple = true, rebuildPlayerPage = true, coloredLyrics = false, rainbowLyrics = false,
         hdrLyrics = false, brightHdrLyrics = false, blur = false, glow = false,
