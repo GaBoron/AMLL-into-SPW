@@ -1,8 +1,14 @@
 package io.github.gaboron.amllspw.host
 
 import androidx.compose.runtime.*
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
+import io.github.gaboron.amllspw.ui.LocalBadApple
+import io.github.gaboron.amllspw.ui.RenderOptions
+import io.github.gaboron.amllspw.ui.badAppleInk
+import io.github.gaboron.amllspw.ui.badAppleOutput
 import io.github.gaboron.amllspw.ui.NativeLyricsSurface
 import io.github.gaboron.amllspw.ui.LyricsScene
 import io.github.gaboron.amllspw.ui.LocalPlayerLyricFraming
@@ -11,17 +17,19 @@ import io.github.gaboron.amllspw.timeline.PlaybackClock
 
 /** Host adapter only: the drawing layer receives values and callbacks, never Workshop API objects. */
 @Composable
-internal fun NativeLyricsContent(runtime: AmllRuntime, modifier: Modifier, showSecondary: Boolean) {
+internal fun NativeLyricsContent(runtime: AmllRuntime, modifier: Modifier, showSecondary: Boolean,
+    options: RenderOptions = runtime.preferences.options.collectAsState().value) {
     val presentation by runtime.presentation.collectAsState()
     val loop by runtime.lyricLoop.collectAsState()
     val mix by runtime.mix.collectAsState()
-    val options by runtime.preferences.options.collectAsState()
     val framing = LocalPlayerLyricFraming.current
     val hdr = rememberHdrLyrics(options.requestsHdr && LocalHdrVisible.current)
     val sceneOptions = if (options.typography.fontSizeSp == null && framing.fontSize != null)
         options.copy(typography = options.typography.copy(fontSizeSp = framing.fontSize)) else options
-    // The surrounding page owns the backdrop; this surface only draws the lyrics column.
-    LyricsContextMenu(runtime, presentation, options, modifier) {
+    // The host can still mount the standalone column when the full-page hook is unavailable.
+    val surface = if (options.badApple && !LocalBadApple.current)
+        modifier.badAppleOutput(true).background(Color.Black).badAppleInk(true) else modifier
+    LyricsContextMenu(runtime, presentation, options, surface) {
         LyricsScene(presentation, sceneOptions, Modifier.fillMaxSize(), runtime::nextPoem, framing.color, framing.horizontalPaddingDp,
             mixHandoff = mix?.isIncoming(presentation.trackKey) == true) { scene ->
             // A departing track keeps its last playhead instead of jumping to zero during the fade.
@@ -36,7 +44,7 @@ internal fun NativeLyricsContent(runtime: AmllRuntime, modifier: Modifier, showS
                 { readPlayback().positionMs }, { runtime.seekTo(scene.trackKey, it) }, showSecondary,
                 onPlaybackSample = readPlayback, alignPosition = framing.position, alignAnchor = framing.anchor,
                 foregroundColor = framing.color, horizontalPaddingDp = framing.horizontalPaddingDp,
-                adaptiveInk = framing.adaptiveInk, hdr = if (LocalHdrVisible.current) hdr else null,
+                adaptiveInk = framing.adaptiveInk || options.badApple, hdr = if (LocalHdrVisible.current) hdr else null,
                 loop = loop.takeIf { scene.trackKey == presentation.trackKey && scene.document == presentation.document },
                 onLoopPoint = { runtime.selectLoop(scene, it) })
         }

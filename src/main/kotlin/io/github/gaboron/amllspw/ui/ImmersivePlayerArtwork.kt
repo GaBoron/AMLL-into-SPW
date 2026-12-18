@@ -111,6 +111,11 @@ internal fun rememberImmersivePlayerPalette(layers: List<ImmersiveArtworkLayer>,
     lyricTop: Float, colored: Boolean, hasCornerControls: Boolean = false,
     reveal: ImmersiveArtworkReveal? = null, lyricsHidden: Boolean = false,
     centeredInstrumental: Boolean = false): ImmersivePlayerPalette {
+    // Inverting the ink per pixel needs neither backdrop samples nor a contrast adjustment.
+    if (LocalBadApple.current) return remember(layers.size) {
+        ImmersivePlayerPalette(badAppleControls, List(layers.size) { null },
+            textRegions = emptyList(), shownRegions = emptyList(), hiddenRegions = emptyList())
+    }
     val density = LocalDensity.current.density
     // A cover owns its page ink and tone across the lyric toggle. Sample each layout
     // against its own cover position so the artwork is only counted beneath real content.

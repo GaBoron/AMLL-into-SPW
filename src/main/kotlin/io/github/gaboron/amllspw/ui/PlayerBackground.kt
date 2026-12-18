@@ -96,14 +96,15 @@ internal fun PlayerBackground(
         }
     }
     DisposableEffect(flow) { onDispose { flow?.close() } }
+    val badApple = LocalBadApple.current
     Canvas(Modifier.fillMaxSize().graphicsLayer()) {
         val expansion = (bassSpectrum?.bassExpansion() ?: 0f) * .085f
         if (flow == null) {
             drawFluidBackground(fallbackColors.map { it.toArgb() }, flowSeconds.toFloat(), expansion)
-            drawRect(Color.Black.copy(alpha = .60f))
+            if (!badApple) drawRect(Color.Black.copy(alpha = .60f))
         } else drawIntoCanvas {
             flow.draw(it.skiaCanvas, size.width, size.height, seconds, flowSeconds.toFloat(),
-                artwork, cover.palette, enhancement.value, reducedMotion, pointer, expansion)
+                artwork, cover.palette, enhancement.value, reducedMotion, pointer, expansion, badApple)
         }
     }
 }

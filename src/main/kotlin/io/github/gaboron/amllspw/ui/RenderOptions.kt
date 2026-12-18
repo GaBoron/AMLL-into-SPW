@@ -30,6 +30,7 @@ internal data class RenderOptions(
     val reducedMotion: Boolean = false,
     val coloredLyrics: Boolean = false,
     val dynamicVolume: Boolean = false,
+    val badApple: Boolean = false,
     val rainbowLyrics: Boolean = false,
     val orbitLyrics: Boolean = false,
     val hdrLyrics: Boolean = true,
@@ -38,5 +39,12 @@ internal data class RenderOptions(
 ) {
     val usesColoredInk: Boolean get() = coloredLyrics || rainbowLyrics
     val requestsHdr: Boolean get() = hdrLyrics || brightHdrLyrics
+
+    // Apply to the effective page only. Keep the stored layout, colors and HDR choices intact.
+    fun withBadApple(enabled: Boolean) = if (!enabled) this else copy(
+        badApple = true, rebuildPlayerPage = true, coloredLyrics = false, rainbowLyrics = false,
+        hdrLyrics = false, brightHdrLyrics = false, blur = false, glow = false,
+    )
+
     fun fadePixels(em: Float) = (em * (original?.fadeWidth ?: .5f)).coerceAtLeast(.001f)
 }

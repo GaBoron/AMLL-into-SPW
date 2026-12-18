@@ -5,6 +5,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.*
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.drawscope.DrawScope
+import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.input.pointer.*
 
 private const val HOVER_IDLE_TIMEOUT_NANOS = 3_000_000_000L
@@ -84,8 +85,13 @@ internal fun Modifier.lyricHover(state: LyricPointerState): Modifier = pointerIn
     }
 }
 
-internal fun DrawScope.paintRowHover(bounds: Rect, alpha: Float, pressed: Boolean, emPx: Float) {
+internal fun DrawScope.paintRowHover(bounds: Rect, alpha: Float, pressed: Boolean, emPx: Float, badApple: Boolean) {
     if (alpha <= .001f) return
+    if (badApple) {
+        drawRoundRect(Color.White, bounds.topLeft, bounds.size, CornerRadius(emPx * .25f),
+            alpha = alpha.coerceIn(0f, 1f), style = Stroke(if (pressed) 2f * density else density))
+        return
+    }
     drawRoundRect(Color.White.copy(alpha = alpha.coerceIn(0f, 1f) * if (pressed) .02f else 1f / 15),
         bounds.topLeft, bounds.size, CornerRadius(emPx * .25f))
 }

@@ -27,6 +27,7 @@ import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.lerp
+import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.clipPath
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.input.key.*
@@ -92,6 +93,7 @@ internal fun PlayerSlider(value: Float, enabled: Boolean, label: String, reduced
     ) else null
     val color = LocalPlayerColor.current
     val ink = LocalImmersiveControlInk.current
+    val badApple = LocalBadApple.current
     Box(modifier.fillMaxWidth().height(if (spectrum != null) PLAYER_SPECTRUM_HEIGHT_DP.dp else 24.dp)
         .zIndex(if (dragging) 1f else 0f)) {
         Canvas(Modifier.fillMaxSize().graphicsLayer { translationX = bounce.dp.toPx() }
@@ -160,11 +162,15 @@ internal fun PlayerSlider(value: Float, enabled: Boolean, label: String, reduced
                     val level = spectrum.level(band)
                     val barHeight = (3f + level * (PLAYER_SPECTRUM_PEAK_DP - 3f)).dp.toPx()
                     val lit = (position * spectrum.bands - band).coerceIn(0f, 1f)
-                    val tint = if (ink != null && enabled) lerp(Color(ink.spectrumRail), color, lit)
-                    else color.copy(alpha = if (enabled) .38f + .54f * lit else .16f)
+                    val tint = when {
+                        badApple -> color
+                        ink != null && enabled -> lerp(Color(ink.spectrumRail), color, lit)
+                        else -> color.copy(alpha = if (enabled) .38f + .54f * lit else .16f)
+                    }
+                    val width = if (badApple) barWidth * (.32f + .68f * lit) else barWidth
                     drawRoundRect(tint,
-                        topLeft = androidx.compose.ui.geometry.Offset(step * (band + .5f) - barWidth / 2f, (size.height - barHeight) / 2f),
-                        size = Size(barWidth, barHeight), cornerRadius = CornerRadius(barWidth / 2f))
+                        topLeft = androidx.compose.ui.geometry.Offset(step * (band + .5f) - width / 2f, (size.height - barHeight) / 2f),
+                        size = Size(width, barHeight), cornerRadius = CornerRadius(width / 2f))
                 }
                 return@Canvas
             }
@@ -176,7 +182,8 @@ internal fun PlayerSlider(value: Float, enabled: Boolean, label: String, reduced
                 displayedValue + (returnFrom - displayedValue) * (1f - playbackBlend.value)
             } else motion?.value ?: displayedValue
             clipPath(path) {
-                drawRect(if (ink != null && enabled) Color(ink.rail) else color.copy(alpha = if (enabled) .27f else .08f))
+                if (badApple) drawPath(path, color, style = Stroke(2.dp.toPx()))
+                else drawRect(if (ink != null && enabled) Color(ink.rail) else color.copy(alpha = if (enabled) .27f else .08f))
                 drawRect(if (ink != null && enabled) color else color.copy(alpha = if (enabled) .82f else .1f),
                     size = Size(size.width * railProgress.coerceIn(0f, 1f), size.height))
             }

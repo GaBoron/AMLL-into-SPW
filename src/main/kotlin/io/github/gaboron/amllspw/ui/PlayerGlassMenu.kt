@@ -21,6 +21,8 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.input.key.*
 import androidx.compose.ui.layout.LayoutCoordinates
@@ -70,6 +72,7 @@ internal fun PlayerGlassMenuItem(enabled: Boolean = true, onClick: () -> Unit, m
         onDispose { press?.remove(row) }
     }
     val dark = LocalPlayerGlassDark.current
+    val badApple = LocalBadApple.current
     val ink = if (dark) Color.White else Color.Black
     val pressedInk = if (dark) Color(0x40cccccc) else Color(0x66bcbcbc)
     val overlay by animateFloatAsState(
@@ -83,7 +86,11 @@ internal fun PlayerGlassMenuItem(enabled: Boolean = true, onClick: () -> Unit, m
     )
     Box(modifier.fillMaxWidth().onGloballyPositioned { row.coordinates = it }.clip(RoundedCornerShape(12.dp))
         .drawBehind {
-            if (press?.isPressed(row) == true && enabled) drawRect(pressedInk)
+            val pressed = press?.isPressed(row) == true && enabled
+            if (badApple && (pressed || overlay > 0f)) {
+                drawRoundRect(ink, cornerRadius = CornerRadius(12.dp.toPx()),
+                    style = Stroke(if (pressed) 4.dp.toPx() else 2.dp.toPx()))
+            } else if (pressed) drawRect(pressedInk)
             else if (overlay > 0f) drawRect(ink.copy(alpha = overlay))
         }
         .onPreviewKeyEvent {

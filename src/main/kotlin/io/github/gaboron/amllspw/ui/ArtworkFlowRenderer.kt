@@ -51,7 +51,7 @@ internal class ArtworkFlowRenderer(effect: RuntimeEffect) : AutoCloseable {
     fun draw(
         canvas: Canvas, width: Float, height: Float, time: Float, flowSeconds: Float,
         artwork: ImageBitmap?, palette: List<Int>, enhancement: Float, reducedMotion: Boolean,
-        pointer: ArtworkFlowFluid?, expansion: Float,
+        pointer: ArtworkFlowFluid?, expansion: Float, badApple: Boolean = false,
     ) {
         val progress = if (reducedMotion) 1f else transition(time)
         if (incoming == null || this.artwork !== artwork || (artwork == null && this.palette != palette)) {
@@ -74,6 +74,7 @@ internal class ArtworkFlowRenderer(effect: RuntimeEffect) : AutoCloseable {
         builder.uniform("blend", blend)
         builder.uniform("enhancement", enhancement)
         builder.uniform("expansion", expansion)
+        builder.uniform("badApple", if (badApple) 1f else 0f)
         updateFluid(pointer)
         builder.makeShader().use { shader ->
             paint.shader = shader
@@ -187,6 +188,7 @@ internal class ArtworkFlowRenderer(effect: RuntimeEffect) : AutoCloseable {
             uniform float blend;
             uniform float enhancement;
             uniform float expansion;
+            uniform float badApple;
             uniform shader fluidField;
             uniform float4 fluidBounds;
 
@@ -238,6 +240,8 @@ internal class ArtworkFlowRenderer(effect: RuntimeEffect) : AutoCloseable {
                     -phase * 0.75, 0.5 + 0.09 * enhancement);
                 // Preserve colorful midtones and compress bright areas to keep white lyrics readable.
                 float luminance = dot(color, half3(0.2126, 0.7152, 0.0722));
+                // Take the silhouette before grain and the white-ink brightness cap.
+                if (badApple > 0.5) return half4(half3(step(0.5, luminance)), 1.0);
                 half3 standard = max(half3(luminance) + (color - luminance) * 1.18, half3(0.0));
                 float standardLuma = dot(standard, half3(0.2126, 0.7152, 0.0722));
                 standard *= 0.90 / (1.0 + max(0.0, standardLuma - 0.22) * 1.4);

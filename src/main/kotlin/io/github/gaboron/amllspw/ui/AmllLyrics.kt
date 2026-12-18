@@ -282,15 +282,17 @@ internal fun NativeLyricsSurface(presentation: LyricsPresentation, options: Rend
                         val radius = (1 + depth) * if (size.width <= 1024 * density.density) .8f else 1f
                         voice.blur.updateRadius(if (clearBlur || groupActive) 0f else radius * density.density, dt)
                     } else voice.blur.update(distance, clearBlur || groupActive || hover, dt)
-                    val rowOpacity = voice.opacity.value.coerceIn(0f, 1f) * visibility
+                    // Normalize backing vocals before thresholding so unsung strokes remain visible.
+                    val gain = if (options.badApple && row.line.background) 1f / BACKGROUND_VOICE_OPACITY else 1f
+                    val rowOpacity = (voice.opacity.value * gain).coerceIn(0f, 1f) * visibility
                     if (flight != null && !row.line.background) {
                         paintLetterEcho(row, flight, screen, rowOpacity, lyricColor, presentation.palette)
                     }
                     val blurRadius = if (projection == null) voice.blur.radius else voice.blur.radius * .45f
                     val hoverAlpha = voice.hover.value * visibility
-                    if (projection == null) paintRowHover(bounds, hoverAlpha, pointer.pressed, row.emPx)
+                    if (projection == null) paintRowHover(bounds, hoverAlpha, pointer.pressed, row.emPx, options.badApple)
                     else if (hoverAlpha > .001f) withTransform({ transform(projection.matrix) }) {
-                        paintRowHover(bounds, hoverAlpha, pointer.pressed, row.emPx)
+                        paintRowHover(bounds, hoverAlpha, pointer.pressed, row.emPx, options.badApple)
                     }
                     val scale = if (!options.scale || options.reducedMotion) 1f else
                         motion.scale.value * voice.scale.value * motion.overflowScale

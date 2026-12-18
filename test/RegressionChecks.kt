@@ -30,6 +30,7 @@ object RegressionChecks {
         verifyPlayerMoreMenu()
         verifyPlayerQueue()
         verifyPlayerFirstRender()
+        verifyBadApple()
         verifyLyricOrbit()
         verifyHdrLyrics()
         verifyLyricLoop()

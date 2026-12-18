@@ -19,6 +19,8 @@ import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.drawscope.Fill
+import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.input.InputMode
 import androidx.compose.ui.platform.LocalInputModeManager
 import androidx.compose.ui.semantics.Role
@@ -58,6 +60,7 @@ internal fun AnimatedPlayerSwitch(segments: List<PlayerSegment>, selected: Int, 
 internal fun PlayerSegmentedSwitch(segments: List<PlayerSegment>, selected: Int, position: Float, ink: Color,
     modifier: Modifier = Modifier, enabled: Boolean = true, onChange: (Int) -> Unit) {
     Box(modifier.height(44.dp).selectableGroup()) {
+        val badApple = LocalBadApple.current
         Canvas(Modifier.matchParentSize()) {
             val height = 30.dp.toPx()
             val inset = 2.dp.toPx()
@@ -65,8 +68,9 @@ internal fun PlayerSegmentedSwitch(segments: List<PlayerSegment>, selected: Int,
             if (width <= inset * 2f) return@Canvas
             val top = (size.height - height) / 2f
             drawRoundRect(ink.copy(alpha = .07f), Offset(0f, top), Size(size.width, height), CornerRadius(height / 2f))
-            drawRoundRect(ink.copy(alpha = .16f), Offset(inset + position * width, top + inset),
-                Size(width - inset * 2f, height - inset * 2f), CornerRadius(height / 2f - inset))
+            drawRoundRect(if (badApple) ink else ink.copy(alpha = .16f), Offset(inset + position * width, top + inset),
+                Size(width - inset * 2f, height - inset * 2f), CornerRadius(height / 2f - inset),
+                style = if (badApple) Stroke(1.5.dp.toPx()) else Fill)
         }
         val keyboard = LocalInputModeManager.current.inputMode == InputMode.Keyboard
         Row(Modifier.fillMaxSize()) {

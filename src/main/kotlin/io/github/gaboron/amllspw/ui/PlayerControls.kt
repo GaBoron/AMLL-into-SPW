@@ -5,6 +5,7 @@ package io.github.gaboron.amllspw.ui
 
 import androidx.compose.animation.core.*
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
@@ -274,6 +275,7 @@ internal fun PlayerMediaButtonContent(label: String, side: Float, iconSize: Floa
     val displacement by animateOffsetAsState(if (reducedMotion) Offset.Zero else pull ?: Offset.Zero,
         if (held || reducedMotion) snap() else spring(dampingRatio = .56f, stiffness = 360f))
     val color = LocalPlayerColor.current
+    val badApple = LocalBadApple.current
     val rolls = rollDirection != 0 && enabled && !reducedMotion
     var turns by remember(rolls) { mutableIntStateOf(0) }
     val roll = remember(rolls) { Animatable(0f) }
@@ -292,7 +294,11 @@ internal fun PlayerMediaButtonContent(label: String, side: Float, iconSize: Floa
         Box(Modifier.matchParentSize().graphicsLayer {
             translationX = displacement.x
             translationY = displacement.y
-        }.background(if (hovered || pressed || held) color.copy(alpha = .133f) else Color.Transparent, CircleShape),
+        }.then(when {
+            !(hovered || pressed || held) -> Modifier
+            badApple -> Modifier.border(1.dp, color, CircleShape)
+            else -> Modifier.background(color.copy(alpha = .133f), CircleShape)
+        }),
             contentAlignment = Alignment.Center) {
             if (rollDirection == 0) {
                 icon(Modifier.size(iconSize.dp).graphicsLayer {

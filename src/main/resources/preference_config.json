@@ -168,6 +168,10 @@
           "summary": "让音量条蹦迪！播放本地歌曲时，音量随节拍忽高忽低，百分比气泡跟着跳动。使用系统默认输出设备，音量可能突然升至 100%。开启后不能手调。"
         },
         {
+          "type": "switch", "key": "bad_apple", "title": "Bad Apple", "default_value": false,
+          "summary": "整页只用纯黑和纯白。歌词与控件随背景反色，封面也变成黑白剪影。自动启用重构播放页，关闭后恢复原设置。"
+        },
+        {
           "type": "switch", "key": "rainbow_lyrics", "title": "彩虹歌词", "default_value": false,
           "summary": "播放时，彩虹沿歌词、翻译和注音流动。优先于「彩色歌词」和「减少动态效果」，关闭后恢复原配色。"
         },

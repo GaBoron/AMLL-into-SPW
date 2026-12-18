@@ -50,7 +50,7 @@ internal fun LyricSharePopup(song: LyricsPresentation, language: String, dismiss
     val window = LocalWindowInfo.current.containerSize
     val size = with(LocalDensity.current) { window.toSize().toDpSize() }
     Popup(WindowCenter, onDismissRequest = dismiss, properties = PopupProperties(focusable = true)) {
-        Box(Modifier.size(size).background(Color.Black.copy(alpha = .54f))
+        Box(Modifier.size(size).badAppleOutput().background(Color.Black.copy(alpha = .54f))
             .onPreviewKeyEvent {
                 if (it.key != Key.Escape) false else {
                     if (it.type == KeyEventType.KeyUp) dismiss()

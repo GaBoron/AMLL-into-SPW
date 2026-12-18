@@ -9,6 +9,7 @@ import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.geometry.RoundRect
@@ -27,6 +28,7 @@ import androidx.compose.foundation.shape.GenericShape
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.drawscope.clipPath
+import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.layout.boundsInWindow
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.platform.LocalDensity
@@ -188,7 +190,7 @@ private fun PlayerGlassPopup(entry: PlayerGlassPopupEntry, host: PlayerGlassPopu
     Popup(position, onDismissRequest = entry.dismiss,
         properties = PopupProperties(focusable = true, clippingEnabled = false)) {
         // Shadow/overshoot space is outside the card, and excluded from anchor alignment.
-        Box(Modifier.padding(40.dp)) {
+        Box(Modifier.badAppleOutput().padding(40.dp)) {
             val widthLimit = maxWidth.coerceAtLeast(1.dp)
             val baseWidth = entry.width.coerceAtMost(widthLimit)
             val widthModifier = if (entry.hasSubmenus) Modifier.widthIn(min = baseWidth, max = widthLimit)
@@ -264,10 +266,16 @@ internal fun PlayerGlassFrame.surfaceShape(density: Density): Shape =
     if (outline.merged) RoundedCornerShape(with(density) { radius.toDp() })
     else GenericShape { _, _ -> addPath(outline.path, -outline.bounds.topLeft) }
 
+@Composable
 internal fun Modifier.playerGlassSurface(backdrop: Backdrop, dark: Boolean, shape: () -> Shape,
     optics: () -> Float, frost: () -> Float, opacity: () -> Float,
-    shadowAlpha: () -> Float = { 1f }, clipResult: () -> Boolean = { false }, layer: GraphicsLayerScope.() -> Unit = {}): Modifier =
-    drawBackdrop(backdrop = backdrop, shape = shape, effects = {
+    shadowAlpha: () -> Float = { 1f }, clipResult: () -> Boolean = { false }, layer: GraphicsLayerScope.() -> Unit = {}): Modifier {
+    if (LocalBadApple.current) return graphicsLayer(layer).drawBehind {
+        val outline = shape().createOutline(size, layoutDirection, this)
+        drawOutline(outline, Color.Black)
+        drawOutline(outline, Color.White, style = Stroke(1.5.dp.toPx()))
+    }
+    return drawBackdrop(backdrop = backdrop, shape = shape, effects = {
         blur(frost().dp.toPx())
         vibrancy()
         // The droplet bridge is a freeform path. The lens needs a measured rounded rectangle.
@@ -295,6 +303,7 @@ internal fun Modifier.playerGlassSurface(backdrop: Backdrop, dark: Boolean, shap
                 if (dark) Color(0xff242429).copy(alpha = .62f)
                 else Color(0xfff9f9f9).copy(alpha = .55f))
         })
+}
 
 internal class GlassPopupPosition(private val entry: PlayerGlassPopupEntry, private val margin: Int,
     private val gutter: Int, private val overlap: Int) : PopupPositionProvider {

@@ -107,30 +107,32 @@ internal fun OriginalPlayerPage(song: LyricsPresentation, options: RenderOptions
             maxOf(cover.width * .02f, style.height * .007f), Modifier.frame(cover), playback, transport)
         if (layout.immersive && showing < 1f) Box(Modifier.frame(cover).graphicsLayer { alpha = 1f - showing }
             .background(Brush.verticalGradient(0f to Color.Transparent, .7f to Color.Transparent, 1f to Color(0xff111111))))
-        val controlsAlpha = if (style.vertical) 1f - showing else 1f
-        val menuInHeader = style.vertical && showing >= .5f
-        if (controlsAlpha > 0f) {
-            PlayerControls(song, style, options, Modifier.frame(layout.controls(cover))
-                .graphicsLayer { alpha = controlsAlpha }, playback, seek, transport, readVolume,
-                changeVolume, readMode, changeMode, spectrum = spectrum, quality = quality,
-                onToggleTime = { change(settings.copy(remainingTime = !settings.remainingTime)) }) {
-                OriginalInfo(song, settings, style.infoSize, style.menuSize, more.takeUnless { menuInHeader })
+        Box(Modifier.fillMaxSize().badAppleInk()) {
+            val controlsAlpha = if (style.vertical) 1f - showing else 1f
+            val menuInHeader = style.vertical && showing >= .5f
+            if (controlsAlpha > 0f) {
+                PlayerControls(song, style, options, Modifier.frame(layout.controls(cover))
+                    .graphicsLayer { alpha = controlsAlpha }, playback, seek, transport, readVolume,
+                    changeVolume, readMode, changeMode, spectrum = spectrum, quality = quality,
+                    onToggleTime = { change(settings.copy(remainingTime = !settings.remainingTime)) }) {
+                    OriginalInfo(song, settings, style.infoSize, style.menuSize, more.takeUnless { menuInHeader })
+                }
             }
-        }
-        if (menuInHeader) {
-            val left = cover.right + 16f
-            Box(Modifier.offset(left.dp, layout.header.top.dp)
-                .size((style.width - left - layout.header.left).coerceAtLeast(1f).dp, layout.header.height.dp)
-                .graphicsLayer { alpha = 2f * showing - 1f }, contentAlignment = Alignment.CenterStart) {
-                OriginalInfo(song, settings, style.smallInfoSize, style.menuSize, more)
+            if (menuInHeader) {
+                val left = cover.right + 16f
+                Box(Modifier.offset(left.dp, layout.header.top.dp)
+                    .size((style.width - left - layout.header.left).coerceAtLeast(1f).dp, layout.header.height.dp)
+                    .graphicsLayer { alpha = 2f * showing - 1f }, contentAlignment = Alignment.CenterStart) {
+                    OriginalInfo(song, settings, style.smallInfoSize, style.menuSize, more)
+                }
             }
+            if (lyricAlpha > 0f) {
+                OriginalLyricColumn(song, options, layout, Modifier.frame(layout.lyrics)
+                    .graphicsLayer { alpha = lyricAlpha }, playback, seek)
+            }
+            if (settings.showButtons) OriginalBottomControls(style, hidden, Modifier.offset(y = layout.buttonTop.dp),
+                queue, onTogether) { hidden = !hidden }
         }
-        if (lyricAlpha > 0f) {
-            OriginalLyricColumn(song, options, layout, Modifier.frame(layout.lyrics)
-                .graphicsLayer { alpha = lyricAlpha }, playback, seek)
-        }
-        if (settings.showButtons) OriginalBottomControls(style, hidden, Modifier.offset(y = layout.buttonTop.dp),
-            queue, onTogether) { hidden = !hidden }
     }
 }
 
@@ -151,7 +153,8 @@ private fun OriginalLyricColumn(song: LyricsPresentation, options: RenderOptions
             NativeLyricsSurface(scene, options.copy(typography = options.typography.copy(fontSizeSp = size)), modifier,
                 { playback().positionMs }, seek, true, onPlaybackSample = playback, bottomContent = LyricFooterContent(),
                 alignPosition = layout.focus, alignAnchor = if (style.vertical) 0f else .5f, foregroundColor = Color.White,
-                horizontalPaddingDp = if (style.width <= 500) 20f else size.toFloat())
+                horizontalPaddingDp = if (style.width <= 500) 20f else size.toFloat(),
+                adaptiveInk = options.badApple)
         }
     }
 }

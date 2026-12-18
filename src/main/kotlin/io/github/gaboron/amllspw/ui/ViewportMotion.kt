@@ -9,6 +9,8 @@ import io.github.gaboron.amllspw.timeline.CubicBezier
 import kotlin.math.abs
 import kotlin.math.sqrt
 
+internal const val BACKGROUND_VOICE_OPACITY = .4f
+
 internal class ViewportMotion(private val wake: () -> Unit = {}, private val original: Boolean = false) {
     data class VoiceMotion(val scale: SpringMotion = SpringMotion(1f), val opacity: SpringMotion = SpringMotion(1f),
         val highlight: ActivationEnvelope = ActivationEnvelope(),
@@ -252,7 +254,7 @@ internal class ViewportMotion(private val wake: () -> Unit = {}, private val ori
             row.voices.forEachIndexed { voiceIndex, voice ->
                 val line = groups[index].rows[voiceIndex].line
                 val voiceScale = if (line.background && !active[index]) .75f else 1f
-                val opacity = if (!line.background) 1f else if (row.expanded) .4f else 0f
+                val opacity = if (!line.background) 1f else if (row.expanded) BACKGROUND_VOICE_OPACITY else 0f
                 voice.highlight.update(active[index], dt, snap)
                 voice.visibility.update(!hidePassed || active[index] || timeMs < groups[index].endMs, dt, snap)
                 if (snap) { voice.scale.snap(voiceScale); voice.opacity.snap(opacity) }

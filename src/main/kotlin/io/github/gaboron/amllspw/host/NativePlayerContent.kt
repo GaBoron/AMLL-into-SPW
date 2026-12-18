@@ -310,7 +310,8 @@ internal class NativePlayerContent(val target: NativePlayerTarget,
             val ordinaryVisibility = rememberPlayerLyricVisibility(presentation, ordinary)
             val lyricVisibility = if (session == null) ordinaryVisibility else
                 rememberPlayerLyricVisibility(presentation, options)
-            WindowPlayerPage(expanded, options.reducedMotion, window.containerSize, mounted != null,
+            // The window fade would blend the finished binary page back into the host UI.
+            WindowPlayerPage(expanded, options.reducedMotion || options.badApple, window.containerSize, mounted != null,
                 onMount = { windowPlayer = MountedPlayer(state, window) },
                 onUnmount = { if (windowPlayer?.sheet === state) windowPlayer = null },
                 windowVisible = visible,
@@ -444,6 +445,6 @@ internal class NativePlayerContent(val target: NativePlayerTarget,
                     localTrack.substringAfterLast('|', ""))
                 PlayerExtensionButtons(extensions, size, context, options.reducedMotion)
             },
-            lyrics = { NativeLyricsContent(runtime, Modifier.fillMaxSize(), true) })
+            lyrics = { NativeLyricsContent(runtime, Modifier.fillMaxSize(), true, options) })
     }
 }

@@ -176,7 +176,7 @@ internal class AmllPreferences(private val manager: ConfigManager) : AutoCloseab
         hdrLyrics = c.get("hdr_lyrics", true),
         brightHdrLyrics = c.get("bright_hdr_lyrics", false),
         typography = LyricTypography.fromPreferences(c.get("font_weight", LyricFontWeight.DEFAULT.value), c.get("font_size", "auto")),
-    )
+    ).withBadApple(c.get("bad_apple", false))
     companion object {
         fun configureLog(config: ConfigHelper) = AmllLog.configure(config.get("log_level", "normal"))
         internal const val FILE = "amll.json"
