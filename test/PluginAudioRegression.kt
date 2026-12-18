@@ -7,6 +7,14 @@ import java.util.concurrent.atomic.AtomicReference
 import kotlin.math.*
 
 internal fun verifyPluginAudio() {
+    val steps = VolumeSteps()
+    check(steps.update(.5f, 0.0) == .5f)
+    check(steps.update(.54f, .25) == .5f)
+    val high = steps.update(.48f, .25)
+    check(steps.update(.54f, .25) == high)
+    val low = steps.update(.48f, .25)
+    check(high - low > .30f) { "Compressed beat barely moved: $low..$high" }
+    check(steps.update(.48f, .5) == .48f) { "A steady signal should settle" }
     for (rate in listOf(44100, 48000, 96000, 192000)) {
         for (mode in VolumeMode.entries) verifyWaveform(rate, mode)
     }

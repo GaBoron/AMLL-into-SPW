@@ -86,6 +86,10 @@ internal fun PlayerSlider(value: Float, enabled: Boolean, label: String, reduced
     val height by animateFloatAsState(if (dragging || hovered) 20f else 8f,
         if (reducedMotion) snap() else if (dragging || hovered) tween(280) else spring(.42f, 200f))
     val bounce by animateFloatAsState(overshoot, if (reducedMotion) snap() else spring(.35f, 300f))
+    // Move the bubble and the lit rail together. The number still reports the applied gain.
+    val motion = if (readOnly && !reducedMotion) animateFloatAsState(
+        displayedValue, spring(dampingRatio = .64f, stiffness = 600f, visibilityThreshold = .001f),
+    ) else null
     val color = LocalPlayerColor.current
     val ink = LocalImmersiveControlInk.current
     Box(modifier.fillMaxWidth().height(if (spectrum != null) PLAYER_SPECTRUM_HEIGHT_DP.dp else 24.dp)
@@ -149,12 +153,13 @@ internal fun PlayerSlider(value: Float, enabled: Boolean, label: String, reduced
                 if (!readOnly) setProgress { if (enabled) { commit(it.coerceIn(0f, 1f), false); true } else false }
             }) {
             if (spectrum != null) {
+                val position = motion?.value ?: value
                 val step = size.width / spectrum.bands
                 val barWidth = (step * .62f).coerceAtMost(5.dp.toPx())
                 for (band in 0 until spectrum.bands) {
                     val level = spectrum.level(band)
                     val barHeight = (3f + level * (PLAYER_SPECTRUM_PEAK_DP - 3f)).dp.toPx()
-                    val lit = (value * spectrum.bands - band).coerceIn(0f, 1f)
+                    val lit = (position * spectrum.bands - band).coerceIn(0f, 1f)
                     val tint = if (ink != null && enabled) lerp(Color(ink.spectrumRail), color, lit)
                     else color.copy(alpha = if (enabled) .38f + .54f * lit else .16f)
                     drawRoundRect(tint,
@@ -169,7 +174,7 @@ internal fun PlayerSlider(value: Float, enabled: Boolean, label: String, reduced
             val path = Path().apply { addRoundRect(androidx.compose.ui.geometry.RoundRect(bounds, CornerRadius(railHeight / 2))) }
             val railProgress = if (returnFrom != null && playbackBlend != null) {
                 displayedValue + (returnFrom - displayedValue) * (1f - playbackBlend.value)
-            } else displayedValue
+            } else motion?.value ?: displayedValue
             clipPath(path) {
                 drawRect(if (ink != null && enabled) Color(ink.rail) else color.copy(alpha = if (enabled) .27f else .08f))
                 drawRect(if (ink != null && enabled) color else color.copy(alpha = if (enabled) .82f else .1f),
@@ -180,14 +185,16 @@ internal fun PlayerSlider(value: Float, enabled: Boolean, label: String, reduced
             .requiredHeight(PlayerBubbleStyle.height).offset(y = -PlayerBubbleStyle.inset),
             enter = fadeIn(tween(if (reducedMotion) 0 else 100)), exit = fadeOut(tween(if (reducedMotion) 0 else 180))) {
             if (returnFrom == null) {
-                SliderBubble(displayedValue, formatValue(displayedValue), previewText, reducedMotion)
+                SliderBubble(formatValue(displayedValue), previewText, reducedMotion) {
+                    motion?.value ?: displayedValue
+                }
             }
         }
     }
 }
 
 @Composable
-private fun SliderBubble(progress: Float, value: String, text: String?, reducedMotion: Boolean) {
+private fun SliderBubble(value: String, text: String?, reducedMotion: Boolean, progress: () -> Float) {
     val ink = LocalImmersiveControlInk.current
     val style = PlayerBubbleStyle.text.copy(color = ink?.let { Color(it.bubbleText) } ?: Color.White)
     Row(Modifier.layout { measurable, constraints ->
@@ -195,7 +202,7 @@ private fun SliderBubble(progress: Float, value: String, text: String?, reducedM
         val bubble = measurable.measure(constraints.copy(minWidth = 0))
         val width = constraints.maxWidth
         layout(width, bubble.height) {
-            val x = (width * progress - bubble.width / 2f).toInt()
+            val x = (width * progress() - bubble.width / 2f).toInt()
             bubble.place(x.coerceIn(0, width - bubble.width), 0)
         }
     }.fillMaxHeight()

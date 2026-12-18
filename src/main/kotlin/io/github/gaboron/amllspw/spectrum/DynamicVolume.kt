@@ -9,7 +9,8 @@ internal enum class VolumeMode { BALANCE, GAIN }
 /** Keep the largest movement heard between steps, even if the beat ends before the next step. */
 internal class VolumeSteps {
     private var current: Float? = null
-    private var candidate = .5f
+    private var low = .5f
+    private var high = .5f
     private var elapsed = 0.0
 
     fun reset() {
@@ -17,19 +18,26 @@ internal class VolumeSteps {
         elapsed = 0.0
     }
 
-    fun update(target: Float, seconds: Double): Float {
+    fun update(target: Float, seconds: Double, expand: Boolean = true): Float {
         val held = current
         if (held == null) {
             current = target
-            candidate = target
+            low = target
+            high = target
             return target
         }
-        if (abs(target - held) >= abs(candidate - held)) candidate = target
+        low = min(low, target)
+        high = max(high, target)
         elapsed += seconds.coerceAtLeast(0.0)
         if (elapsed < .5) return held
         elapsed %= .5
-        current = candidate
-        return candidate
+        // Expand the measured swing only. Feeding the expanded output back into
+        // the range would keep a steady note bouncing indefinitely.
+        val extra = if (expand) ((high - low - .01f) * 2.5f).coerceIn(0f, .18f) else 0f
+        val next = if (high - held > held - low) high + extra else low - extra
+        low = target
+        high = target
+        return next.coerceIn(.08f, .85f).also { current = it }
     }
 }
 
@@ -124,7 +132,8 @@ internal class DynamicVolume(
         private inline fun apply(seconds: Float, targetFor: (Boolean) -> Float?) {
             try {
                 val stored = storedVolume()
-                val target = targetFor(stored > 0f)?.let { steps.update(it, seconds.toDouble()) }
+                // A fallback meter already includes the previous gain. Avoid amplifying its feedback.
+                val target = targetFor(stored > 0f)?.let { steps.update(it, seconds.toDouble(), expand = !live) }
                 // A host shortcut can overwrite the live channel even on a steady note.
                 // Reassert the same target while always honoring mute.
                 val last = level.value
