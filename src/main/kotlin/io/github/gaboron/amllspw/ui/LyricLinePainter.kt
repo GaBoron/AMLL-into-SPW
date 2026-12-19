@@ -60,14 +60,21 @@ internal class LyricLinePainter(private val measurer: TextMeasurer) : AutoClosea
 
     private fun DrawScope.paintContent(layout: LineLayout, positionMs: Long, options: RenderOptions, highlight: Float,
         color: Color, glowColor: Color, adaptiveInk: Boolean, flight: OrbitLetters.Flight? = null) {
-        val baseline = if (options.orbitLyrics) .42f else if (adaptiveInk) .33f else .2f
+        val stageInk = options.stage != PlayerStage.DEFAULT && !options.badApple &&
+            !options.rainbowLyrics && !options.orbitLyrics
+        val sunlit = stageInk && options.stage == PlayerStage.SUNLIT
+        val baseline = when {
+            sunlit -> .57f
+            options.orbitLyrics -> .42f
+            adaptiveInk -> .33f
+            else -> .2f
+        }
         val lineOpacity = baseline + (1f - baseline) * highlight
         layout.upperRomanization?.let { with(ruby) { paintUpper(it, layout.emPx, highlight, color, adaptiveInk) } }
         translate(top = layout.rubyHeight) {
             if (options.badApple && highlight > 0f)
                 paintSungSweep(layout, positionMs, Color.White.copy(alpha = highlight.coerceAtMost(1f)), underline = true)
-            val mainInk = if (highlight > 0f && options.stage != PlayerStage.DEFAULT &&
-                !options.badApple && !options.rainbowLyrics && !options.orbitLyrics)
+            val mainInk = if (highlight > 0f && stageInk)
                 paintStageLyric(options.stage, layout, positionMs, highlight, color, options.reducedMotion)
             else color
             if ((!layout.line.hasWordTiming && flight == null) || highlight <= .001f) {
@@ -79,9 +86,16 @@ internal class LyricLinePainter(private val measurer: TextMeasurer) : AutoClosea
                 val wordOpacity = (highlight / .15f).coerceIn(0f, 1f)
                 if (wordOpacity < 1f)
                     drawText(layout.main, color = mainInk, alpha = lineOpacity * (1f - wordOpacity))
-                val unsung = if (adaptiveInk) immersiveUnsungOpacity(highlight) else .2f + .2f * highlight
+                val unsung = when {
+                    sunlit -> baseline + .10f * highlight
+                    adaptiveInk -> immersiveUnsungOpacity(highlight)
+                    else -> .2f + .2f * highlight
+                }
                 for (region in layout.words) {
-                    with(words) { paint(layout, region, positionMs, highlight, options, mainInk, wordOpacity, glowColor, unsung, flight) }
+                    with(words) {
+                        paint(layout, region, positionMs, highlight, options, mainInk, wordOpacity, glowColor, unsung,
+                            flight, unsungColor = if (sunlit) color else mainInk)
+                    }
                 }
             }
             if (options.romanization || options.original != null)

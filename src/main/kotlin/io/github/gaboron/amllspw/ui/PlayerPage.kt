@@ -269,17 +269,29 @@ internal fun PlayerPage(presentation: LyricsPresentation, options: RenderOptions
                 }
                 if (immersiveLayers.isNotEmpty()) ImmersiveCoverButton(coverSlot, toggleLabel, toggleLyrics)
                 Box(Modifier.fillMaxSize().badAppleInk()) {
-                    val controlsAlpha = (1f - compact / .72f).coerceAtLeast(0f)
+                    // Fade between the spread-out controls and the portrait stack at the breakpoint.
+                    val sunlit = landscape.sunlit?.takeIf { portrait < .5f }
+                    val controlsAlpha = when {
+                        landscape.sunlit == null -> (1f - compact / .72f).coerceAtLeast(0f)
+                        sunlit != null -> 1f - 2f * portrait
+                        else -> (2f * portrait - 1f) * (1f - lyricVisibility / .72f).coerceAtLeast(0f)
+                    }
                     if (controlsAlpha > 0f) {
-                        val bounds = lerpRect(landscape.controls, tall.controls(tallCover), portrait)
+                        val bounds = when {
+                            sunlit != null -> landscape.controls
+                            landscape.sunlit != null -> tall.controls(tallCover)
+                            else -> lerpRect(landscape.controls, tall.controls(tallCover), portrait)
+                        }
+                        val infoSize = sunlit?.titleSize ?: style.infoSize
                         ImmersiveControlInk(ink) {
                             PlayerControls(presentation, style, options,
                                 Modifier.offset(bounds.left.dp, bounds.top.dp)
                                     .size(bounds.width.dp, bounds.height.dp).zIndex(1f)
                                     .graphicsLayer { alpha = controlsAlpha },
                                 readPlayback, onSeek, transport, readVolume, onVolume, readMode, onMode,
-                                queue = queue, spectrum = spectrum, portrait = portrait,
-                                info = { PlayerTrackInfo(presentation, style.infoSize, options.reducedMotion, coverDirection, menu) })
+                                queue = queue, spectrum = spectrum, portrait = portrait, sunlit = sunlit,
+                                info = { PlayerTrackInfo(presentation, infoSize, options.reducedMotion, coverDirection,
+                                    subtleArtist = sunlit != null, menu = menu) })
                         }
                     }
                     val left = cover.right + tall.headerGap
@@ -303,6 +315,7 @@ internal fun PlayerPage(presentation: LyricsPresentation, options: RenderOptions
                         val top = blend(area.top, tall.lyricTop)
                         val height = (blend(area.bottom, tall.lyricBottom) - top).coerceAtLeast(1f)
                         val position = blend(landscape.focus, .1f)
+                        val lyricAlpha = blend(landscape.sunlit?.lyricAlpha ?: lyricVisibility, lyricVisibility)
                         val fontSize = blend(landscape.fontSize, maxOf(style.height * .05f, style.width * .025f, 14f)).toInt()
                         CompositionLocalProvider(LocalHdrVisible provides (pageExpanded && settled && !hiddenLyrics),
                             LocalPlayerLyricFraming provides PlayerLyricFraming(position,
@@ -311,7 +324,7 @@ internal fun PlayerPage(presentation: LyricsPresentation, options: RenderOptions
                             Box(Modifier.offset(blend(area.left, tall.lyricCanvasLeft).dp, top.dp)
                                 .size(blend(area.width, tall.lyricCanvasWidth).coerceAtLeast(1f).dp, height.dp)
                                 .graphicsLayer {
-                                    alpha = lyricVisibility * lerp((1f - compact * 2f).coerceAtLeast(0f),
+                                    alpha = lyricAlpha * lerp((1f - compact * 2f).coerceAtLeast(0f),
                                         (compact * 2f - 1f).coerceAtLeast(0f), portrait)
                                     translationX = (1f - lyricVisibility) * 40.dp.toPx()
                                     scaleX = .97f + .03f * lyricVisibility
@@ -334,7 +347,7 @@ internal fun PlayerPage(presentation: LyricsPresentation, options: RenderOptions
 
 @Composable
 private fun PlayerTrackInfo(presentation: LyricsPresentation, size: Float, reducedMotion: Boolean, direction: Int,
-    menu: @Composable () -> Unit) {
+    subtleArtist: Boolean = false, menu: @Composable () -> Unit) {
     val color = LocalPlayerColor.current
     val adaptive = LocalImmersiveControlInk.current
     Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
@@ -350,12 +363,13 @@ private fun PlayerTrackInfo(presentation: LyricsPresentation, size: Float, reduc
             }
         }, label = "track information") { displayed ->
             Column(Modifier.fillMaxWidth()) {
-                @Composable fun Line(text: String, ink: Color, alpha: Float, weight: FontWeight) {
+                @Composable fun Line(text: String, ink: Color, alpha: Float, weight: FontWeight, lineSize: Float = size) {
                     BasicText(text, if (reducedMotion) Modifier else Modifier.basicMarquee(iterations = Int.MAX_VALUE),
-                        style = playerInfoStyle(size, ink, alpha, weight), maxLines = 1, softWrap = false)
+                        style = playerInfoStyle(lineSize, ink, alpha, weight), maxLines = 1, softWrap = false)
                 }
                 Line(displayed.title, color, if (adaptive != null) 1f else .9f, FontWeight.Medium)
-                Line(displayed.artist, adaptive?.let { Color(it.secondary) } ?: color,
+                if (subtleArtist) Line(displayed.artist, color, .73f, FontWeight.Normal, size * .84f)
+                else Line(displayed.artist, adaptive?.let { Color(it.secondary) } ?: color,
                     if (adaptive != null) 1f else .45f, FontWeight.Normal)
             }
         }

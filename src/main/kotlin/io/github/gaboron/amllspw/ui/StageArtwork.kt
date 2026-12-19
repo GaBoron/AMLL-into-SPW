@@ -62,6 +62,7 @@ internal fun StageArtwork(stage: PlayerStage, song: LyricsPresentation, slot: Mo
     val fft = spectrum.takeUnless { reducedMotion }
     when (stage) {
         PlayerStage.VINYL -> VinylBackdrop()
+        PlayerStage.SUNLIT -> SunlitBackdrop()
         PlayerStage.TAPE -> TapeBackdrop()
         PlayerStage.NEON -> NeonBackdrop(fft) { position }
         PlayerStage.ORRERY -> OrreryBackdrop()
@@ -74,11 +75,13 @@ internal fun StageArtwork(stage: PlayerStage, song: LyricsPresentation, slot: Mo
         }
         PlayerStage.DEFAULT -> return
     }
-    Box(slot.clickable(interactionSource = null, indication = null, role = Role.Button,
+    val face = if (stage == PlayerStage.SUNLIT) slot.sunlitRecord() else slot
+    Box(face.clickable(interactionSource = null, indication = null, role = Role.Button,
         onClickLabel = toggleLabel, onClick = onToggle).semantics { contentDescription = toggleLabel }) {
         Crossfade(cover, Modifier.fillMaxSize().semantics { contentDescription = "歌曲封面" },
             animationSpec = fade) { frame ->
-            StageFace(stage, { frame.video?.frame ?: frame.image }, { position }, song.durationMs, fft)
+            StageFace(stage, { frame.video?.frame ?: frame.image },
+                { if (stage == PlayerStage.SUNLIT && reducedMotion) 0L else position }, song.durationMs, fft)
         }
     }
 }
@@ -94,6 +97,7 @@ private fun StageFace(stage: PlayerStage, image: () -> ImageBitmap?, position: (
             val art = image()
             when (stage) {
                 PlayerStage.VINYL -> drawVinyl(art, position(), duration)
+                PlayerStage.SUNLIT -> drawSunlitDisc(art, position())
                 PlayerStage.TAPE -> drawTape(art, position(), duration, checkNotNull(tape))
                 PlayerStage.NEON -> drawNeonCover(art, position(), spectrum)
                 PlayerStage.POSTER -> drawPosterPrint(art)

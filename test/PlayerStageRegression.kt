@@ -68,6 +68,15 @@ internal fun verifyPlayerStages() = runBlocking {
             check(!jacket.overlaps(lyrics) && !progress.overlaps(lyrics) && !jacket.overlaps(progress))
             when (style) {
                 PlayerStage.TAPE, PlayerStage.COMIC -> check(jacket.left > lyrics.right)
+                PlayerStage.SUNLIT -> {
+                    val title = scene.semanticsOwners.single().getAllSemanticsNodes(mergingEnabled = false)
+                        .single { it.config.getOrNull(SemanticsProperties.Text)?.singleOrNull()?.text == song.title }
+                        .boundsInWindow
+                    check(title.bottom <= lyrics.top && title.left in lyrics.left..lyrics.center.x)
+                    check(jacket.left > lyrics.right && jacket.right == 840f && jacket.top == 0f)
+                    check(jacket.height > 530f * .6f && jacket.width > 840f * .33f)
+                    check(progress.top > lyrics.bottom && rail.right < progress.left)
+                }
                 PlayerStage.POSTER, PlayerStage.HARBOR -> check(progress.top > lyrics.bottom && jacket.top > lyrics.bottom)
                 else -> check(jacket.right < lyrics.left)
             }
@@ -76,6 +85,10 @@ internal fun verifyPlayerStages() = runBlocking {
             check(abs(seek - 45000) < 500) { "Seek failed for $style at $seek" }
             click(jacket.center)
             check(hidden.value && abs(bounds("歌曲封面").center.x - 420f) <= 1f)
+            if (style == PlayerStage.SUNLIT) {
+                check(bounds("播放进度") == progress && bounds("音量") == rail)
+                check(bounds("歌曲封面").bottom < bounds("更多").top)
+            }
             click(bounds("歌曲封面").center)
             check(!hidden.value && bounds("歌曲封面") == jacket)
         }

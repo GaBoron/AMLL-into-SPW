@@ -289,8 +289,11 @@ internal fun NativeLyricsSurface(presentation: LyricsPresentation, options: Rend
                     if (flight != null && !row.line.background) {
                         paintLetterEcho(row, flight, screen, rowOpacity, lyricColor, presentation.palette)
                     }
-                    val blurRadius = if (projection != null || options.stage == PlayerStage.HARBOR)
-                        voice.blur.radius * .45f else voice.blur.radius
+                    val blurRadius = voice.blur.radius * when {
+                        options.stage == PlayerStage.SUNLIT -> .28f
+                        projection != null || options.stage == PlayerStage.HARBOR -> .45f
+                        else -> 1f
+                    }
                     val hoverAlpha = voice.hover.value * visibility
                     if (projection == null) paintRowHover(bounds, hoverAlpha, pointer.pressed, row.emPx, options.badApple)
                     else if (hoverAlpha > .001f) withTransform({ transform(projection.matrix) }) {

@@ -15,7 +15,8 @@ internal enum class PlayerStage(val key: String, foreground: Color = Color.White
     POSTER("poster", centered = true),
     ORRERY("orrery", Color(0xffe5fff8)),
     COMIC("comic", Color(0xff181429)),
-    HARBOR("harbor", Color(0xffdcf6ff), centered = true);
+    HARBOR("harbor", Color(0xffdcf6ff), centered = true),
+    SUNLIT("sunlit", Color(0xff212128));
 
     val controls = ImmersiveInk(
         foreground.toArgb(), foreground.copy(alpha = .76f).toArgb(),
@@ -28,8 +29,9 @@ internal enum class PlayerStage(val key: String, foreground: Color = Color.White
     }
 }
 
-/** Landscape endpoints. The usual portrait header and the centered no-lyrics view are shared. */
+/** Landscape endpoints. All stages share the compact portrait header. */
 internal class StageLayout(style: AmllPlayerStyle, stage: PlayerStage, visible: Float) {
+    val sunlit = if (stage == PlayerStage.SUNLIT && !style.vertical) SunlitLayout(style, visible) else null
     val cover: Rect
     val controls: Rect
     val lyrics: Rect
@@ -45,7 +47,13 @@ internal class StageLayout(style: AmllPlayerStyle, stage: PlayerStage, visible: 
         val height = style.height
         val standardSize = maxOf(height * .05f, width * .025f, 14f)
         fun Rect.mirror() = Rect(width - right, top, width - left, bottom)
-        if ((stage == PlayerStage.POSTER || stage == PlayerStage.HARBOR) && !style.vertical) {
+        if (sunlit != null) {
+            cover = sunlit.disc
+            controls = Rect(0f, 0f, width, height)
+            lyrics = sunlit.lyrics
+            focus = sunlit.focus
+            fontSize = sunlit.lyricSize
+        } else if ((stage == PlayerStage.POSTER || stage == PlayerStage.HARBOR) && !style.vertical) {
             val dockHeight = style.controlsHeight.coerceAtMost(style.minimumControlsHeight + 12f)
             val bottom = height - 26f
             val top = bottom - dockHeight

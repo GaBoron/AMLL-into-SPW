@@ -130,9 +130,9 @@ internal fun layoutLyrics(document: LyricDocument, measurer: TextMeasurer, width
             }
             val romanLine = line.romanization.takeIf { romanization && (line.annotations.isEmpty() ||
                 line.romanizationSyllables.any { syllable -> line.annotations.none { syllable in it.syllables } }) }.orEmpty()
-            val subSize = maxOf(size * .5f, 10f)
-            val auxiliaryStyle = if (original) style.copy(fontSize = subSize.sp, lineHeight = (subSize * 1.5f).sp)
-                else style.copy(fontSize = (size * .48f).sp, lineHeight = (size * .68f).sp)
+            val subSize = if (original) maxOf(size * .5f, 10f) else size * typography.auxiliarySizeEm
+            val subHeight = if (original) subSize * 1.5f else size * (typography.auxiliarySizeEm + .2f)
+            val auxiliaryStyle = style.copy(fontSize = subSize.sp, lineHeight = subHeight.sp)
             val upper = if (line.romanizationAbove && romanLine.isNotBlank())
                 measurer.measure(AnnotatedString(romanLine), auxiliaryStyle, constraints = constraints) else null
             val rubyHeight = upper?.let { it.size.height + 5f } ?: 0f

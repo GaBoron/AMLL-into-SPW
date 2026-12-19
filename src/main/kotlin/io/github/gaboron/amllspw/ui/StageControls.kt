@@ -29,6 +29,7 @@ internal fun StagePlayKey(stage: PlayerStage, content: @Composable () -> Unit) {
     }
     val modifier = when (stage) {
         PlayerStage.VINYL -> Modifier.background(amber, CircleShape)
+        PlayerStage.SUNLIT -> Modifier.background(sunlitGold, CircleShape)
         PlayerStage.TAPE -> Modifier.background(vermilion, RoundedCornerShape(14))
         PlayerStage.NEON -> Modifier.background(Color(0xff221343), CircleShape).border(2.dp, electric, CircleShape)
         PlayerStage.POSTER -> Modifier.border(1.5.dp, lemon, CircleShape)
@@ -54,9 +55,13 @@ internal fun DrawScope.drawStageProgress(stage: PlayerStage, progress: Float, he
     val h = height * if (stage == PlayerStage.TAPE) .84f else .45f
     val top = Offset(0f, y - h / 2)
     val thumb = Offset(x, y)
-    val dark = stage == PlayerStage.TAPE || stage == PlayerStage.COMIC
+    val dark = stage == PlayerStage.TAPE || stage == PlayerStage.COMIC || stage == PlayerStage.SUNLIT
     drawRect(if (dark) Color(0x3529211b) else Color(0x48ffffff), top, Size(size.width, h))
     when (stage) {
+        PlayerStage.SUNLIT -> {
+            drawRect(Color(stage.controls.primary), top, Size(x, h))
+            drawCircle(sunlitGold, h * .5f + 2.dp.toPx(), thumb)
+        }
         PlayerStage.VINYL -> {
             drawRect(amber, top, Size(x, h))
             rotate(45f, thumb) {

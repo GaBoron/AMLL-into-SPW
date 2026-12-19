@@ -25,18 +25,17 @@ internal class WordHighlightPainter : AutoCloseable {
     private var glowBytes = 0
     private val glowMaskPaint = Paint()
     private val atlas = GlyphAtlas()
-    private val imagePaint = Paint()
-    private val glowImagePaint = Paint()
-    private var tint = Color.White.toArgb()
-    private var tintFilter: org.jetbrains.skia.ColorFilter? = null
-    private var glowTint = Color.White.toArgb()
-    private var glowTintFilter: org.jetbrains.skia.ColorFilter? = null
+    private val sung = TintedMask()
+    private val unsung = TintedMask()
+    private val glowMask = TintedMask()
 
     fun DrawScope.paint(layout: LineLayout, region: WordRegion, timeMs: Long, highlight: Float, options: RenderOptions,
         color: Color = Color.White, opacity: Float = 1f, glowColor: Color = color,
-        unsungOpacity: Float = .2f + .2f * highlight, flight: OrbitLetters.Flight? = null) {
-        updateTint(color.toArgb())
-        updateGlowTint(glowColor.toArgb())
+        unsungOpacity: Float = .2f + .2f * highlight, flight: OrbitLetters.Flight? = null,
+        unsungColor: Color = color) {
+        val imagePaint = sung.tinted(color)
+        val basePaint = if (unsungColor == color) imagePaint else unsung.tinted(unsungColor)
+        glowMask.tinted(glowColor)
         val word = region.word
         val progress = WordAnimation.progress(word, timeMs)
         val texture = atlas.get(layout, this)
@@ -90,8 +89,8 @@ internal class WordHighlightPainter : AutoCloseable {
                         paintGlowLayers(texture, source, target, strength * highlight * opacity, radius, options.usesColoredInk)
                     }
                 }
-                imagePaint.alpha = (unsungOpacity * opacity * 255).roundToInt()
-                native.drawImageRect(texture.image, source, target, SamplingMode.LINEAR, imagePaint, true)
+                basePaint.alpha = (unsungOpacity * opacity * 255).roundToInt()
+                native.drawImageRect(texture.image, source, target, SamplingMode.LINEAR, basePaint, true)
                 if (progress > 0 && highlight > 0) {
                     imagePaint.alpha = (highlight * opacity * 255).roundToInt()
                     val fullyLit = if (region.rightToLeft) edgeX + fadeWidth / 2 <= rect.left else edgeX - fadeWidth / 2 >= rect.right
@@ -117,7 +116,7 @@ internal class WordHighlightPainter : AutoCloseable {
 
     fun DrawScope.paintBloom(layout: LineLayout, highlight: Float, options: RenderOptions, color: Color) {
         if (!options.usesColoredInk || !options.glow || options.reducedMotion || highlight <= .001f) return
-        updateGlowTint(color.toArgb())
+        glowMask.tinted(color)
         val texture = atlas.get(layout, this)
         val padding = texture.padding
         val source = SkiaRect.makeWH(texture.image.width.toFloat(), texture.image.height.toFloat())
@@ -152,6 +151,7 @@ internal class WordHighlightPainter : AutoCloseable {
                 old.image.close()
             }
         }
+        val glowImagePaint = glowMask.paint
         glowImagePaint.alpha = (opacity * 255).roundToInt().coerceIn(0, 255)
         drawContext.canvas.skiaCanvas.drawImageRect(glow.image,
             SkiaRect.makeWH(glow.image.width.toFloat(), glow.image.height.toFloat()), glow.bounds,
@@ -186,35 +186,39 @@ internal class WordHighlightPainter : AutoCloseable {
         glowTextures.clear()
         glowBytes = 0
     }
-    private fun updateTint(argb: Int) {
-        if (tint == argb) return
-        tint = argb
-        imagePaint.colorFilter = null
-        tintFilter?.close()
-        tintFilter = if (argb == Color.White.toArgb()) null else
-            org.jetbrains.skia.ColorFilter.makeBlend(argb, org.jetbrains.skia.BlendMode.SRC_IN)
-        imagePaint.colorFilter = tintFilter
+
+    /** Keep each tint across frames instead of changing a native filter at every glyph boundary. */
+    private class TintedMask : AutoCloseable {
+        val paint = Paint()
+        private var tint = Color.White.toArgb()
+        private var filter: org.jetbrains.skia.ColorFilter? = null
+
+        fun tinted(color: Color): Paint {
+            val argb = color.toArgb()
+            if (tint == argb) return paint
+            tint = argb
+            paint.colorFilter = null
+            filter?.close()
+            filter = if (argb == Color.White.toArgb()) null else
+                org.jetbrains.skia.ColorFilter.makeBlend(argb, org.jetbrains.skia.BlendMode.SRC_IN)
+            paint.colorFilter = filter
+            return paint
+        }
+
+        override fun close() {
+            paint.close()
+            filter?.close()
+        }
     }
-    private fun updateGlowTint(argb: Int) {
-        if (glowTint == argb) return
-        glowTint = argb
-        glowImagePaint.colorFilter = null
-        glowTintFilter?.close()
-        glowTintFilter = if (argb == Color.White.toArgb()) null else
-            org.jetbrains.skia.ColorFilter.makeBlend(argb, org.jetbrains.skia.BlendMode.SRC_IN)
-        glowImagePaint.colorFilter = glowTintFilter
-    }
+
     override fun close() {
         if (closed) return
         closed = true
         clearTextCache()
         glowMaskPaint.close()
-        imagePaint.close()
-        glowImagePaint.close()
-        tintFilter?.close()
-        tintFilter = null
-        glowTintFilter?.close()
-        glowTintFilter = null
+        sung.close()
+        unsung.close()
+        glowMask.close()
         glowPaints.values.forEach { it.close() }
         glowPaints.clear()
     }

@@ -84,7 +84,49 @@ internal fun verifySungSweep() {
         scene.close()
     }
     for (binary in listOf(false, true)) verifyPaintedSweep(binary)
+    verifySunlitWords()
     println("Lyric marks: untimed spaces, seamless ruby, continuous gaps, wrapping and RTL passed")
+}
+
+/** The gold sweep follows word timing even with motion off, leaving future words neutral. */
+@OptIn(ExperimentalComposeUiApi::class)
+private fun verifySunlitWords() {
+    val line = LyricLine(0, 4000, listOf(LyricWord("M", 0, 2000), LyricWord("M", 2000, 4000)))
+    val doc = LyricDocument(listOf(line), LyricDocument.Origin.TTML)
+    val options = RenderOptions(reducedMotion = true).withStage(PlayerStage.SUNLIT)
+    val time = mutableStateOf(2000L)
+    lateinit var row: LineLayout
+    val scene = ImageComposeScene(width = 180, height = 100) {
+        val measurer = rememberTextMeasurer()
+        val painter = remember { LyricLinePainter(measurer) }
+        DisposableEffect(painter) { onDispose { painter.close() } }
+        row = remember { layoutLyrics(doc, measurer, 180, 44f, false, false, false).single().rows.single() }
+        Canvas(Modifier.fillMaxSize().background(Color.White)) {
+            with(painter) { paintLine(row, time.value, options, 1f, Color.Black, 0f, adaptiveInk = true) }
+        }
+    }
+    fun sample(frame: Long, ms: Long): List<Boolean> {
+        time.value = ms
+        return scene.render(frame * 16_000_000L).use { image ->
+            Bitmap.makeFromImage(image).use { pixels ->
+                row.words.map { word ->
+                    val rect = word.rects.single()
+                    val colors = (rect.left.toInt() + 2 until rect.right.toInt() - 2).flatMap { x ->
+                        (0 until pixels.height).map { y -> Color(pixels.getColor(x, y)) }
+                    }
+                    check(colors.any { it.blue < .65f })
+                    colors.any { it.red - it.blue > .25f }
+                }
+            }
+        }
+    }
+    try {
+        check(sample(0, 2000) == listOf(true, false))
+        check(sample(1, 4000) == listOf(true, true))
+        check(sample(2, 0) == listOf(false, false))
+    } finally {
+        scene.close()
+    }
 }
 
 @OptIn(ExperimentalComposeUiApi::class)

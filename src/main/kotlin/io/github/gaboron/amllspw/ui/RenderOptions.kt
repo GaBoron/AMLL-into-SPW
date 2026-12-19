@@ -48,6 +48,7 @@ internal data class RenderOptions(
         glow = glow && style != PlayerStage.TAPE && style != PlayerStage.COMIC,
         typography = when (style) {
             PlayerStage.VINYL -> typography.copy(letterSpacingEm = .055f)
+            PlayerStage.SUNLIT -> typography.copy(auxiliarySizeEm = .74f)
             PlayerStage.TAPE, PlayerStage.POSTER, PlayerStage.COMIC -> if (typography.weight == LyricFontWeight.DEFAULT)
                 typography.copy(weight = LyricFontWeight.BOLD, bundledFamily = null) else typography
             else -> typography

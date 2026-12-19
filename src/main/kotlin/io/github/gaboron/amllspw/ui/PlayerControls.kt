@@ -48,6 +48,7 @@ internal fun PlayerControls(presentation: LyricsPresentation, style: AmllPlayerS
     portrait: Float = if (style.vertical) 1f else 0f,
     onToggleTime: (() -> Unit)? = null,
     quality: OriginalAudioQuality? = null,
+    sunlit: SunlitLayout? = null,
     info: @Composable () -> Unit) {
     val readPlayback by rememberUpdatedState(onPlayback)
     val original = options.original
@@ -95,13 +96,13 @@ internal fun PlayerControls(presentation: LyricsPresentation, style: AmllPlayerS
     val enabled = presentation.trackKey.isNotBlank()
     val transportEnabled = enabled && presentation.transportAvailable
     BoxWithConstraints(modifier) {
-        val buttonSize = if (original != null && style.vertical) minOf(maxWidth.value / 3f, style.height * .1f).dp
-            else minOf(maxWidth.value / 5f, lerp(style.coverSize * .18f, style.portraitButton, portrait)).dp
+        val baseSize = if (original != null && style.vertical) minOf(maxWidth.value / 3f, style.height * .1f)
+            else minOf(maxWidth.value / 5f, lerp(style.coverSize * .18f, style.portraitButton, portrait))
+        val buttonSize = (sunlit?.button ?: baseSize).dp
         val skipIcon = lerp(32f * style.mediaScale, if (style.width <= 480) 64f else 80f, portrait)
         val playIcon = lerp(38f * style.playScale, if (style.width <= 480) 47.5f else 66.5f, portrait)
         val sideIconSize = (buttonSize.value * .66f).coerceIn(32f, 56f)
-        Column(Modifier.fillMaxSize(), verticalArrangement = Arrangement.SpaceBetween) {
-            info()
+        val timeline: @Composable () -> Unit = {
             Column {
                 key(presentation.trackKey, duration) {
                     PlayerSlider(progress, enabled && duration > 0, "播放进度", options.reducedMotion,
@@ -134,6 +135,8 @@ internal fun PlayerControls(presentation: LyricsPresentation, style: AmllPlayerS
                         Modifier.clickable(onClick = onToggleTime ?: { ordinaryRemaining = !ordinaryRemaining }))
                 }
             }
+        }
+        val transport: @Composable () -> Unit = {
             if (original != null) {
                 OriginalTransport(original, style.vertical, buttonSize.value, playIcon, skipIcon, spectrum,
                     playback.playing == true, transportEnabled, onTransport, mode) { next ->
@@ -157,6 +160,8 @@ internal fun PlayerControls(presentation: LyricsPresentation, style: AmllPlayerS
                     buttonSize.value, playIcon, skipIcon, onTransport, options.stage) { playback = playback.copy(playing = it) }
                 queue(buttonSize.value, sideIconSize)
             }
+        }
+        val volumeControls: @Composable () -> Unit = {
             if (original?.showVolume != false) volume?.let { reportedVolume ->
                 // Neon already shows the bands around the cover. Dynamic gain still needs its session.
                 val railSpectrum = spectrum.takeIf { style.spectrumVolume }
@@ -193,6 +198,13 @@ internal fun PlayerControls(presentation: LyricsPresentation, style: AmllPlayerS
                     PlayerIcon("icon_speaker_3", null, Modifier.size(24.dp), speakerAlpha)
                 }
             }
+        }
+        if (sunlit != null) sunlit.Controls(info, timeline, transport, volumeControls)
+        else Column(Modifier.fillMaxSize(), verticalArrangement = Arrangement.SpaceBetween) {
+            info()
+            timeline()
+            transport()
+            volumeControls()
         }
     }
 }

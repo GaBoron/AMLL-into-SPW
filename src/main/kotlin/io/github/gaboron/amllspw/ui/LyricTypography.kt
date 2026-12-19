@@ -35,6 +35,7 @@ internal data class LyricTypography(
     val customFont: CustomLyricFont? = null,
     val bundledFamily: FontFamily? = null,
     val letterSpacingEm: Float = 0f,
+    val auxiliarySizeEm: Float = .48f,
 ) {
     fun fontSize(viewportWidthDp: Float): Float =
         fontSizeSp?.toFloat() ?: (viewportWidthDp / 13.5f).coerceIn(24f, 42f)
