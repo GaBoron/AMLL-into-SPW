@@ -99,6 +99,17 @@ val buildEngine = tasks.register<Exec>("buildEngine") {
     environment("CARGO_TARGET_DIR", engine.dir("target").asFile)
     // Let Cargo check its full graph including toolchain and build environment.
 }
+// Keep local builds native-only. The release archive ships both x64 libraries.
+val bundleLinuxX64 = providers.gradleProperty("bundleLinuxX64").isPresent
+if (bundleLinuxX64) {
+    require(nativePlatform == "windows-x64") { "Build the dual-platform plugin on Windows x64" }
+    tasks.register<Exec>("buildLinuxEngine") {
+        dependsOn(buildEngine)
+        workingDir(engine)
+        commandLine("cargo", "zigbuild", "--locked", "--release", "--target", "x86_64-unknown-linux-gnu.2.17")
+        environment("CARGO_TARGET_DIR", engine.dir("target").asFile)
+    }
+}
 tasks.processResources {
     dependsOn(buildEngine)
     exclude("poetry/poems.tsv", "romanization/jyutping.tsv")
@@ -134,6 +145,12 @@ apply(from = "gradle/native-licenses.gradle.kts")
 
 val pluginPackage = tasks.named<Zip>("plugin") {
     dependsOn("rustNotices")
+    if (bundleLinuxX64) {
+        dependsOn("buildLinuxEngine")
+        from(engine.file("target/x86_64-unknown-linux-gnu/release/libamll_core.so")) {
+            into("classes/native/core/linux-x64")
+        }
+    }
     from(layout.buildDirectory.file("generated/notices/rust.zip")) { into("licenses") }
     dependsOn(sourceArchive)
     archiveFileName.set("amll-into-spw-${project.version}.spmod")

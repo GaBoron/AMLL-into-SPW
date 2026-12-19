@@ -6,6 +6,7 @@ import java.util.zip.ZipOutputStream
 // registry. No separate list of transitive dependencies to maintain.
 val engineDir = layout.projectDirectory.dir("native/core")
 val nativeNotices = layout.buildDirectory.file("generated/notices/rust.zip")
+val includeLinux = providers.gradleProperty("bundleLinuxX64").isPresent
 val rustVersion = providers.exec {
     workingDir(engineDir)
     commandLine("rustc", "-vV")
@@ -14,12 +15,15 @@ val metadata = providers.exec {
     workingDir(engineDir)
     val host = rustVersion.get().lineSequence().first { it.startsWith("host: ") }.substringAfter("host: ")
     commandLine("cargo", "metadata", "--locked", "--offline", "--format-version", "1", "--filter-platform", host)
+    if (includeLinux) args("--filter-platform", "x86_64-unknown-linux-gnu")
 }.standardOutput.asText
 
 tasks.register("rustNotices") {
     dependsOn("buildEngine")
+    if (includeLinux) dependsOn("buildLinuxEngine")
     inputs.files(engineDir.file("Cargo.toml"), engineDir.file("Cargo.lock"))
     inputs.property("compiler", rustVersion)
+    inputs.property("bundleLinuxX64", includeLinux)
     outputs.file(nativeNotices)
     doLast {
         val graph = JsonSlurper().parseText(metadata.get()) as Map<*, *>

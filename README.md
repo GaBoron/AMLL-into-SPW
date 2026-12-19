@@ -56,9 +56,11 @@
 
 停用插件后会恢复 SPW 原有歌词界面，并关闭相关接口、清理外部信息。
 
-安装时请选择与 SPW 操作系统和处理器架构一致的插件包。包内含 Rust 核心，使用时无需安装 Rust。
+正式版插件包内含 Windows x64 和 Linux x64 的 Rust 核心，两个平台使用同一个安装包，无需安装 Rust。
 
 从源码构建需要 JDK 25、稳定版 Rust（含 Cargo）和本机 C/C++ 构建工具。Windows 使用 MSVC 工具链。运行 `./gradlew plugin`（Windows 使用 `gradlew.bat plugin`）生成当前平台的 `build/libs/*.spmod`。运行 `./gradlew regressionTest` 可执行 Rust 测试和 JVM 离屏回归。
+
+在 Windows x64 上构建双平台包时，先安装 Zig，运行 `rustup target add x86_64-unknown-linux-gnu` 和 `cargo install cargo-zigbuild --locked`，再运行 `gradlew.bat plugin -PbundleLinuxX64`。使用发行版源码压缩包时，另需按[第三方声明](THIRD_PARTY_NOTICES.md)放回两个平台的 FFmpeg 文件。
 
 ## 🔌 与其他插件互通
 
