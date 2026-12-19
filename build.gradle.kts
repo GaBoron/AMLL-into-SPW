@@ -11,6 +11,11 @@ plugins {
 group = "io.github.gaboron.amllspw"
 val composeDesktop = "org.jetbrains.compose.desktop:desktop:1.13.0-rc01"
 val dependencySources = configurations.create("dependencySources") { isTransitive = false }
+val embeddedAsm = configurations.create("embeddedAsm") {
+    isCanBeConsumed = false
+    isTransitive = false
+}
+configurations.compileOnly { extendsFrom(embeddedAsm) }
 java { toolchain { languageVersion.set(JavaLanguageVersion.of(25)) } }
 kotlin { compilerOptions {
     jvmTarget.set(JvmTarget.JVM_25)
@@ -26,7 +31,7 @@ dependencies {
     compileOnly("io.github.moriafly:salt-ui:3.1.0-alpha02")
     compileOnly("net.java.dev.jna:jna-platform:5.18.1")
     implementation("net.jthink:jaudiotagger:3.0.1")
-    implementation("org.ow2.asm:asm:9.10.1")
+    embeddedAsm("org.ow2.asm:asm:9.10.1")
     implementation("com.atilika.kuromoji:kuromoji-ipadic:0.9.0")
     // Share the host's Compose/Skia runtime; only ship the glass engine and its shape library.
     implementation("io.github.kyant0:backdrop-desktop:2.0.1") { isTransitive = false }
@@ -91,9 +96,14 @@ val sourceArchive = tasks.register<Zip>("sourceArchive") {
     with(readmeFiles)
 }
 
-tasks.named<Zip>("plugin") {
+val pluginPackage = tasks.named<Zip>("plugin") {
     dependsOn(sourceArchive)
     archiveFileName.set("amll-into-spw-${project.version}.spmod")
+    // Startup must discover the host hooks even when SPW cannot load the separate ASM JAR.
+    from(embeddedAsm.elements.map { zipTree(it.single().asFile) }) {
+        into("classes")
+        include("org/objectweb/asm/**")
+    }
     from("LICENSE", "THIRD_PARTY_NOTICES.md")
     with(readmeFiles)
     into("licenses") { from("licenses") }
@@ -115,7 +125,8 @@ configurations.testCompileOnly { extendsFrom(configurations.compileOnly.get()) }
 val regressionTest = tasks.register<JavaExec>("regressionTest") {
     group = "verification"
     description = "Run deterministic regression checks without SPW or network access"
-    dependsOn(tasks.testClasses)
+    dependsOn(tasks.testClasses, pluginPackage)
+    args(pluginPackage.get().archiveFile.get().asFile)
     classpath = sourceSets["test"].runtimeClasspath + sourceSets["main"].compileClasspath
     mainClass.set("io.github.gaboron.amllspw.verify.RegressionChecks")
 }

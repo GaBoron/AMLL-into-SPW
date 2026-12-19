@@ -16,6 +16,7 @@ private fun verifyExternalSources() {
 object RegressionChecks {
     @JvmStatic
     fun main(args: Array<String>) {
+        verifyPluginPackage(args.single())
         verifyDiagnostics()
         verifyExternalSources()
         verifyOriginalPlayer()
