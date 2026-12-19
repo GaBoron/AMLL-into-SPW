@@ -36,19 +36,20 @@ internal class WordHighlightPainter : AutoCloseable {
         val imagePaint = sung.tinted(color)
         val basePaint = if (unsungColor == color) imagePaint else unsung.tinted(unsungColor)
         glowMask.tinted(glowColor)
-        val word = region.word
-        val progress = WordAnimation.progress(word, timeMs)
+        val frame = layout.animation.frame(timeMs)
+        val progress = frame.progress(region.wordIndex)
+        val peakGlow = frame.peakGlow(region.wordIndex)
         val texture = atlas.get(layout, this)
         // Even short emphasized notes must retain a stronger peak than their resting halo.
         val bloomOpacity = when {
             !options.usesColoredInk -> 0f
-            region.animation.peakGlow > 0f -> minOf(BLOOM_OPACITY, region.animation.peakGlow * .2f)
+            peakGlow > 0f -> minOf(BLOOM_OPACITY, peakGlow * .2f)
             else -> BLOOM_OPACITY
         }
         for (glyph in region.glyphs) {
             val rect = glyph.bounds
             val animation = if (options.reducedMotion) WordAnimation.Transform() else
-                region.animation.evaluate(timeMs, glyph.character)
+                frame.transform(region.wordIndex, glyph.character)
             val lift = if (options.scale) animation.liftEm * layout.emPx * highlight else 0f
             val scale = if (options.scale) 1f + (animation.scale - 1f) * highlight else 1f
             val part = region.rects.getOrNull(glyph.part) ?: continue

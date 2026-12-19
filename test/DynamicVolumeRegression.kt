@@ -10,20 +10,12 @@ import androidx.compose.ui.input.pointer.PointerType
 import androidx.compose.ui.semantics.*
 import io.github.gaboron.amllspw.spectrum.BeatGrid
 import io.github.gaboron.amllspw.spectrum.DynamicVolume
-import io.github.gaboron.amllspw.spectrum.nextVolumePercent
 import io.github.gaboron.amllspw.timeline.PlaybackClock
 import io.github.gaboron.amllspw.ui.*
 import java.util.concurrent.atomic.AtomicReference
-import kotlin.math.abs
 import kotlin.math.roundToInt
 
 internal fun verifyDynamicVolume() {
-    for (previous in 0..100) {
-        repeat(100) {
-            val next = nextVolumePercent(previous)
-            check(next in 0..100 && abs(next - previous) >= 20)
-        }
-    }
     var position = 0L
     var generation = 0L
     var stored = .12f

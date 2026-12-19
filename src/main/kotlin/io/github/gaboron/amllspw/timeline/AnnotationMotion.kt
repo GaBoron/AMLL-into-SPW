@@ -2,17 +2,28 @@ package io.github.gaboron.amllspw.timeline
 
 import io.github.gaboron.amllspw.lyrics.LyricWord
 
-/** A measured slice of an existing word, without creating any annotation timestamps. */
 internal data class AnnotationTimingPart(val word: LyricWord, val from: Float, val to: Float, val weight: Float)
 
-/** Romanization shares the source word's mask and container float, as in upstream AMLL. */
-internal class AnnotationMotion(private val parts: List<AnnotationTimingPart>, private val background: Boolean) {
-    fun progress(timeMs: Long): Float = parts.sumOf { part ->
-        val progress = WordAnimation.progress(part.word, timeMs)
-        (((progress - part.from) / (part.to - part.from).coerceAtLeast(.0001f)).coerceIn(0f, 1f) * part.weight).toDouble()
-    }.toFloat().coerceIn(0f, 1f)
-
-    fun floatLift(timeMs: Long): Float = parts.sumOf { part ->
-        (WordAnimation.floatLift(part.word, timeMs, background) * part.weight).toDouble()
-    }.toFloat()
+internal class AnnotationMotion(parts: List<AnnotationTimingPart>, private val background: Boolean) {
+    private val input = LongArray(parts.size * 6).apply {
+        parts.forEachIndexed { i, part ->
+            this[i * 6] = part.word.startMs
+            this[i * 6 + 1] = part.word.endMs
+            this[i * 6 + 2] = if (part.word.timed) 1 else 0
+            this[i * 6 + 3] = part.from.toBits().toLong()
+            this[i * 6 + 4] = part.to.toBits().toLong()
+            this[i * 6 + 5] = part.weight.toBits().toLong()
+        }
+    }
+    private var stamp = Long.MIN_VALUE
+    private var bits = 0L
+    private fun frame(time: Long): Long {
+        if (stamp != time) {
+            bits = NativeTime.annotation(input, time, background)
+            stamp = time
+        }
+        return bits
+    }
+    fun progress(timeMs: Long) = Float.fromBits((frame(timeMs) ushr 32).toInt())
+    fun floatLift(timeMs: Long) = Float.fromBits(frame(timeMs).toInt())
 }

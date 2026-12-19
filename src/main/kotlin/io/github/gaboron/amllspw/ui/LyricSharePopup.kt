@@ -30,7 +30,6 @@ import androidx.compose.ui.window.Popup
 import androidx.compose.ui.window.PopupPositionProvider
 import androidx.compose.ui.window.PopupProperties
 import io.github.gaboron.amllspw.lyrics.LyricLine
-import io.github.gaboron.amllspw.lyrics.displayTranslation
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.awaitCancellation
@@ -66,8 +65,13 @@ internal fun LyricSharePopup(song: LyricsPresentation, language: String, dismiss
 @Composable
 private fun LyricSharePanel(song: LyricsPresentation, language: String, dismiss: () -> Unit,
     copyText: suspend (String) -> Unit, copyImage: suspend (ImageBitmap) -> Unit) {
-    val lines = remember(song.document) { song.document.lines.filter { it.text.isNotBlank() } }
-    val translated = remember(lines, language) { lines.any { it.displayTranslation(language).isNotBlank() } }
+    val indices = remember(song.document) { song.document.lines.indices.filter { song.document.lines[it].text.isNotBlank() } }
+    val lines = remember(indices, song.document) { indices.map(song.document.lines::get) }
+    val translations = remember(song.document, language) {
+        val display = song.document.displayLines(language)
+        indices.map { display[it].translation }
+    }
+    val translated = remember(translations) { translations.any { it.isNotBlank() } }
     var selected by remember(lines) { mutableStateOf(emptySet<Int>()) }
     var translate by remember(lines) { mutableStateOf(false) }
     var preview by remember { mutableStateOf(false) }
@@ -152,7 +156,7 @@ private fun LyricSharePanel(song: LyricsPresentation, language: String, dismiss:
                             LazyColumn(Modifier.fillMaxSize().padding(end = 10.dp), state = scroll,
                                 verticalArrangement = Arrangement.spacedBy(3.dp)) {
                                 itemsIndexed(lines) { index, line ->
-                                    val translation = if (translate) line.displayTranslation(language) else ""
+                                    val translation = if (translate) translations[index] else ""
                                     ShareRow(line, index in selected, translation, !copying) {
                                         selected = if (it) selected + index else selected - index
                                     }

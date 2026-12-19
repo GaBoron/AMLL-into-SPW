@@ -1,5 +1,6 @@
 package io.github.gaboron.amllspw.host
 
+import io.github.gaboron.amllspw.cover.NativeCover
 import java.util.concurrent.ArrayBlockingQueue
 import java.util.concurrent.CompletableFuture
 import java.util.concurrent.FutureTask
@@ -7,7 +8,7 @@ import java.util.concurrent.ThreadPoolExecutor
 import java.util.concurrent.TimeUnit
 
 /** One artwork read and one replaceable pending request keep network IO off lyric timing. */
-internal class ExternalArtworkLoader(private val read: (String) -> ByteArray? = ::readExternalArtwork) : AutoCloseable {
+internal class ExternalArtworkLoader(private val read: (String) -> ByteArray? = NativeCover::fetchArtwork) : AutoCloseable {
     private class Request(val key: String, val result: CompletableFuture<ByteArray?> = CompletableFuture()) {
         lateinit var task: FutureTask<Unit>
     }

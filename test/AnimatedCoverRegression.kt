@@ -7,6 +7,7 @@ import androidx.compose.ui.ImageComposeScene
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.asSkiaBitmap
+import androidx.compose.ui.graphics.toComposeImageBitmap
 import androidx.compose.ui.unit.dp
 import io.github.gaboron.amllspw.cover.CoverFfmpeg
 import io.github.gaboron.amllspw.cover.AnimatedCoverSource
@@ -196,21 +197,15 @@ private fun verifyCoverHandoff() {
 }
 
 private fun coverFrame(argb: Int, height: Int = 20, width: Int = 32): ImageBitmap {
-    val header = "P7\nWIDTH $width\nHEIGHT $height\nDEPTH 4\nMAXVAL 255\nTUPLTYPE RGB_ALPHA\nENDHDR\n".toByteArray()
     val rgba = byteArrayOf((argb shr 16).toByte(), (argb shr 8).toByte(), argb.toByte(), (argb ushr 24).toByte())
     val pixels = ByteArray(width * height * 4) { rgba[it % 4] }
-    val reader = CoverVideoDecoder.FrameReader()
-    return (header + pixels + header + ByteArray(pixels.size)).inputStream().buffered().use { input ->
-        checkNotNull(reader.readFrame(input)).also {
-            checkNotNull(reader.readFrame(input))
-            check(it.width == width && it.height == height && reader.readFrame(input) == null)
-        }
-    }
+    val info = org.jetbrains.skia.ImageInfo(width, height, org.jetbrains.skia.ColorType.RGBA_8888,
+        org.jetbrains.skia.ColorAlphaType.UNPREMUL)
+    return org.jetbrains.skia.Image.makeRaster(info, pixels, width * 4).use { it.toComposeImageBitmap() }
 }
 
 /** Optional native smoke check on a short red-to-blue H.264 fixture named 封面.test.cover.MP4. */
 private fun verifyBundledCoverDecoder(directory: String) {
-    val reader = CoverVideoDecoder.FrameReader()
     val audio = Path.of(directory).resolve("封面.test.flac")
     val cover = CoverVideo.sidecars(audio).first()
     check(cover.path.fileName.toString() == "封面.test.cover.MP4")
@@ -250,26 +245,24 @@ private fun verifyBundledCoverDecoder(directory: String) {
     }
     val executable = checkNotNull(CoverFfmpeg.executable)
     CoverVideoDecoder().use { decoder ->
-        checkNotNull(decoder.start(executable, cover, still = true)).use { stream ->
-            val first = checkNotNull(reader.readFrame(stream))
-            check(first.width == 96 && first.height == 144 && first.isRed())
-            check(reader.readFrame(stream) == null)
-        }
+        check(decoder.start(executable, cover, still = true))
+        val first = checkNotNull(decoder.readFrame())
+        check(first.width == 96 && first.height == 144 && first.isRed())
+        check(decoder.readFrame() == null)
     }
     CoverVideoDecoder().use { decoder ->
-        checkNotNull(decoder.start(executable, cover, still = false)).use { stream ->
-            check(checkNotNull(reader.readFrame(stream)).isRed())
-            var blueSeen = false
-            repeat(64) {
-                val red = checkNotNull(reader.readFrame(stream)).isRed()
-                if (!red) blueSeen = true
-                if (red && blueSeen) {
-                    println("Animated cover native smoke: sidecar selection, JMX lifecycle, still frame, aspect ratio and loop passed")
-                    return
-                }
+        check(decoder.start(executable, cover, still = false))
+        check(checkNotNull(decoder.readFrame()).isRed())
+        var blueSeen = false
+        repeat(64) {
+            val red = checkNotNull(decoder.readFrame()).isRed()
+            if (!red) blueSeen = true
+            if (red && blueSeen) {
+                println("Animated cover native smoke: sidecar selection, JMX lifecycle, still frame, aspect ratio and loop passed")
+                return
             }
-            error("The cover did not loop back to the red frame")
         }
+        error("The cover did not loop back to the red frame")
     }
 }
 

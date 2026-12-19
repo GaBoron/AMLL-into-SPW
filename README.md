@@ -56,7 +56,9 @@
 
 停用插件后会恢复 SPW 原有歌词界面，并关闭相关接口、清理外部信息。
 
-如需从源码构建，使用 JDK 25 运行 `./gradlew plugin`（Windows 使用 `gradlew.bat plugin`），再导入 `build/libs/` 中的 `.spmod`。
+安装时请选择与 SPW 操作系统和处理器架构一致的插件包。包内含 Rust 核心，使用时无需安装 Rust。
+
+从源码构建需要 JDK 25、稳定版 Rust（含 Cargo）和本机 C/C++ 构建工具。Windows 使用 MSVC 工具链。运行 `./gradlew plugin`（Windows 使用 `gradlew.bat plugin`）生成当前平台的 `build/libs/*.spmod`。运行 `./gradlew regressionTest` 可执行 Rust 测试和 JVM 离屏回归。
 
 ## 🔌 与其他插件互通
 

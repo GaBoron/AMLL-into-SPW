@@ -8,3 +8,4 @@ build/
 local.properties
 /AGENTS.md
 .vscode/
+/native/core/target/

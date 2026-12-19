@@ -1,29 +1,27 @@
 package io.github.gaboron.amllspw.poetry
 
-import kotlin.random.Random
+import com.google.gson.Gson
+import io.github.gaboron.amllspw.core.NativeHandle
+import io.github.gaboron.amllspw.core.NativeCore
 
-/** Owned by the lyric IO worker. Reopening the player and lyric/palette updates retain the poem. */
-internal class TrackPoems(private val catalog: List<Poem>, private val random: Random = Random.Default) {
-    private val selections = LinkedHashMap<String, Poem>(64, .75f, true)
-    private var previous: Poem? = null
+internal data class Poem(val title: String, val author: String, val collection: String, val paragraphs: List<String>) {
+    val text: String get() = paragraphs.joinToString("\n")
+}
 
-    init { require(catalog.isNotEmpty()) }
+private object NativePoetry {
+    init { NativeCore.load() }
+    external fun create(): Long
+    external fun release(id: Long)
+    external fun select(id: Long, key: String, next: Boolean): String
+}
 
-    fun forTrack(trackKey: String): Poem = selections[trackKey] ?: choose(previous).also {
-        selections[trackKey] = it
-        previous = it
-        if (selections.size > 64) selections.remove(selections.keys.first())
+internal class TrackPoems : AutoCloseable {
+    private val session = NativeHandle(NativePoetry.create(), NativePoetry::release)
+    private val gson = Gson()
+    private fun select(key: String, next: Boolean) = session.access { id ->
+        gson.fromJson(NativePoetry.select(id, key, next), Poem::class.java)
     }
-
-    fun next(trackKey: String): Poem = choose(selections[trackKey]).also {
-        selections[trackKey] = it
-        previous = it
-    }
-
-    private fun choose(excluded: Poem?): Poem {
-        val excludedIndex = catalog.indexOf(excluded)
-        if (catalog.size == 1) return catalog.single()
-        val index = random.nextInt(catalog.size - if (excludedIndex >= 0) 1 else 0)
-        return catalog[if (excludedIndex >= 0 && index >= excludedIndex) index + 1 else index]
-    }
+    fun forTrack(trackKey: String) = select(trackKey, false)
+    fun next(trackKey: String) = select(trackKey, true)
+    override fun close() = session.close()
 }

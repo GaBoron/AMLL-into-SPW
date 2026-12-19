@@ -22,8 +22,11 @@ import com.kyant.backdrop.drawBackdrop
 import io.github.gaboron.amllspw.lyrics.LyricDocument
 import io.github.gaboron.amllspw.lyrics.LyricLine
 import io.github.gaboron.amllspw.lyrics.LyricWord
+import io.github.gaboron.amllspw.ui.CustomLyricFontLoader
 import io.github.gaboron.amllspw.ui.LocalPlayerColor
+import io.github.gaboron.amllspw.ui.LyricBlurComposite
 import io.github.gaboron.amllspw.ui.LyricFontWeight
+import io.github.gaboron.amllspw.ui.LyricGaussianBlur
 import io.github.gaboron.amllspw.ui.LyricTypography
 import io.github.gaboron.amllspw.ui.LyricsPresentation
 import io.github.gaboron.amllspw.ui.NativeLyricsSurface
@@ -33,6 +36,9 @@ import io.github.gaboron.amllspw.ui.playerGlassBackdrop
 import io.github.gaboron.amllspw.ui.warmPlayerGlass
 import io.github.gaboron.amllspw.ui.warmPlayerWindow
 import org.jetbrains.skia.Bitmap
+import java.nio.ByteBuffer
+import java.nio.ByteOrder
+import java.nio.file.Path
 
 internal fun verifyPlayerFirstRender() {
     verifyLyricReflow()
@@ -41,7 +47,52 @@ internal fun verifyPlayerFirstRender() {
     warmPlayerGlass()
     verifyFirstLyricsAndIcons()
     verifyLiveGlassBackdrop()
+    verifyCustomFontSelection()
+    verifyBlurMask()
     println("Player first render: background lyric layout, rainbow motion, shared SVG tint and live backdrop passed")
+}
+
+private fun verifyBlurMask() {
+    val mask = ByteArray(33 * 25)
+    mask[12 * 33 + 16] = -1
+    val request = LyricBlurComposite.Request(mask, 33, 25, 1.5f, -1, 0, 0)
+    LyricGaussianBlur().use { kernel ->
+        val bytes = kernel.rgba(mask, request)
+        check(bytes.size == request.bytes)
+        val samples = ByteBuffer.wrap(bytes).order(ByteOrder.nativeOrder())
+        fun at(x: Int, y: Int): Float {
+            val offset = (y * 33 + x) * 8
+            val alpha = samples.getShort(offset + 6)
+            for (i in 0..4 step 2) check(samples.getShort(offset + i) == alpha)
+            return java.lang.Float.float16ToFloat(alpha)
+        }
+        check(at(16, 12) > at(15, 12) && at(15, 12) > 0f)
+        check(at(15, 12) == at(17, 12) && at(15, 12) == at(16, 13))
+        val energy = (0 until 25).sumOf { y -> (0 until 33).sumOf { x -> at(x, y).toDouble() } }
+        check(energy in .999..1.001)
+        val reduced = request.copy(radius = 9f)
+        check(kernel.rgba(mask, reduced).size == reduced.bytes)
+        kernel.clear()
+        check(kernel.rgba(ByteArray(mask.size), request).all { it == 0.toByte() })
+    }
+}
+
+private fun verifyCustomFontSelection() {
+    // Gradle exposes the bundled variable font as a regular file during regression checks.
+    val fixture = checkNotNull(CustomLyricFontLoader::class.java.getResource("/fonts/SourceHanSansSC-VF.ttf"))
+    val path = Path.of(fixture.toURI())
+    CustomLyricFontLoader().use { loader ->
+        val light = loader.load(path, LyricFontWeight.EXTRA_LIGHT)
+        check(light.weight.weight == 250 && light.name.isNotBlank())
+        check(loader.load(path, LyricFontWeight.EXTRA_LIGHT) === light)
+        check(loader.fontName(path, LyricFontWeight.BOLD) == light.name)
+        val bold = loader.load(path, LyricFontWeight.BOLD)
+        check(bold.weight.weight == 700 && bold !== light)
+        check(runCatching { loader.load(path.resolveSibling("bad.txt"), LyricFontWeight.BOLD) }.isFailure)
+        check(loader.load(path, LyricFontWeight.BOLD) === bold)
+        loader.clear()
+        check(loader.load(path, LyricFontWeight.BOLD) !== bold)
+    }
 }
 
 @OptIn(ExperimentalComposeUiApi::class)

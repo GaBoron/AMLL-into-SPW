@@ -1,0 +1,53 @@
+package io.github.gaboron.amllspw.verify
+
+import io.github.gaboron.amllspw.host.HostLyricsAdapter
+import io.github.gaboron.amllspw.lyrics.*
+
+internal fun verifyLyricEngine() {
+    val reader = TtmlReader()
+    val raw = """
+        <tt xmlns="http://www.w3.org/ns/ttml" xmlns:ttm="http://www.w3.org/ns/ttml#metadata"
+            xmlns:itunes="urn:itunes" xml:lang="ja" itunes:timing="Word">
+          <head><metadata>
+            <ttm:agent xml:id="a"><ttm:name>一</ttm:name></ttm:agent>
+            <translation xml:lang="zh-Hans"><text for="key">译文<span ttm:role="x-bg">和声</span></text></translation>
+          </metadata></head>
+          <body><div><p itunes:key="key" ttm:agent="a" begin="1" end="2"><span begin="1" end="2">🎵歌</span><span ttm:role="x-bg" ttm:agent="b" begin="1.5" end="3">(声)</span><span ttm:role="x-translation" xml:lang="en">Song</span><span ttm:role="x-roman"><span begin="1" end="2">uta</span></span></p></div></body>
+        </tt>
+    """.trimIndent()
+    val doc = checkNotNull(reader.read(raw))
+    check(TtmlWriter.write(doc) == raw && doc.durationMs == 3000L)
+    check(doc.metadata == listOf(LyricMetadata("language", listOf("ja")), LyricMetadata("agent:a", listOf("一"))))
+    check(doc.lines.size == 2)
+    val (main, backing) = doc.lines
+    check(main.text == "🎵歌" && main.translation == "译文" && doc.displayLines("en-GB").first().translation == "Song")
+    check(doc.displayLines("fr").first().translation.isEmpty() && doc.plainText(true) == "🎵歌\n译文\n声\n和声")
+    check(backing.duet && backing.background && backing.group == main.group && backing.endMs == 3000L)
+    val display = doc.displayLines()
+    check(doc.displayLines() === display)
+    check(display.first().ruby.single().let { it.start == 0 && it.end == 3 && it.text == "uta" })
+    val relative = checkNotNull(reader.read(
+        """<tt tickRate="50"><body begin="2s" timeContainer="seq"><p dur="25t">A</p><p dur="15f">B</p></body></tt>"""
+    ))
+    check(relative.lines.map { it.startMs } == listOf(2000L, 2500L) && relative.durationMs == 3000L)
+    check(reader.read("""<!DOCTYPE tt [<!ENTITY leak "test">]><tt><p begin="1">&leak;</p></tt>""") == null)
+    check(reader.read("<tt><p>no timestamps</p></tt>") == null)
+    check(reader.read("""<tt><p begin="NaNs">A</p></tt>""") == null)
+    check(reader.read("""<tt><p begin="2s" end="1s">backwards</p></tt>""") == null)
+    check(reader.read("<tt>" + "<div>".repeat(65) + "<p begin=\"1s\">A</p>" + "</div>".repeat(65) + "</tt>") == null)
+
+    val adapter = HostLyricsAdapter()
+    val source = adapter.fromSpl("[00:01]男：A & B（C）\n[00:03]女：D", 5000)
+    val interpreted = LyricEngine.prepare(source, true, false, false, false, emptyList())
+    check(interpreted.lines.map { it.text } == listOf("A & B", "C", "D"))
+    check(interpreted.lines[1].background && interpreted.lines[2].duet)
+    check(reader.read(TtmlWriter.write(interpreted))?.plainText() == source.plainText())
+    val chinese = adapter.fromSpl("[00:01]🎵你好", 3000)
+    val yue = LyricEngine.prepare(chinese, false, false, true, false, listOf("zh-yue-HK"))
+    check(yue.displayLines().single().ruby.map { it.start to it.text } == listOf(2 to "nei5", 3 to "hou2"))
+    check(LyricEngine.prepare(chinese, false, false, true, false, listOf("cmn")) == chinese)
+    val korean = adapter.fromSpl("[00:01]사랑해", 3000)
+    val ko = LyricEngine.prepare(korean, false, false, false, true, emptyList())
+    check(ko.displayLines().single().ruby.map { it.text } == listOf("sa", "rang", "hae"))
+    println("Lyric engine: TTML, SPL, original text, vocal roles and UTF-16 ruby ranges passed")
+}

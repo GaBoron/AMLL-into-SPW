@@ -28,6 +28,11 @@ jobs:
           java-version: '25'
           cache: gradle
 
-      # The existing suite uses JavaExec, not JUnit discovery.
+      - name: Select stable Rust
+        run: rustup toolchain install stable --profile minimal --no-self-update
+
+      # regressionTest runs Rust unit checks followed by the offscreen SPW bridge suite.
       - name: Run regression checks
+        env:
+          RUSTUP_TOOLCHAIN: stable
         run: .\gradlew.bat --no-daemon --console=plain regressionTest

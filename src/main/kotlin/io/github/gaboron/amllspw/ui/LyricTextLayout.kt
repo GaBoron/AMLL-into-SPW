@@ -11,7 +11,7 @@ import kotlin.math.roundToInt
 
 internal data class GlyphRegion(val bounds: Rect, val part: Int, val character: Int)
 internal data class WordRegion(val word: LyricWord, val rects: List<Rect>, val rightToLeft: Boolean,
-    val glyphs: List<GlyphRegion>, val characters: Int, val animation: WordAnimation.Prepared) {
+    val glyphs: List<GlyphRegion>, val characters: Int, val wordIndex: Int) {
     val partOffsets = FloatArray(rects.size)
     val totalWidth: Float
     init {
@@ -38,6 +38,7 @@ internal data class LineLayout(
     val romanizationFirst: Boolean = false,
     val orbitLetters: OrbitLetters? = null,
 ) {
+    val animation by lazy { WordAnimation(words.map { it.word }, IntArray(words.size) { words[it].characters }, line.background) }
     val baseBands by lazy { measureBaseBands() }
     val alignRight get() = main.layoutInput.style.textAlign == TextAlign.Right
     val sungSweep by lazy { SungSweep(this) }
@@ -79,13 +80,14 @@ internal fun layoutLyrics(document: LyricDocument, measurer: TextMeasurer, width
     checkActive: () -> Unit = {}): List<GroupLayout> {
     var top = 0f
     val hasDuet = document.lines.any { it.duet }
+    val display = document.displayLines(translationLanguage)
     val rowWidth = (width * if (hasDuet) .85f else 1f).roundToInt().coerceAtLeast(1)
     val groups = document.lines.withIndex().groupBy { it.value.group }.values
     return groups.sortedBy { rows -> rows.minOf { it.value.startMs } }.mapIndexed { groupIndex, rows ->
         checkActive()
         val layouts = rows.sortedBy { it.value.background }.map { (index, line) ->
             val size = if (!line.background) fontSize else (fontSize * .7f).coerceAtLeast(if (original) 10f else 0f)
-            val annotations = if (original || romanization) line.rubyAnnotations() else emptyList()
+            val annotations = if (original || romanization) display[index].ruby else emptyList()
             val style = typography.textStyle(size).copy(lineHeight = (size * 1.24f).sp,
                 textAlign = when {
                     centered -> TextAlign.Center
@@ -125,8 +127,7 @@ internal fun layoutLyrics(document: LyricDocument, measurer: TextMeasurer, width
                     GlyphRegion(Rect(box.left, top, box.right, main.getLineBottom(row)), part, character++)
                 }.distinctBy { it.bounds }.toList()
                 offset += word.text.length
-                WordRegion(word, byRow.values.toList(), rtl, glyphs, character,
-                    WordAnimation.Prepared(word, line.background, wordIndex == line.words.lastIndex, character))
+                WordRegion(word, byRow.values.toList(), rtl, glyphs, character, wordIndex)
             }
             val romanLine = line.romanization.takeIf { romanization && (line.annotations.isEmpty() ||
                 line.romanizationSyllables.any { syllable -> line.annotations.none { syllable in it.syllables } }) }.orEmpty()
@@ -137,7 +138,7 @@ internal fun layoutLyrics(document: LyricDocument, measurer: TextMeasurer, width
                 measurer.measure(AnnotatedString(romanLine), auxiliaryStyle, constraints = constraints) else null
             val rubyHeight = upper?.let { it.size.height + 5f } ?: 0f
             val secondary = if (showSecondary) listOf(
-                line.displayTranslation(translationLanguage).takeIf { translation }.orEmpty() to true,
+                display[index].translation.takeIf { translation }.orEmpty() to true,
                 romanLine.takeUnless { line.romanizationAbove }.orEmpty() to false,
             ).filter { it.first.isNotBlank() }.map { (text, isTranslation) ->
                 LyricAuxiliaryText(measurer.measure(AnnotatedString(text), auxiliaryStyle, constraints = constraints), isTranslation)

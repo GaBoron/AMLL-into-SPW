@@ -32,6 +32,6 @@ internal data class LyricsPresentation(
     val poem: Poem? = null,
     val footer: List<FooterContribution> = emptyList(),
 ) {
-    val ttml: String = TtmlWriter.write(document)
+    val ttml: String get() = TtmlWriter.write(document)
     val isInstrumental: Boolean get() = trackKey.isNotEmpty() && !loading && InstrumentalLyrics.matches(document)
 }

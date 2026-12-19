@@ -19,6 +19,7 @@ import io.github.gaboron.amllspw.ui.lyricContextMenuGesture
 import org.jetbrains.skia.Bitmap
 
 internal fun verifyLyricLoop() {
+    verifyNativeTime()
     val document = LyricDocument(listOf(
         LyricLine(500, 1_500, listOf(LyricWord("Alpha", 500, 1_500)), group = 0),
         LyricLine(2_000, 3_000, listOf(LyricWord("Beta", 2_000, 3_000)), duet = true, group = 1),

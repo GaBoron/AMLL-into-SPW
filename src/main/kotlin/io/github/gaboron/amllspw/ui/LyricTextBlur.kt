@@ -223,9 +223,10 @@ internal class LyricTextBlur : AutoCloseable {
     private fun buildComposite(request: LyricBlurComposite.Request): Image {
         val mask = request.owner as Mask
         val image = if (request.radius == 0f) Image.makeRaster(ImageInfo.makeA8(mask.width, mask.height), mask.alpha, mask.width)
-        else gaussian.applyAlpha(mask.alpha, mask.width, mask.height, request.radius).let { sampled ->
-            Image.makeRaster(ImageInfo(sampled.width, sampled.height, org.jetbrains.skia.ColorType.RGBA_F16,
-                org.jetbrains.skia.ColorAlphaType.PREMUL), LyricGaussianBlur.rgba(sampled.alpha), sampled.width * 8)
+        else {
+            val info = ImageInfo(request.sampledWidth, request.sampledHeight, org.jetbrains.skia.ColorType.RGBA_F16,
+                org.jetbrains.skia.ColorAlphaType.PREMUL)
+            Image.makeRaster(info, gaussian.rgba(mask.alpha, request), request.sampledWidth * 8)
         }
         return image.use { composeLyricBlur(request, it) }
     }
@@ -245,6 +246,7 @@ internal class LyricTextBlur : AutoCloseable {
         clear()
         composites.close()
         worker.shutdownNow()
+        gaussian.close()
         blend.close()
         imagePaint.close()
         effects.values.forEach { it.close() }

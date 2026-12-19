@@ -1,29 +1,17 @@
 package io.github.gaboron.amllspw.spectrum
 
+import io.github.gaboron.amllspw.core.NativeHandle
 import io.github.gaboron.amllspw.timeline.PlaybackClock
 import kotlinx.coroutines.*
 import kotlinx.coroutines.flow.MutableStateFlow
-import kotlin.random.Random
 
-private const val MIN_CHANGE = 20
-
-/** Draw uniformly from both allowed intervals, including 0 and 100 at the edges. */
-internal fun nextVolumePercent(previous: Int?): Int {
-    if (previous == null) return Random.nextInt(101)
-    val lowerCount = (previous - MIN_CHANGE + 1).coerceAtLeast(0)
-    val upperStart = previous + MIN_CHANGE
-    val upperCount = (101 - upperStart).coerceAtLeast(0)
-    val index = Random.nextInt(lowerCount + upperCount)
-    return if (index < lowerCount) index else upperStart + index - lowerCount
-}
-
-/** Only the live channel changes. The user's saved volume remains the restore point. */
+/** Serializes SPW writes with ownership changes. Rust owns the beat grid, volume and route. */
 internal class DynamicVolume(
     private val readStored: () -> Float,
     private val playAt: (Float) -> Unit,
     private val openAudio: ((String) -> PluginAudio)? = null,
     private val detectBeats: (String, Long) -> BeatGrid?,
-    private val nextPercent: (Int?) -> Int = ::nextVolumePercent,
+    private val nextPercent: VolumeDraw? = null,
     private val onFailure: (Throwable) -> Unit,
 ) : AutoCloseable {
     private var current: Session? = null
@@ -45,52 +33,30 @@ internal class DynamicVolume(
         current?.close()
     }
 
-    // Decoder reads can finish after page dismissal, track switch or plugin unload.
     inner class Session(
         private val trackKey: String,
         private val playback: () -> PlaybackClock.Sample,
     ) : AutoCloseable {
         val level = MutableStateFlow<Float?>(null)
-        // A session owns one song. A seek can reuse its tempo while a new scan refines the phase.
-        @Volatile private var beats: BeatGrid? = null
+        private val engine = NativeHandle(NativeVolume.create(), NativeVolume::release)
+        private val route = FloatArray(2)
         private val analysisScope = CoroutineScope(Dispatchers.IO)
         private var analysis: Job? = null
-        private var lastScan: PlaybackClock.Sample? = null
         private var player: PcmPlayback? = null
-        private var outputReady = false
-        private var hostMuted = false
-        private var lastStored: Float? = null
-        private var previousPercent: Int? = null
-        private val hostBeats = BeatCursor(1000)
-        private var generation: Long? = null
 
-        private fun nextLevel(): Float {
-            val percent = nextPercent(previousPercent)
-            previousPercent = percent
-            return percent / 100f
-        }
-
-        // Opening a cold device may take longer than the first beat. Keep the
-        // host's current step on handoff instead of drawing twice for one beat.
-        private fun nextAudioLevel(): Float = synchronized(this@DynamicVolume) {
-            if (!outputReady) {
-                outputReady = true
-                level.value ?: nextLevel()
-            } else nextLevel()
+        // A negative command means leave the host untouched. A negative level hides the overlay.
+        private fun publish() {
+            if (route[0] >= 0f) playAt(route[0])
+            level.value = route[1].takeIf { it >= 0f }
         }
 
         internal fun startPlayback() {
             if (openAudio == null || trackKey.isEmpty()) return
-            val output = PcmPlayback(
-                { openAudio(trackKey) }, playback, ::storedVolume, ::routeAudio, ::nextAudioLevel, { beats },
-            ) { error ->
+            val output = PcmPlayback({ openAudio(trackKey) }, this) { error ->
                 synchronized(this@DynamicVolume) {
                     if (current !== this) return@synchronized
                     player = null
-                    if (outputReady) {
-                        hostBeats.reset()
-                        restore(storedVolume())
-                    }
+                    runCatching { detach(closing = false) }.onFailure(onFailure)
                     onFailure(error)
                 }
             }
@@ -98,22 +64,18 @@ internal class DynamicVolume(
             output.start()
         }
 
-        // Keep overlapping windows around the current position. A seek supersedes an unfinished scan.
-        private fun followBeats(sample: PlaybackClock.Sample) {
-            val previous = lastScan
-            if (previous != null && previous.seekGeneration == sample.seekGeneration) {
-                val interval = if (beats?.estimated == false) 6000L else 2000L
-                if (sample.positionMs - previous.positionMs in -500L until interval || analysis?.isActive == true) return
-            }
+        private fun scan(sample: PlaybackClock.Sample) {
             analysis?.cancel()
-            lastScan = sample
             analysis = analysisScope.launch {
                 try {
                     val grid = runInterruptible { detectBeats(trackKey, sample.positionMs) } ?: return@launch
                     synchronized(this@DynamicVolume) {
-                        if (current !== this@Session || lastScan !== sample || !isActive ||
+                        if (current !== this@Session || !isActive ||
                             playback().seekGeneration != sample.seekGeneration) return@synchronized
-                        if (!grid.estimated || beats?.estimated != false) beats = grid
+                        engine.access {
+                            NativeVolume.calibrate(it, sample.positionMs, sample.seekGeneration,
+                                grid.periodMs, grid.firstBeatMs, grid.estimated)
+                        }
                     }
                 } catch (error: Throwable) {
                     if (isActive) onFailure(error)
@@ -121,44 +83,16 @@ internal class DynamicVolume(
             }
         }
 
-        // Mute SPW only after the independent output has decoded its first packet.
-        private fun routeAudio(gain: Float?, stored: Float) = synchronized(this@DynamicVolume) {
-            if (current !== this || player == null) return@synchronized
-            if (gain == null) {
-                restore(stored)
-            } else {
-                if (!hostMuted || stored != lastStored) playAt(0f)
-                hostMuted = true
-                level.value = gain
-            }
-            lastStored = stored
-        }
-
-        /** Use host song time during device preparation and on unsupported output paths. */
         fun tick() = synchronized(this@DynamicVolume) {
             if (current !== this) return@synchronized
             try {
                 val sample = playback()
-                if (sample.playing == true) followBeats(sample)
-                if (player != null && outputReady) return@synchronized
-                val stored = storedVolume()
-                if (generation != sample.seekGeneration || stored == 0f || sample.playing != true) {
-                    hostBeats.reset()
-                    generation = sample.seekGeneration
+                val requested = engine.access {
+                    NativeVolume.tick(it, sample.positionMs, sample.seekGeneration, sample.playing == true,
+                        storedVolume(), analysis?.isActive == true, nextPercent, route)
                 }
-                if (stored == 0f || sample.playing != true) {
-                    restore(stored)
-                    return@synchronized
-                }
-                val previous = level.value
-                if (hostBeats.due(beats, sample.positionMs)) {
-                    val target = nextLevel()
-                    playAt(target)
-                    level.value = target
-                } else if (previous != null && stored != lastStored) {
-                    playAt(previous)
-                }
-                lastStored = stored
+                publish()
+                if (requested) scan(sample)
             } catch (error: Exception) {
                 close()
                 onFailure(error)
@@ -167,11 +101,39 @@ internal class DynamicVolume(
 
         private fun storedVolume() = readStored().takeIf { it.isFinite() }?.coerceIn(0f, 1f) ?: 0f
 
-        private fun restore(stored: Float) {
-            if (level.value == null) return
-            playAt(stored)
-            hostMuted = false
-            level.value = null
+        internal fun canOpen() = playback().playing == true && storedVolume() > 0f
+
+        internal fun attach(audio: PluginAudio): Int? = synchronized(this@DynamicVolume) {
+            if (current !== this) return@synchronized null
+            engine.access { NativeVolume.attach(it, audio.rate, audio.channels) }
+        }
+
+        internal fun poll(audio: PluginAudio, bytes: Int): Long? = synchronized(this@DynamicVolume) {
+            if (current !== this) return@synchronized null
+            val sample = playback()
+            val command = engine.access {
+                NativeVolume.poll(it, sample.positionMs, sample.seekGeneration, sample.playing == true,
+                    storedVolume(), audio.queuedFrames, audio.ready(bytes), System.nanoTime(), route)
+            }
+            if (command == NativeVolume.DISCARD || command >= 0) audio.discard()
+            publish()
+            command
+        }
+
+        internal fun render(samples: FloatArray, count: Int, pcm: ByteArray) = synchronized(this@DynamicVolume) {
+            if (current !== this) return@synchronized false
+            val sample = playback()
+            val ready = engine.access {
+                NativeVolume.render(it, sample.positionMs, sample.seekGeneration, sample.playing == true,
+                    storedVolume(), samples, count, pcm, System.nanoTime(), nextPercent, route)
+            }
+            if (ready) publish()
+            ready
+        }
+
+        private fun detach(closing: Boolean) {
+            engine.access { NativeVolume.detach(it, storedVolume(), closing, route) }
+            publish()
         }
 
         override fun close() {
@@ -179,8 +141,12 @@ internal class DynamicVolume(
                 if (current !== this) return
                 current = null
                 analysisScope.cancel()
-                runCatching { player?.close() }.onFailure(onFailure)
-                if (level.value != null) runCatching { restore(storedVolume()) }.onFailure(onFailure)
+                try {
+                    runCatching { player?.close() }.onFailure(onFailure)
+                    runCatching { detach(closing = true) }.onFailure(onFailure)
+                } finally {
+                    engine.close()
+                }
             }
         }
     }

@@ -2,29 +2,16 @@ package io.github.gaboron.amllspw.host
 
 import io.github.gaboron.amllspw.lyrics.InstrumentalLyrics
 import io.github.gaboron.amllspw.lyrics.LyricDocument
-import java.util.concurrent.TimeUnit
+import io.github.gaboron.amllspw.lyrics.LyricEngine
 
-/** Host reloads can expose temporary empty lyrics or a provider's instrumental placeholder. */
 internal class HostLyricsAvailability {
-    private var missingSinceNanos: Long? = null
-    val awaitingConfirmation: Boolean get() = missingSinceNanos != null
+    private var since = Long.MIN_VALUE
+    val awaitingConfirmation: Boolean get() = since != Long.MIN_VALUE
 
     fun canPublish(document: LyricDocument, alreadyInstrumental: Boolean, nowNanos: Long = System.nanoTime()): Boolean {
-        if (alreadyInstrumental || !InstrumentalLyrics.matches(document)) {
-            reset()
-            return true
-        }
-        val since = missingSinceNanos ?: nowNanos.also { missingSinceNanos = it }
-        if (nowNanos - since < CONFIRMATION_NANOS) return false
-        reset()
-        return true
+        since = LyricEngine.awaitingSince(since, nowNanos, InstrumentalLyrics.matches(document), alreadyInstrumental)
+        return !awaitingConfirmation
     }
 
-    fun reset() {
-        missingSinceNanos = null
-    }
-
-    private companion object {
-        val CONFIRMATION_NANOS = TimeUnit.SECONDS.toNanos(1)
-    }
+    fun reset() { since = Long.MIN_VALUE }
 }

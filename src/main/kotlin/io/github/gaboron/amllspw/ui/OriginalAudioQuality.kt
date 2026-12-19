@@ -22,8 +22,13 @@ import androidx.compose.ui.unit.em
 import androidx.compose.ui.unit.sp
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
-import org.jaudiotagger.audio.AudioFileIO
+import io.github.gaboron.amllspw.core.NativeCore
 import java.nio.file.Path
+
+private object NativeQuality {
+    init { NativeCore.load() }
+    external fun read(path: String): IntArray
+}
 
 internal data class OriginalAudioQuality(val lossless: Boolean, val bits: Int, val hz: Int, val kbps: Long) {
     val label = when {
@@ -44,8 +49,8 @@ internal fun rememberOriginalQuality(audio: Path?): OriginalAudioQuality? {
     if (audio != null) VisiblePlayerEffect(audio) {
         quality = withContext(Dispatchers.IO) {
             runCatching {
-                val header = AudioFileIO.read(audio.toFile()).audioHeader
-                OriginalAudioQuality(header.isLossless, header.bitsPerSample, header.sampleRateAsNumber, header.bitRateAsNumber)
+                val header = NativeQuality.read(audio.toAbsolutePath().toString())
+                OriginalAudioQuality(header[0] != 0, header[1], header[2], header[3].toLong())
             }.getOrNull()
         }
     }

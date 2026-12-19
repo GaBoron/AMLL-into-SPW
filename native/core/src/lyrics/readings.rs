@@ -1,0 +1,121 @@
+use super::{alignment, cantonese, kana, korean, model::*};
+
+#[derive(Clone, Debug, PartialEq)]
+pub struct Reading {
+    pub start: usize,
+    pub end: usize,
+    pub roman: String,
+    pub annotate: bool,
+}
+impl Reading {
+    pub fn new(start: usize, end: usize, roman: impl Into<String>) -> Self {
+        Self {
+            start,
+            end,
+            roman: roman.into(),
+            annotate: true,
+        }
+    }
+    pub fn literal(start: usize, end: usize, text: &str) -> Self {
+        Self {
+            start,
+            end,
+            roman: text.to_owned(),
+            annotate: false,
+        }
+    }
+    pub fn ruby(&self) -> Annotation {
+        Annotation::new(self.start, self.end, &self.roman)
+    }
+}
+pub fn generated(spans: &[Reading]) -> Vec<Annotation> {
+    spans
+        .iter()
+        .filter(|r| r.annotate && !r.roman.trim().is_empty())
+        .map(Reading::ruby)
+        .collect()
+}
+pub fn han(c: char) -> bool {
+    matches!(c,'〇'|'\u{3400}'..='\u{4dbf}'|'\u{4e00}'..='\u{9fff}'|'\u{f900}'..='\u{faff}'|'\u{20000}'..='\u{323af}')
+}
+pub fn hangul(c: char) -> bool {
+    matches!(c,'가'..='힣'|'\u{1100}'..='\u{11ff}'|'\u{3130}'..='\u{318f}')
+}
+pub fn kana(c: char) -> bool {
+    matches!(c,'ぁ'..='ゖ'|'ァ'..='ヺ'|'ｦ'..='ﾝ')
+}
+
+pub fn annotate(
+    doc: &mut Document,
+    japanese: bool,
+    cantonese: bool,
+    korean: bool,
+    languages: &[String],
+) {
+    let tags: Vec<_> = doc
+        .metadata
+        .iter()
+        .filter(|m| m.key == "language")
+        .flat_map(|m| m.values.clone())
+        .collect();
+    let yue = cantonese
+        && cantonese::matches(if languages.is_empty() {
+            &tags
+        } else {
+            languages
+        });
+    let ja = japanese
+        && !yue
+        && (tags.iter().any(|s| {
+            matches!(
+                s.to_lowercase().split(['-', '_']).next(),
+                Some("ja" | "jpn")
+            )
+        }) || doc
+            .lines
+            .iter()
+            .any(|l| l.words.iter().any(|w| w.text.chars().any(kana))));
+    let mut remaining = 32_768;
+    for line in &mut doc.lines {
+        let text = line.text();
+        let ko = text.chars().any(hangul);
+        let kanji = text.chars().any(han);
+        let has_kana = text.chars().any(kana);
+        let jp = ja && !ko && (kanji || has_kana);
+        if jp && !line.romanization.trim().is_empty() {
+            line.romanization_above = true
+        }
+        let size = text.encode_utf16().count();
+        if size == 0 || size > remaining || size > 512 || !line.romanization_syllables.is_empty() {
+            continue;
+        }
+        let supplied = &line.romanization;
+        let extra = if ko && korean {
+            let spans = korean::analyze(&text, true);
+            korean::align(&text, &spans, supplied).unwrap_or_else(|| generated(&spans))
+        } else if yue && kanji && !ko && !has_kana {
+            let spans = cantonese::analyze(&text);
+            cantonese::align(&text, &spans, supplied).unwrap_or_else(|| generated(&spans))
+        } else if jp {
+            let spans = kana::analyze(&text);
+            if supplied.trim().is_empty() {
+                generated(&spans)
+            } else if let Some(result) = alignment::exact(&spans, supplied) {
+                result
+            } else if doc.origin == "HOST" && alignment::phonetic(&spans, supplied, true) {
+                generated(&spans)
+            } else {
+                alignment::partial(&text, &spans, supplied)
+            }
+        } else {
+            continue;
+        };
+        remaining -= size;
+        let existing = line.ruby();
+        line.annotations.extend(
+            extra
+                .into_iter()
+                .filter(|a| !existing.iter().any(|b| a.overlaps(b))),
+        );
+    }
+}

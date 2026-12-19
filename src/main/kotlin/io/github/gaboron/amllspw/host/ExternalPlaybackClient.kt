@@ -6,8 +6,6 @@ import io.github.gaboron.amllspw.spectrum.SpectrumFrame
 import io.github.gaboron.amllspw.ui.PlayerQueue
 import io.github.gaboron.amllspw.ui.PlayerQueueEntry
 import java.lang.management.ManagementFactory
-import java.net.URI
-import java.net.HttpURLConnection
 import javax.management.MBeanServer
 import javax.management.ObjectName
 import javax.management.openmbean.CompositeData
@@ -199,18 +197,3 @@ internal data class ExternalLyrics(val format: String, val content: String, val 
 
 private fun CompositeData.text(key: String): String = if (containsKey(key)) get(key) as? String ?: "" else ""
 private fun CompositeData.number(key: String): Long = if (containsKey(key)) (get(key) as? Number)?.toLong() ?: 0 else 0
-
-/** Artwork IO accepts bounded HTTP(S) responses without following redirects. */
-internal fun readExternalArtwork(url: String): ByteArray? = runCatching {
-    val uri = URI(url)
-    if (uri.scheme !in setOf("http", "https") || uri.host.isNullOrBlank() || uri.userInfo != null) return null
-    val connection = (uri.toURL().openConnection() as HttpURLConnection).apply {
-        connectTimeout = 3_000
-        readTimeout = 4_000
-        instanceFollowRedirects = false
-    }
-    try {
-        if (connection.responseCode !in 200..299 || connection.contentLengthLong > 8_000_000) return null
-        connection.inputStream.use { input -> input.readNBytes(8_000_001).takeIf { it.size <= 8_000_000 } }
-    } finally { connection.disconnect() }
-}.getOrNull()

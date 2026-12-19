@@ -25,6 +25,7 @@ class AmllPlugin(context: PluginContext) : SpwPlugin(context) {
     @Synchronized
     override fun start() {
         if (active != null) return
+        io.github.gaboron.amllspw.core.NativeCore.load()
         AmllLog.start(pluginContext.pluginVersion, pluginContext.spwVersion)
         val started = System.nanoTime()
         try {

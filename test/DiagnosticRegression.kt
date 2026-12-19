@@ -1,7 +1,5 @@
 package io.github.gaboron.amllspw.verify
 
-import com.google.common.jimfs.Configuration
-import com.google.common.jimfs.Jimfs
 import io.github.gaboron.amllspw.diagnostics.DiagnosticFiles
 import io.github.gaboron.amllspw.diagnostics.DiagnosticLog
 import io.github.gaboron.amllspw.diagnostics.NoLogsException
@@ -13,13 +11,15 @@ import java.nio.file.attribute.FileTime
 import java.time.Instant
 import java.time.temporal.ChronoUnit
 import java.util.UUID
-import java.util.concurrent.TimeUnit
 import java.util.zip.ZipInputStream
 
 internal fun verifyDiagnostics() {
     check(Modifier.isStatic(DiagnosticActions::class.java.getMethod("exportLogs").modifiers))
-    Jimfs.newFileSystem(Configuration.windows()).use { fs ->
-        val root = fs.getPath("C:/diagnostics")
+    val output = System.getenv("AMLL_TEST_OUTPUT")?.let(Path::of)
+    val temp = if (output != null) Files.createTempDirectory(output, "logs-")
+        else Files.createTempDirectory("amll-native-log-test-")
+    try {
+        val root = temp.resolve("diagnostics")
         verifyLogLevels(root)
         verifyLogRetention(root.resolve("rotation"))
         val daily = DiagnosticFiles(root.resolve("daily"))
@@ -34,17 +34,21 @@ internal fun verifyDiagnostics() {
         check(readArchive(files.export()) == mapOf("unsaved.log" to "write failed"))
         files.maintain(now = now.plus(8, ChronoUnit.DAYS))
         check(runCatching { files.export() }.exceptionOrNull() is NoLogsException)
-    }
-
-    // One data block is enough for the log but leaves no space to write the archive.
-    val small = Configuration.windows().toBuilder().setBlockSize(4096).setMaxSize(4096).build()
-    Jimfs.newFileSystem(small).use { fs ->
-        val root = fs.getPath("C:/full")
-        val files = DiagnosticFiles(root)
-        files.append("source")
-        check(runCatching { files.export() }.exceptionOrNull() is java.io.IOException)
-        check(Files.list(root.resolve("exports")).use { it.count() } == 0L)
-        check(Files.list(root.resolve("logs")).use { Files.readString(it.findFirst().get()) } == "source")
+        daily.close()
+        files.close()
+        val full = root.resolve("full")
+        DiagnosticFiles(full).use { target ->
+            target.append("source")
+            Files.createDirectories(full)
+            Files.writeString(full.resolve("exports"), "blocked")
+            check(runCatching { target.export() }.isFailure)
+            check(Files.readString(full.resolve("exports")) == "blocked")
+            target.close()
+            check(Files.list(full.resolve("logs")).use { Files.readString(it.findFirst().get()) } == "source")
+        }
+    } finally {
+        // Only the sandbox created by this test. Never walk through symlinks.
+        if (output == null) Files.walk(temp).use { paths -> paths.sorted(Comparator.reverseOrder()).forEach(Files::deleteIfExists) }
     }
     println("Diagnostics: levels, privacy, rotation, ownership, immediate export and storage failures passed")
 }
@@ -66,13 +70,14 @@ private fun verifyLogLevels(root: Path) {
     logger.detail { error("invalid level should reset to normal") }
     val failure = IllegalStateException("secret lyrics", IllegalArgumentException("https://example.org/?token=secret"))
     repeat(3) { logger.error("export-event", failure) }
-    val archive = logger.export().get(5, TimeUnit.SECONDS)
+    val archive = logger.export()
     logger.stop()
     val text = readArchive(archive).values.single()
     check("normal-event" in text && "detail-event" in text && "debug-event" in text && "debug-includes-detail" in text)
     check(text.split("export-event").size == 2 && "IllegalArgumentException" in text && "secret" !in text)
     check("verifyLogLevels" in text)
-    check("日志会话结束" in readArchive(logger.export().get(5, TimeUnit.SECONDS)).values.single())
+    check("日志会话结束" in readArchive(logger.export()).values.single())
+    files.close()
 }
 
 private fun verifyLogRetention(root: Path) {
@@ -85,24 +90,29 @@ private fun verifyLogRetention(root: Path) {
         return Files.setLastModifiedTime(path, FileTime.from(now.minus(days, ChronoUnit.DAYS)))
     }
     val unrelated = Files.writeString(logs.resolve("amll-unrelated.log"), "private")
-    val link = Files.createSymbolicLink(name(), unrelated)
+    val link = runCatching { Files.createSymbolicLink(name(), unrelated) }.getOrElse { failure ->
+        if (failure !is java.nio.file.FileSystemException || !System.getProperty("os.name").startsWith("Windows")) throw failure
+        println("Diagnostics symlink check skipped (Windows link privilege unavailable)")
+        null
+    }
     val directory = Files.createDirectory(name())
     val expired = oldLog(8)
     val recent = oldLog(6)
     files.maintain(now = now)
     check(Files.notExists(expired) && Files.exists(recent))
-    files.append("a".repeat(DiagnosticFiles.MAX_BYTES))
+    files.append("a".repeat((2 * 1024 * 1024)))
     files.append("rotated")
     val archive = files.export()
     val contents = readArchive(archive)
     check(contents.size == 3 && "rotated" in contents.values && "private" !in contents.values)
-    check(contents.values.maxOf { it.length } == DiagnosticFiles.MAX_BYTES)
+    check(contents.values.maxOf { it.length } == (2 * 1024 * 1024))
     repeat(8) { oldLog(2) }
     files.maintain()
-    check(Files.notExists(recent) && Files.list(logs).use { it.count() } == 8L + 3)
+    check(Files.notExists(recent) && Files.list(logs).use { it.count() } == 8L + if (link == null) 2 else 3)
     files.maintain(now = now.plus(10, ChronoUnit.DAYS))
-    check(Files.list(logs).use { it.toList().toSet() } == setOf(link, directory, unrelated))
+    check(Files.list(logs).use { it.toList().toSet() } == setOfNotNull(link, directory, unrelated))
     check(Files.readString(unrelated) == "private" && Files.exists(archive))
+    files.close()
 }
 
 private fun readArchive(path: Path): Map<String, String> = ZipInputStream(Files.newInputStream(path)).use { zip ->

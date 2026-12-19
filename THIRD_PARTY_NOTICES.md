@@ -25,7 +25,7 @@
 ### 菜单与色彩
 
 - **Prism UI**（chen08209，GPL-3.0）提供菜单材质、轮廓、交互与动效的适配来源。`PlayerGlass*.kt` 中的相关部分保留上游许可，见 [GPLv3 全文](licenses/GPL-3.0.txt)。对应源码见 [`liquid_glass.dart`](https://github.com/chen08209/prism_ui/blob/63450c0ac0e8e1b2c0f3ed4ad7926dc94e083185/lib/liquid_glass.dart)、[`goo.dart`](https://github.com/chen08209/prism_ui/blob/63450c0ac0e8e1b2c0f3ed4ad7926dc94e083185/lib/goo.dart)、[`popup.dart`](https://github.com/chen08209/prism_ui/blob/63450c0ac0e8e1b2c0f3ed4ad7926dc94e083185/lib/popup.dart)、[`navigation_dock.dart`](https://github.com/chen08209/prism_ui/blob/63450c0ac0e8e1b2c0f3ed4ad7926dc94e083185/lib/navigation_dock.dart) 和 [`press_region.dart`](https://github.com/chen08209/prism_ui/blob/63450c0ac0e8e1b2c0f3ed4ad7926dc94e083185/lib/press_region.dart)。
-- **SPW Island**（GaBoron，GPL-3.0-only）是 `CoverLyricColor.kt` 中主色系取色算法的来源。本项目改用 Oklab 色彩空间并限制取样范围，参见 [GPLv3 全文](licenses/GPL-3.0.txt)与[上游取色实现](https://github.com/GaBoron/SPW-island/blob/8ad331daaf1fb6217cdbe0337e34fa3e8db8dd61/src/main/kotlin/io/github/gaboron/spwisland/platform/CoverColorExtractor.kt)。
+- **SPW Island**（GaBoron，GPL-3.0-only）是 [封面主色提取](native/core/src/cover/accent.rs)算法的来源。本项目改用 Oklab 色彩空间并限制取样范围，参见 [GPLv3 全文](licenses/GPL-3.0.txt)与[上游取色实现](https://github.com/GaBoron/SPW-island/blob/8ad331daaf1fb6217cdbe0337e34fa3e8db8dd61/src/main/kotlin/io/github/gaboron/spwisland/platform/CoverColorExtractor.kt)。
 - **Oklab**（Björn Ottosson，MIT）提供封面取色、歌词与光晕配色使用的 sRGB 转换矩阵。Copyright (c) 2020 Björn Ottosson。见 [MIT 许可](licenses/Oklab-MIT.txt)与[上游算法](https://bottosson.github.io/posts/oklab/)。
 
 ### 视觉参考
@@ -38,18 +38,20 @@
 
 ### 运行库
 
-ASM 随插件分发在 `classes/org/objectweb/asm/`，其余运行库以独立 JAR 分发在 `lib/`。
+ASM 位于 `classes/org/objectweb/asm/`，Gson 位于 `classes/com/google/gson/`。下表其余 JVM 运行库以独立 JAR 分发在 `lib/`。
 
 | 组件 | 用途 | 许可证 |
 | --- | --- | --- |
-| [Jaudiotagger 3.0.1](https://bitbucket.org/ijabz/jaudiotagger) | 读取音频标签与内嵌歌词 | [LGPL-2.1-or-later](licenses/LGPL-2.1.txt) |
+| [Gson 2.13.2](https://github.com/google/gson) | 歌词文档和诗词数据交换 | [Apache-2.0](licenses/Apache-2.0.txt) |
 | [ASM 9.10.1](https://asm.ow2.io/) | 读取宿主字节码 | [BSD-3-Clause](licenses/ASM.txt) |
-| [Kuromoji Core 0.9.0](https://github.com/atilika/kuromoji) | 日语形态分析引擎，由 IPADIC 引入 | [Apache-2.0](licenses/Apache-2.0.txt) |
-| [Kuromoji IPADIC 0.9.0](https://github.com/atilika/kuromoji) | 日语分词与读音词典 | [Apache-2.0](licenses/Apache-2.0.txt) 与 [NAIST / ICOT 词典条款](licenses/Kuromoji-IPADIC-NOTICE.txt) |
 | [Backdrop Desktop 2.0.1](https://github.com/Kyant0/AndroidLiquidGlass)（Kyant） | 菜单液态玻璃渲染 | [Apache-2.0](licenses/Apache-2.0.txt) |
 | [Shapes Desktop 1.2.1](https://github.com/Kyant0/Shapes)（Kyant） | 菜单形状 | [Apache-2.0](licenses/Apache-2.0.txt) |
 
-`source/` 包含本项目源码及 Jaudiotagger、Backdrop Desktop 和 Shapes Desktop 的对应版本源码 JAR。Jaudiotagger 以未修改的 JAR 分发，可以替换为接口兼容的修改版。
+`source/` 包含本项目源码及 Backdrop Desktop 和 Shapes Desktop 的对应版本源码 JAR。
+
+Rust 核心位于 `classes/native/core/`。插件的 `licenses/rust.zip` 按构建目标收录依赖清单、版本、来源及各 crate 随附的许可和声明。可在 [Cargo.toml](native/core/Cargo.toml) 查看直接依赖，在 [Cargo.lock](native/core/Cargo.lock) 查看锁定版本。
+
+日语分词使用 [mecab_rs](https://crates.io/crates/mecab_rs) 和 [mecab_dict_ipadic](https://crates.io/crates/mecab_dict_ipadic) 内置的 IPADIC 词典。词典的作者和 NAIST 许可见 `licenses/rust.zip` 内 `mecab_dict_ipadic-0.1.1/licenses/` 下的 `AUTHORS` 和 `COPYING`。
 
 SPW 提供 [Workshop API 0.1.0-dev24](https://github.com/Moriafly/spw-workshop-api/tree/0.1.0-dev24)、PF4J、Kotlin 标准库、Compose Desktop、Skia 和 [Salt UI 3.1.0-alpha02](https://github.com/Moriafly/SaltUI/tree/3.1.0-alpha02)。源码归档附带 [Gradle Wrapper](https://docs.gradle.org/current/userguide/gradle_wrapper.html)，适用 [Apache-2.0](licenses/Apache-2.0.txt)。
 

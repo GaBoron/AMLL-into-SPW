@@ -10,6 +10,11 @@ plugins {
 
 group = "io.github.gaboron.amllspw"
 val composeDesktop = "org.jetbrains.compose.desktop:desktop:1.13.0-rc01"
+val embeddedGson = configurations.create("embeddedGson") {
+    isCanBeConsumed = false
+    isTransitive = false
+}
+configurations.compileOnly { extendsFrom(embeddedGson) }
 val dependencySources = configurations.create("dependencySources") { isTransitive = false }
 val embeddedAsm = configurations.create("embeddedAsm") {
     isCanBeConsumed = false
@@ -30,13 +35,11 @@ dependencies {
     compileOnly(composeDesktop)
     compileOnly("io.github.moriafly:salt-ui:3.1.0-alpha02")
     compileOnly("net.java.dev.jna:jna-platform:5.18.1")
-    implementation("net.jthink:jaudiotagger:3.0.1")
+    embeddedGson("com.google.code.gson:gson:2.13.2")
     embeddedAsm("org.ow2.asm:asm:9.10.1")
-    implementation("com.atilika.kuromoji:kuromoji-ipadic:0.9.0")
     // Share the host's Compose/Skia runtime; only ship the glass engine and its shape library.
     implementation("io.github.kyant0:backdrop-desktop:2.0.1") { isTransitive = false }
     implementation("io.github.kyant0:shapes-desktop:1.2.1") { isTransitive = false }
-    dependencySources("net.jthink:jaudiotagger:3.0.1:sources")
     dependencySources("io.github.kyant0:backdrop-desktop:2.0.1:sources")
     dependencySources("io.github.kyant0:shapes-desktop:1.2.1:sources")
 }
@@ -79,6 +82,33 @@ val readmeFiles = copySpec {
     from("site/assets/logo.svg") { into("site/assets") }
 }
 
+val engine = layout.projectDirectory.dir("native/core")
+val nativePlatform = when {
+    System.getProperty("os.name").startsWith("Windows") -> "windows"
+    System.getProperty("os.name") == "Linux" -> "linux"
+    else -> error("Unsupported SPW platform")
+} + "-" + when (System.getProperty("os.arch")) {
+    "amd64", "x86_64" -> "x64"
+    "aarch64", "arm64" -> "arm64"
+    else -> error("Unsupported SPW architecture")
+}
+val engineLibrary = engine.file("target/release/" + System.mapLibraryName("amll_core"))
+val buildEngine = tasks.register<Exec>("buildEngine") {
+    workingDir(engine)
+    commandLine("cargo", "build", "--locked", "--release")
+    environment("CARGO_TARGET_DIR", engine.dir("target").asFile)
+    // Let Cargo check its full graph including toolchain and build environment.
+}
+tasks.processResources {
+    dependsOn(buildEngine)
+    exclude("poetry/poems.tsv", "romanization/jyutping.tsv")
+    from(engineLibrary) { into("native/core/$nativePlatform") }
+    // The Workshop class loader can expose only classes/ during initialization.
+    from(embeddedGson.elements.map { files -> files.map { zipTree(it.asFile) } }) {
+        include("com/google/gson/**/*.class")
+    }
+}
+
 val sourceArchive = tasks.register<Zip>("sourceArchive") {
     archiveFileName.set("amll-into-spw-${project.version}-source.zip")
     destinationDirectory.set(layout.buildDirectory.dir("distributions"))
@@ -90,13 +120,21 @@ val sourceArchive = tasks.register<Zip>("sourceArchive") {
     from("test") { into("test") }
     from("gradle") { into("gradle") }
     from("native/ffmpeg") { into("native/ffmpeg") }
+    from(engine) {
+        include("Cargo.toml", "Cargo.lock", "src/**")
+        into("native/core")
+    }
     from("docs") { into("docs") }
     from("licenses") { into("licenses") }
     from("build.gradle.kts", "settings.gradle.kts", "gradle.properties", "gradlew", "gradlew.bat", ".gitignore", "LICENSE", "THIRD_PARTY_NOTICES.md")
     with(readmeFiles)
 }
 
+apply(from = "gradle/native-licenses.gradle.kts")
+
 val pluginPackage = tasks.named<Zip>("plugin") {
+    dependsOn("rustNotices")
+    from(layout.buildDirectory.file("generated/notices/rust.zip")) { into("licenses") }
     dependsOn(sourceArchive)
     archiveFileName.set("amll-into-spw-${project.version}.spmod")
     // Startup must discover the host hooks even when SPW cannot load the separate ASM JAR.
@@ -114,15 +152,25 @@ val pluginPackage = tasks.named<Zip>("plugin") {
 kotlin.sourceSets.named("test") { kotlin.setSrcDirs(listOf("test")) }
 dependencies {
     testImplementation(kotlin("stdlib"))
-    // Exercise log rotation and symlink boundaries without touching the user's diagnostic files.
-    testImplementation("com.google.jimfs:jimfs:1.3.0")
     // Run the offscreen artwork check with native Skia without bundling it in the plugin.
     testRuntimeOnly(composeDesktop)
     // Salt's icon renderer initializes platform dimensions through JNA on Windows.
     testRuntimeOnly("net.java.dev.jna:jna-platform:5.18.1")
 }
 configurations.testCompileOnly { extendsFrom(configurations.compileOnly.get()) }
+val nativeTests = tasks.register<Exec>("nativeTests") {
+    group = "verification"
+    workingDir(engine)
+    commandLine("cargo", "test", "--locked", "--release")
+    if (providers.environmentVariable("AMLL_COVER_FIXTURE_DIR").isPresent) args("--", "--include-ignored")
+    environment("CARGO_TARGET_DIR", engine.dir("target").asFile)
+    mustRunAfter(buildEngine)
+}
+
 val regressionTest = tasks.register<JavaExec>("regressionTest") {
+    dependsOn(nativeTests)
+    providers.environmentVariable("AMLL_TEST_OUTPUT").orNull?.let { systemProperty("java.io.tmpdir", it) }
+    jvmArgs("--enable-native-access=ALL-UNNAMED")
     group = "verification"
     description = "Run deterministic regression checks without SPW or network access"
     dependsOn(tasks.testClasses, pluginPackage)

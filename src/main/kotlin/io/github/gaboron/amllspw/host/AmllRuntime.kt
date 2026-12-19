@@ -21,13 +21,7 @@ import io.github.gaboron.amllspw.ui.OriginalSettings
 import io.github.gaboron.amllspw.ui.MixArtwork
 import io.github.gaboron.amllspw.ui.MixPhase
 import io.github.gaboron.amllspw.ui.PlayerMix
-import io.github.gaboron.amllspw.poetry.PoetryCatalog
 import io.github.gaboron.amllspw.poetry.TrackPoems
-import io.github.gaboron.amllspw.romanization.JapaneseAnnotations
-import io.github.gaboron.amllspw.romanization.JapaneseReadings
-import io.github.gaboron.amllspw.romanization.CantoneseAnnotations
-import io.github.gaboron.amllspw.romanization.CantoneseReadings
-import io.github.gaboron.amllspw.romanization.KoreanAnnotations
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import java.util.concurrent.CompletableFuture
@@ -86,13 +80,8 @@ internal class AmllRuntime(val pluginId: String, val preferences: AmllPreference
             else -> WorkshopApi.library.getCoverById(id)
         }
     }
-    private val readings = JapaneseReadings()
-    private val cantoneseReadings = CantoneseReadings()
-    private val hostLyrics = HostLyricsAdapter(HostSecondaryLyrics(readings, cantoneseReadings))
+    private val hostLyrics = HostLyricsAdapter()
     private val hostLyricsAvailability = HostLyricsAvailability()
-    private val annotations = JapaneseAnnotations(readings)
-    private val cantoneseAnnotations = CantoneseAnnotations(cantoneseReadings)
-    private val koreanAnnotations = KoreanAnnotations()
     private val languageReader = AudioLanguageReader()
     private var audioLanguages: List<String> = emptyList()
     private val inbox = TtmlInbox()
@@ -100,7 +89,7 @@ internal class AmllRuntime(val pluginId: String, val preferences: AmllPreference
     val footerReceiver = FooterReceiver(footerInbox, { isActive }, { enqueue(::refreshFooter) })
     private val coverInbox = CoverInbox(::currentPlaybackIdentity)
     val coverReceiver = CoverReceiver(coverInbox, { isActive }, { enqueue(::refreshAnimatedCover) })
-    private val poems by lazy { TrackPoems(PoetryCatalog.load()) }
+    private val poems = TrackPoems()
     private var localDocument: LyricDocument? = null
     @Volatile private var closed = false
     val isActive: Boolean get() = !closed && runCatching {
@@ -560,14 +549,10 @@ internal class AmllRuntime(val pluginId: String, val preferences: AmllPreference
         } else hostLyricsAvailability.reset()
         // The optional Cantonese classifier can reinterpret a host subtitle even before ruby generation.
         val classified = if (hostLines != null && options.automaticCantoneseRuby &&
-            CantoneseAnnotations.isCantonese(audioLanguages)) hostLyrics.convert(hostLines, cantonese = true)
+            LyricEngine.isCantonese(audioLanguages)) hostLyrics.convert(hostLines, cantonese = true)
             else original
-        val voiced = AutomaticVocals.apply(classified, options.automaticVocalRoles)
-        // Visibility belongs to rendering: keep annotations attached while their old layout fades out.
-        val annotated = if (options.automaticCantoneseRuby && CantoneseAnnotations.isCantonese(voiced, audioLanguages))
-            cantoneseAnnotations.apply(voiced, true, audioLanguages)
-        else annotations.apply(voiced, options.automaticJapaneseRuby)
-        val document = koreanAnnotations.apply(annotated, options.automaticKoreanRuby)
+        val document = LyricEngine.prepare(classified, options.automaticVocalRoles,
+            options.automaticJapaneseRuby, options.automaticCantoneseRuby, options.automaticKoreanRuby, audioLanguages)
         val offset = remoteLyrics?.offsetMs ?: if (native != null && native === received?.document) received.offsetMs else 0
         if (!closed && currentIdentity()?.matches(identityFor(media)) == true) {
             val next = current.copy(document = document, authoredDocument = original, offsetMs = offset,
@@ -641,7 +626,7 @@ internal class AmllRuntime(val pluginId: String, val preferences: AmllPreference
         mutableMix.value = null
         mutablePresentation.value = LyricsPresentation()
         closePluginResources(AutoCloseable { seekWorker.shutdownNow() }, AutoCloseable { worker.shutdownNow() },
-            externalArtwork, covers,
+            externalArtwork, covers, poems,
             AutoCloseable { inbox.close() }, footerInbox, coverInbox, preferences)
     }
 }

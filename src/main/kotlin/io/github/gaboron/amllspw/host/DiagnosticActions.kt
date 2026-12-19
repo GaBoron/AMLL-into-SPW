@@ -18,7 +18,7 @@ object DiagnosticActions {
         if (!exporting.compareAndSet(false, true)) return
         thread(name = "amll-export", isDaemon = true) {
             try {
-                val path = AmllLog.export().get()
+                val path = AmllLog.export()
                 val shown = runCatching { reveal(path) }.isSuccess
                 notify("日志已导出至 ${if (shown) path.fileName else path}", WorkshopApi.Ui.ToastType.Success)
             } catch (error: Exception) {

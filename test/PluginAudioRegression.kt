@@ -9,7 +9,6 @@ import kotlin.math.*
 
 internal fun verifyPluginAudio() {
     verifyBeats()
-    for (rate in listOf(44100, 48000, 96000, 192000)) verifyWaveform(rate)
     verifyPluginTransport()
 }
 
@@ -33,30 +32,6 @@ private fun verifyBeats() {
     check(abs(grid.firstBeatMs - startMs - offset) < 8)
     check(BeatDetector.detect(rate, 1, 0) { it.size } == null)
     verifySpectralBeats()
-
-    val exact = BeatGrid(60000.0 / 137, 207.5)
-    var last = -1L
-    repeat(10000) { index ->
-        last = exact.frameAtOrAfter(last + 1, rate)
-        check(last == ((exact.firstBeatMs + index * exact.periodMs) * rate / 1000).roundToLong())
-    }
-
-    val cursor = BeatCursor(1000)
-    val delayed = BeatGrid(500.0, 1637.0)
-    check(cursor.due(null, 0) && !cursor.due(null, 499) && cursor.due(null, 500))
-    check(!cursor.due(delayed, 600) && cursor.due(delayed, 1137))
-    check(cursor.due(delayed, 1637))
-    val adjusted = delayed.copy(firstBeatMs = 1641.0)
-    check(!cursor.due(adjusted, 1638) && !cursor.due(adjusted, 1641))
-    check(cursor.due(adjusted, 2141))
-    cursor.reset()
-    check(cursor.due(delayed, 7120) && !cursor.due(delayed, 7137) && cursor.due(delayed, 7637))
-    cursor.reset()
-    check(cursor.due(delayed, 7150) && cursor.due(delayed, 7637))
-    cursor.reset()
-    val estimate = BeatGrid(400.0, 8060.0, estimated = true)
-    check(cursor.due(null, 5000) && !cursor.due(estimate, 5100))
-    check(cursor.due(estimate, 5260) && cursor.due(estimate, 5660))
 }
 
 private fun verifySpectralBeats() {
@@ -76,34 +51,6 @@ private fun verifySpectralBeats() {
     })
     check(!grid.estimated && abs(grid.periodMs - 500.0) < 1.5)
     check(abs(grid.firstBeatMs - startMs - 500.0) < 12)
-}
-
-private fun verifyWaveform(rate: Int) {
-    val steps = ArrayDeque(listOf(0f, 1f, .25f))
-    val gain = PcmGain(rate, 2, steps::removeFirst)
-    val grid = BeatGrid(60000.0 / 127, 7300.0)
-    gain.reset(7100)
-    val up = rate / 5
-    val down = up + (rate * grid.periodMs / 1000).roundToInt()
-    val input = FloatArray(2 * (down + 2 * (rate / 2000))) { if (it % 2 == 0) .8f else -.8f }
-    val pcm = ByteArray(input.size * 2)
-    // Vary packet alignment so both boundaries land inside device writes.
-    var offset = 0
-    val packet = ByteArray(317 * 4)
-    while (offset < input.size) {
-        val count = min(317 * 2, input.size - offset)
-        gain.render(input, count, packet, grid)
-        packet.copyInto(pcm, offset * 2, 0, count * 2)
-        offset += count
-    }
-    fun sample(i: Int) = ((pcm[i * 2].toInt() and 255) or (pcm[i * 2 + 1].toInt() shl 8)) / 32767f
-    val ramp = rate / 2000
-    check(sample(2 * (up - 1)) == 0f)
-    check(sample(2 * up) in 0f.. .05f)
-    check(abs(sample(2 * (up + ramp - 1)) - .8f) < .001f)
-    check(abs(sample(2 * (down - 1)) - .8f) < .001f)
-    check(abs(sample(2 * (down + ramp)) - .2f) < .001f)
-    for (i in input.indices step 2) check(abs(sample(i) + sample(i + 1)) < .0001f)
 }
 
 private fun verifyPluginTransport() {

@@ -5,7 +5,6 @@ import io.github.gaboron.amllspw.ui.PlayerSpectrumMotion
 import kotlin.math.*
 
 internal fun verifySpectrumEnvelope() {
-    verifyTargetBuffer()
     verifyBassOnsets()
     val dt = 1f / 60f
     fun levels(m: PlayerSpectrumMotion) = FloatArray(m.bands) { m.level(it) }
@@ -121,33 +120,4 @@ private fun verifyBassOnsets() {
     val rapid = pulse(5, kick)
     check(quieter in 0f..(spaced * .65f) && quieter > 0f) { "Weak and loud bass hit with similar force" }
     check(rapid < spaced * .85f) { "Dense kick hits did not lose impact: $rapid versus $spaced" }
-}
-
-private fun verifyTargetBuffer() {
-    val buffer = SpectrumTargetBuffer(1)
-    buffer.accept(floatArrayOf(.8f))
-    check(buffer.levels[0] == 0f)
-    buffer.accept(floatArrayOf(0f))
-    check(buffer.levels[0] == .8f) { "An isolated real peak lost height" }
-    buffer.accept(floatArrayOf(0f))
-    check(buffer.levels[0] == 0f)
-    repeat(3) { buffer.accept(floatArrayOf(.4f)) }
-    val small = FloatArray(40) { frame ->
-        buffer.accept(floatArrayOf(.4f + if (frame % 2 == 0) .01f else -.01f))
-        buffer.levels[0]
-    }
-    check(small.drop(3).max() - small.drop(3).min() < .0001f) {
-        "Alternating fine chatter was not averaged"
-    }
-    for (step in 0..120) {
-        val input = .4f + step * .001f
-        buffer.accept(floatArrayOf(input))
-        if (step > 3) check(abs(buffer.levels[0] - (input - .001f)) < .00001f)
-    }
-    buffer.clear()
-    check(buffer.levels.all { it == 0f })
-    // Clearing must reset history as well as the visible output.
-    buffer.accept(floatArrayOf(0f))
-    check(buffer.levels.all { it == 0f })
-    println("Short target buffer: isolated peaks, fine chatter, gradual motion and silence clear passed")
 }

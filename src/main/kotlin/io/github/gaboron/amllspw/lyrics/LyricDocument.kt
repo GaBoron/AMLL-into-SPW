@@ -41,17 +41,35 @@ data class LyricDocument(
     val source: LyricSource = if (origin == Origin.HOST) LyricSource.HOST else LyricSource.UNKNOWN,
 ) {
     enum class Origin { TTML, HOST, LRC, EMPTY }
-    val durationMs = lines.maxOfOrNull { it.endMs } ?: 0L
+    @Transient val durationMs = lines.maxOfOrNull { it.endMs } ?: 0L
 
-    /** Plain song text in document order, with the selected translation after each original line. */
-    fun plainText(includeTranslation: Boolean = false, translationLanguage: String = TranslationSelection.DEFAULT_LANGUAGE): String = buildList {
-        for (line in lines) {
-            if (line.text.isBlank()) continue
-            add(line.text)
-            val translation = line.displayTranslation(translationLanguage)
-            if (includeTranslation && translation.isNotBlank()) add(translation)
-        }
-    }.joinToString("\n")
+    // Presentation copies can change artwork without changing the document.
+    @delegate:Transient private val encoded by lazy { originalTtml ?: LyricEngine.write(this) }
+    @delegate:Transient internal val instrumental by lazy { LyricEngine.instrumental(lines) }
+    internal fun ttml(): String = encoded
+
+    // Layout, sharing and font changes consume the same batch. Never cross JNI in a row painter.
+    @Transient private var display: Pair<String, List<DisplayLine>>? = null
+
+    @Synchronized
+    internal fun displayLines(language: String = TranslationSelection.DEFAULT_LANGUAGE): List<DisplayLine> {
+        display?.takeIf { it.first == language }?.let { return it.second }
+        val rows = if (lines.all { it.translationVariants.isEmpty() && it.annotations.isEmpty() &&
+                it.words.none { word -> word.ruby.isNotEmpty() } }) {
+            lines.map { DisplayLine(it.translation, emptyList()) }
+        } else LyricEngine.display(lines, language)
+        display = language to rows
+        return rows
+    }
+
+    fun plainText(includeTranslation: Boolean = false, translationLanguage: String = TranslationSelection.DEFAULT_LANGUAGE) =
+        LyricEngine.plain(this, includeTranslation, translationLanguage)
 
     companion object { val EMPTY = LyricDocument(emptyList(), Origin.EMPTY) }
+}
+
+internal fun LyricDocument.originalLyrics() = LyricEngine.original(this)
+
+internal object InstrumentalLyrics {
+    fun matches(document: LyricDocument) = document.instrumental
 }
