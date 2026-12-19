@@ -5,14 +5,17 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.ui.ExperimentalComposeUiApi
 import androidx.compose.ui.ImageComposeScene
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.awt.ComposeWindow
 import androidx.compose.ui.graphics.Color
 import com.sun.jna.Native
 import com.sun.jna.Pointer
 import io.github.gaboron.amllspw.hdr.HdrDisplay
 import io.github.gaboron.amllspw.hdr.HdrLyricRaster
 import io.github.gaboron.amllspw.hdr.HdrOutput
+import io.github.gaboron.amllspw.hdr.HdrTargetUnavailable
 import io.github.gaboron.amllspw.hdr.WindowsHdrDisplay
 import io.github.gaboron.amllspw.hdr.WindowsHdrOutput
+import io.github.gaboron.amllspw.host.hdrCanvasHandle
 import io.github.gaboron.amllspw.lyrics.LyricDocument
 import io.github.gaboron.amllspw.lyrics.LyricLine
 import io.github.gaboron.amllspw.lyrics.LyricWord
@@ -25,7 +28,7 @@ import org.jetbrains.skia.ColorType
 import org.jetbrains.skia.Paint
 import org.jetbrains.skia.Pixmap
 import org.jetbrains.skia.Rect
-import java.awt.Frame
+import java.awt.EventQueue
 import kotlin.math.abs
 
 private fun Pixmap.component(x: Int, y: Int, channel: Int): Float =
@@ -135,26 +138,43 @@ private fun verifyHdrSong(display: HdrDisplay) {
 
 // Opt in on a Windows desktop with hardware D3D11. The test HWND never becomes visible.
 private fun verifyWindowsPresentation() {
-    val window = Frame().apply {
-        isUndecorated = true
-        setBounds(32, 32, 480, 320)
-        addNotify()
+    lateinit var window: ComposeWindow
+    EventQueue.invokeAndWait {
+        window = ComposeWindow()
     }
     try {
-        val hwnd = Native.getWindowPointer(window)
+        lateinit var hwnd: Pointer
+        lateinit var canvas: Pointer
+        EventQueue.invokeAndWait {
+            window.setBounds(32, 32, 480, 320)
+            window.addNotify()
+            window.validate()
+            hwnd = Native.getWindowPointer(window)
+            canvas = checkNotNull(hdrCanvasHandle(window))
+        }
         val monitor = WindowsHdrDisplay.monitor(hwnd)
         check(monitor != 0L)
         println("Windows output: ${WindowsHdrDisplay.read(monitor) ?: "SDR or no headroom"}")
-        repeat(2) {
-            WindowsHdrOutput.open(hwnd).use { output ->
-                for (width in listOf(128, 320, 128)) HdrLyricRaster(width, 128).use { strip ->
-                    strip.draw(0, 128f, 12.5f, { it.clear(-1) }) { pixels ->
-                        output.present(10, 15, pixels)
-                        output.present(20, 40, pixels)
-                        output.hide()
-                    }
-                }
+        // Keep the host's topmost target alive while the plugin opens and reopens.
+        WindowsHdrOutput.open(hwnd).use { host ->
+            verifySwapChain(host)
+            WindowsHdrOutput.open(canvas).use {
+                val failure = runCatching { WindowsHdrOutput.open(hwnd, canvas).close() }.exceptionOrNull()
+                check(failure is HdrTargetUnavailable) { "Both targets are occupied, expected a retryable failure" }
+            }
+            repeat(2) {
+                WindowsHdrOutput.open(hwnd, canvas).use(::verifySwapChain)
             }
         }
-    } finally { window.dispose() }
+    } finally { EventQueue.invokeAndWait { window.dispose() } }
+}
+
+private fun verifySwapChain(output: HdrOutput) {
+    for (width in listOf(128, 320, 128)) HdrLyricRaster(width, 128).use { strip ->
+        strip.draw(0, 128f, 12.5f, { it.clear(-1) }) { pixels ->
+            output.present(10, 15, pixels)
+            output.present(20, 40, pixels)
+            output.hide()
+        }
+    }
 }

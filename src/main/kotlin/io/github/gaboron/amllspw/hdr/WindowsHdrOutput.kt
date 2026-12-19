@@ -6,6 +6,7 @@ import com.sun.jna.Pointer
 import com.sun.jna.platform.win32.Guid.GUID
 import com.sun.jna.ptr.IntByReference
 import com.sun.jna.ptr.PointerByReference
+import io.github.gaboron.amllspw.diagnostics.AmllLog
 import io.github.gaboron.amllspw.interop.ComRef
 import io.github.gaboron.amllspw.interop.checkHr
 import org.jetbrains.skia.ColorType
@@ -14,6 +15,12 @@ import org.jetbrains.skia.Pixmap
 internal interface HdrOutput : AutoCloseable {
     fun present(x: Int, y: Int, pixels: Pixmap)
     fun hide()
+}
+
+internal class HdrTargetUnavailable(windowStatus: Int, canvasStatus: Int?) : IllegalStateException() {
+    // Only include the two HRESULTs. Diagnostic logs intentionally omit exception messages.
+    val status = "window=0x${windowStatus.toUInt().toString(16)} " +
+        "canvas=${canvasStatus?.let { "0x${it.toUInt().toString(16)}" } ?: "none"}"
 }
 
 /**
@@ -39,7 +46,7 @@ internal class WindowsHdrOutput private constructor() : HdrOutput {
     private var left = 0
     private var top = 0
 
-    private fun initialize(window: Pointer) {
+    private fun initialize(window: Pointer, canvas: Pointer?) {
         val d3d = PointerByReference()
         val immediate = PointerByReference()
         val create = d3d11.getFunction("D3D11CreateDevice")
@@ -57,8 +64,21 @@ internal class WindowsHdrOutput private constructor() : HdrOutput {
                 GUID("c37ea93a-e7aa-450d-b16f-9746cb0407f3"), result)))
             composition = own(ComRef(result.value))
         }
-        target = own(composition.output(6, window, 1)) // CreateTargetForHwnd above the AWT child
+        target = own(createTarget(window, canvas))
         visual = own(composition.output(7)) // CreateVisual
+    }
+
+    private fun createTarget(window: Pointer, canvas: Pointer?): ComRef {
+        // Each HWND has only one topmost DirectComposition target. A non-topmost
+        // target on the frame would sit behind the opaque Skia child.
+        val result = PointerByReference()
+        val status = composition.call(6, window, 1, result) // CreateTargetForHwnd
+        if (status < 0) {
+            val retry = canvas?.let { composition.call(6, it, 1, result) }
+            if (retry == null || retry < 0) throw HdrTargetUnavailable(status, retry)
+            AmllLog.detail { "HDR 主窗口绑定失败 0x${status.toUInt().toString(16)}，已改用播放画布" }
+        }
+        return ComRef(checkNotNull(result.value))
     }
 
     private fun createChain(w: Int, h: Int): ComRef {
@@ -133,10 +153,10 @@ internal class WindowsHdrOutput private constructor() : HdrOutput {
         private val dcomp by lazy { NativeLibrary.getInstance("dcomp") }
         private const val SCRGB = 1 // DXGI_COLOR_SPACE_RGB_FULL_G10_NONE_P709
 
-        fun open(window: Pointer): WindowsHdrOutput {
+        fun open(window: Pointer, canvas: Pointer? = null): WindowsHdrOutput {
             val output = WindowsHdrOutput()
             try {
-                output.initialize(window)
+                output.initialize(window, canvas)
                 return output
             } catch (failure: Throwable) {
                 output.close()
