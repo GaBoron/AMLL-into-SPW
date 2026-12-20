@@ -75,13 +75,13 @@ internal fun StageArtwork(stage: PlayerStage, song: LyricsPresentation, slot: Mo
         }
         PlayerStage.DEFAULT -> return
     }
-    val face = if (stage == PlayerStage.SUNLIT) slot.sunlitRecord() else slot
+    val facePosition = { if (stage == PlayerStage.SUNLIT && reducedMotion) 0L else position }
+    val face = if (stage == PlayerStage.SUNLIT) slot.sunlitRecord(facePosition) else slot
     Box(face.clickable(interactionSource = null, indication = null, role = Role.Button,
         onClickLabel = toggleLabel, onClick = onToggle).semantics { contentDescription = toggleLabel }) {
         Crossfade(cover, Modifier.fillMaxSize().semantics { contentDescription = "歌曲封面" },
             animationSpec = fade) { frame ->
-            StageFace(stage, { frame.video?.frame ?: frame.image },
-                { if (stage == PlayerStage.SUNLIT && reducedMotion) 0L else position }, song.durationMs, fft)
+            StageFace(stage, { frame.video?.frame ?: frame.image }, facePosition, song.durationMs, fft)
         }
     }
 }

@@ -2,6 +2,7 @@ package io.github.gaboron.amllspw.verify
 
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.ui.ExperimentalComposeUiApi
 import androidx.compose.ui.ImageComposeScene
@@ -16,12 +17,20 @@ import io.github.gaboron.amllspw.lyrics.LyricLine
 import io.github.gaboron.amllspw.lyrics.LyricWord
 import io.github.gaboron.amllspw.timeline.PlaybackClock
 import io.github.gaboron.amllspw.ui.*
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.withTimeout
+import org.jetbrains.skia.Bitmap
+import kotlin.coroutines.coroutineContext
+import kotlin.math.PI
 import kotlin.math.abs
+import kotlin.math.cos
+import kotlin.math.sin
 
 @OptIn(ExperimentalComposeUiApi::class)
 internal fun verifyPlayerStages() = runBlocking {
     verifyDialogueLayout()
+    verifySunlitPressing()
     val ordinary = RenderOptions(immersiveCover = true, reducedMotion = true)
     check(ordinary.withStage(PlayerStage.fromPreference("unknown")) === ordinary)
     val song = LyricsPresentation(trackKey = "no-artwork", title = "Test", durationMs = 60000L)
@@ -97,6 +106,43 @@ internal fun verifyPlayerStages() = runBlocking {
         scene.close()
     }
     println("Player stages: missing art, layouts, seeking and lyric toggles passed")
+}
+
+@OptIn(ExperimentalComposeUiApi::class)
+private suspend fun verifySunlitPressing() {
+    val position = mutableLongStateOf(0L)
+    val scene = ImageComposeScene(width = 320, height = 320, coroutineContext = coroutineContext) {
+        Box(Modifier.fillMaxSize().sunlitRecord { position.longValue })
+    }
+    var time = 0L
+    // Sample only the grooves, away from the rotating cover. The loading fallback is radial.
+    fun ring(ms: Long): List<Int> {
+        position.longValue = ms
+        time += 16_000_000L
+        return scene.render(time).use { image ->
+            Bitmap.makeFromImage(image).use { pixels ->
+                List(48) { i ->
+                    val angle = i * PI / 24
+                    pixels.getColor((160 + 128 * cos(angle)).toInt(), (160 + 128 * sin(angle)).toInt()) and 255
+                }
+            }
+        }
+    }
+    try {
+        val start = withTimeout(5_000L) {
+            var samples = ring(0)
+            while (samples.max() - samples.min() < 40) {
+                delay(10)
+                samples = ring(0)
+            }
+            samples
+        }
+        val quarter = ring(7_500)
+        check(start.indices.count { abs(start[it] - quarter[it]) > 4 } > 8) { "Vinyl pigment did not rotate" }
+        check(ring(7_500) == quarter && ring(30_000) == start) { "Vinyl drifted at rest or after one turn" }
+    } finally {
+        scene.close()
+    }
 }
 
 @OptIn(ExperimentalComposeUiApi::class)

@@ -18,6 +18,17 @@ import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.clipPath
 import androidx.compose.ui.graphics.drawscope.rotate
 import androidx.compose.ui.graphics.drawscope.scale
+import androidx.compose.ui.graphics.skiaCanvas
+import io.github.gaboron.amllspw.diagnostics.AmllLog
+import org.jetbrains.skia.FilterMipmap
+import org.jetbrains.skia.FilterMode
+import org.jetbrains.skia.Image
+import org.jetbrains.skia.MipmapMode
+import org.jetbrains.skia.Paint
+import org.jetbrains.skia.Rect as SkiaRect
+import org.jetbrains.skia.RuntimeEffect
+import org.jetbrains.skia.RuntimeShaderBuilder
+import org.jetbrains.skia.Surface
 
 internal val sunlitGold = Color(0xffefbd27)
 // A deeper shade of the vinyl stays legible on the pale background.
@@ -30,48 +41,86 @@ internal fun SunlitBackdrop() {
     }
 }
 
-/** The light and grooves stay still as the sleeve rotates. Keep them outside the video crossfade. */
-internal fun Modifier.sunlitRecord() = drawBehind {
-    val factor = size.minDimension / 1000f
-    if (factor <= 0f) return@drawBehind
-    scale(factor, factor, Offset.Zero) {
-        val bounce = Offset(412f, 596f)
-        drawCircle(Brush.radialGradient(.53f to Color(0xaaffd83c), .71f to Color(0x59ffdf67),
-            1f to Color(0x00ffe88e), center = bounce, radius = 648f), 648f, bounce)
-        val c = stageCenter
-        drawCircle(Brush.radialGradient(
-            .60f to Color(0xffdaa834), .65f to Color(0xffedc44a), .72f to Color(0xfff4d469),
-            .94f to Color(0xfff1ce56), .98f to Color(0xfff9db77), 1f to Color(0xffd3ad48),
-            center = c, radius = 500f), 500f, c)
-        // Group the fine cuts into tracks, separated by a wider run-out groove.
-        val count = (factor * 120f).toInt().coerceIn(8, 84)
-        val step = 156f / count
-        for (i in 0 until count) {
-            val r = 327f + i * step
-            val gap = i % (count / 4) == 0
-            drawCircle(Color(0xff916215).copy(alpha = if (gap) .18f else .065f), r, c,
-                style = Stroke(if (gap) 1.6f else 1f))
-            drawCircle(Color(0x32fff7d3), r + step * .45f, c, style = Stroke(.9f))
+private class Pressing(val pigment: Image, val reflections: Image)
+private val sampling = FilterMipmap(FilterMode.LINEAR, MipmapMode.LINEAR)
+
+private fun RuntimeShaderBuilder.bake(edge: Int, pigment: Boolean): Image {
+    uniform("radius", edge / 2f)
+    uniform("pigment", if (pigment) 1 else 0)
+    return Surface.makeRasterN32Premul(edge, edge).use { surface ->
+        makeShader().use { shader ->
+            Paint().use { paint ->
+                paint.shader = shader
+                surface.canvas.drawPaint(paint)
+            }
         }
-        val clear = Color(0x00fff9e6)
-        drawCircle(Brush.sweepGradient(
-            0f to clear, .08f to Color(0x44fff5c1), .18f to clear, .32f to Color(0x1da16a08),
-            .39f to clear, .52f to Color(0x30fff7d6), .575f to Color(0x75fff8da),
-            .63f to Color(0x46fff9e6), .74f to clear, .89f to Color(0x34bf8b12), 1f to clear,
-            center = c), 499f, c)
-        drawCircle(Color(0x83fff3b2), 495f, c, style = Stroke(2f))
-        drawCircle(Color(0x46aa7108), 317f, c, style = Stroke(10f))
-        drawCircle(Color(0x80fff4bd), 310f, c, style = Stroke(2f))
+        surface.makeImageSnapshot()
     }
-}.clip(CircleShape)
+}
+
+// Bake once on the resource worker. The fine cuts need more resolution than the pigment.
+// Playback and resizing then sample the same two mip-filtered images.
+private val pressing = PlayerRenderResource {
+    runCatching {
+        val stream = checkNotNull(Pressing::class.java.getResourceAsStream("/player/sunlit.sksl"))
+        val source = stream.bufferedReader().use { it.readText() }
+        RuntimeEffect.makeForShader(source).use { effect ->
+            RuntimeShaderBuilder(effect).use { builder ->
+                Pressing(builder.bake(896, pigment = true), builder.bake(1536, pigment = false))
+            }
+        }
+    }.onFailure { AmllLog.warn("彩胶纹理不可用", it) }.getOrThrow()
+}
+
+private fun angle(ms: Long) = (ms % 30_000L) * .012f
+
+@Composable
+internal fun Modifier.sunlitRecord(position: () -> Long): Modifier {
+    val material = pressing.rememberValue()
+    return drawBehind {
+        val factor = size.minDimension / 1000f
+        if (factor <= 0f) return@drawBehind
+        scale(factor, factor, Offset.Zero) {
+            // Warm light passes through the raised edge and lands inside the cast shadow.
+            val shadow = Offset(492f, 516f)
+            drawCircle(Brush.radialGradient(.84f to Color(0x49241b11), .90f to Color(0x202c2113),
+                .95f to Color(0x092c2113), 1f to Color(0x002c2113), center = shadow, radius = 566f), 566f, shadow)
+            val light = Offset(478f, 532f)
+            drawCircle(Brush.radialGradient(.87f to Color(0x3affc126), .93f to Color(0x24ffc126),
+                1f to Color(0x00ffc126), center = light, radius = 535f), 535f, light)
+            drawCircle(Brush.radialGradient(.60f to Color(0xffd29428), .71f to Color(0xffedc65a),
+                .97f to Color(0xfff3d373), 1f to Color(0xffb27c30), center = stageCenter, radius = 500f),
+                500f, stageCenter)
+        }
+    }.clip(CircleShape).drawBehind {
+        if (material == null || size.isEmpty()) return@drawBehind
+        val target = SkiaRect.makeWH(size.minDimension, size.minDimension)
+        fun layer(image: Image) {
+            val source = SkiaRect.makeWH(image.width.toFloat(), image.height.toFloat())
+            // The full image can use mipmaps, including on the compact player thumbnail.
+            drawContext.canvas.skiaCanvas.drawImageRect(image, source, target, sampling, null, strict = false)
+        }
+        // The dye travels with the label, but the reflection is tied to the light source.
+        rotate(angle(position())) { layer(material.pigment) }
+        layer(material.reflections)
+    }
+}
 
 private val sunlitLabel = Path().apply { addOval(Rect(stageCenter, 302f)) }
 
 internal fun DrawScope.drawSunlitDisc(art: ImageBitmap?, ms: Long) {
-    rotate((ms % 30_000L) * .012f, stageCenter) {
+    val c = stageCenter
+    rotate(angle(ms), c) {
         clipPath(sunlitLabel) { drawJacket(art, 198, 198, 604) }
     }
-    drawCircle(Color(0x55000000), 302f, stageCenter, style = Stroke(2f))
-    drawCircle(Color(0x99ffecad), 10f, stageCenter)
-    drawCircle(Color(0xff332816), 7f, stageCenter)
+    // Slightly recessed paper label, with the bevel lit from the top right.
+    drawCircle(Brush.linearGradient(listOf(Color(0x13ffffff), Color.Transparent, Color(0x190e0700)),
+        Offset(687f, 235f), Offset(315f, 765f)), 302f, c)
+    drawCircle(Color(0x5c35220d), 302f, c, style = Stroke(1.8f))
+    drawCircle(Color(0x18ffffff), 292f, c, style = Stroke(1.4f))
+    drawCircle(Color(0x38000000), 72f, c, style = Stroke(2f))
+    drawCircle(Color(0x22ffffff), 74f, c, style = Stroke(1.5f))
+    drawCircle(Color(0xadfff3cd), 12f, c)
+    drawCircle(Color(0xff47361f), 10f, c)
+    drawCircle(Color(0xffdad9dd), 8.5f, c + Offset(-.5f, 1.5f))
 }
