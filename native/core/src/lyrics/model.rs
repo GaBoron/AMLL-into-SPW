@@ -42,6 +42,7 @@ pub struct Annotation {
     pub end: usize,
     pub syllables: Vec<Syllable>,
     pub distribute: bool,
+    pub generated: bool,
 }
 impl Annotation {
     pub fn new(start: usize, end: usize, text: impl Into<String>) -> Self {
@@ -53,6 +54,7 @@ impl Annotation {
                 ..Default::default()
             }],
             distribute: false,
+            generated: false,
         }
     }
     pub fn overlaps(&self, other: &Self) -> bool {

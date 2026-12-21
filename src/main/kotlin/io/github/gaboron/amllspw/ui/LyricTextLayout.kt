@@ -87,7 +87,8 @@ internal fun layoutLyrics(document: LyricDocument, measurer: TextMeasurer, width
         checkActive()
         val layouts = rows.sortedBy { it.value.background }.map { (index, line) ->
             val size = if (!line.background) fontSize else (fontSize * .7f).coerceAtLeast(if (original) 10f else 0f)
-            val annotations = if (original || romanization) display[index].ruby else emptyList()
+            val annotations = if (original || romanization) display[index].ruby else
+                display[index].ruby.filterNot { it.generated }
             val style = typography.textStyle(size).copy(lineHeight = (size * 1.24f).sp,
                 textAlign = when {
                     centered -> TextAlign.Center

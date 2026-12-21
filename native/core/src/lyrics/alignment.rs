@@ -330,6 +330,7 @@ fn remainder(out: &mut Vec<Annotation>, base: &[u16], start: usize, end: usize, 
         start,
         end,
         distribute: true,
+        generated: true,
         syllables,
     });
     true

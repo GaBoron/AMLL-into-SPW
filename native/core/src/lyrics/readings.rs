@@ -84,7 +84,7 @@ pub fn annotate(
         let has_kana = text.chars().any(kana);
         let jp = ja && !ko && (kanji || has_kana);
         if jp && !line.romanization.trim().is_empty() {
-            line.romanization_above = true
+            line.romanization_above = japanese;
         }
         let size = text.encode_utf16().count();
         if size == 0 || size > remaining || size > 512 {
@@ -132,10 +132,11 @@ pub fn annotate(
         };
         remaining -= size;
         let existing = line.ruby();
-        line.annotations.extend(
-            extra
-                .into_iter()
-                .filter(|a| !existing.iter().any(|b| a.overlaps(b))),
-        );
+        for mut annotation in extra {
+            if !existing.iter().any(|b| annotation.overlaps(b)) {
+                annotation.generated = true;
+                line.annotations.push(annotation);
+            }
+        }
     }
 }

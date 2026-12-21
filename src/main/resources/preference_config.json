@@ -16,7 +16,7 @@
         },
         {
           "type": "switch", "key": "romanization", "title": "显示音译与注音", "default_value": true,
-          "summary": "显示歌词中的音译和注音。"
+          "summary": "显示整行音译和自动生成的注音。歌词自带的逐字 Ruby 始终显示。"
         },
         {
           "type": "switch", "key": "romanization_first", "title": "音译排在翻译前", "default_value": false,

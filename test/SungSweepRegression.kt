@@ -38,7 +38,18 @@ internal fun verifySungSweep() {
             LyricWord("食", 0, 1000), LyricWord("べる", 1000, 2000),
             LyricWord("食", 2000, 3000), LyricWord("べる", 3000, 4000)
         ))), LyricDocument.Origin.HOST)
+        val supplied = song.copy(lines = listOf(song.lines.single().copy(romanization = "taberu taberu")))
+        val kanaOnly = LyricEngine.prepare(supplied, false, false, false, false, emptyList(), furigana = true)
+        val row = layoutLyrics(kanaOnly, measurer, 440, 36f, true, true, false).single().rows.single()
+        check(row.upperRomanization == null && row.rubyRuns.map { it.syllable.text } == listOf("た", "た"))
+        check(row.auxiliary.single().layout.layoutInput.text.text == "taberu taberu")
         val dual = LyricEngine.prepare(song, false, true, false, false, emptyList(), furigana = true)
+        val mixed = song.copy(lines = listOf(song.lines.single().copy(words =
+            song.lines.single().words.mapIndexed { index, word -> if (index == 0) word.copy(ruby = "ta") else word }
+        )))
+        val prepared = LyricEngine.prepare(mixed, false, true, false, false, emptyList(), furigana = true)
+        val authored = layoutLyrics(prepared, measurer, 440, 36f, false, false, false).single().rows.single()
+        check(authored.rubyRuns.single().syllable.text == "ta")
         val stacked = layoutLyrics(dual, measurer, 140, 36f, false, true, false).single().rows.single()
         val lower = stacked.rubyRuns.filter { it.syllable.text == "た" }
         val upper = stacked.rubyRuns.filter { it.syllable.text == "ta" }

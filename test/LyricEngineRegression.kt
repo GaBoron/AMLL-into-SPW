@@ -50,6 +50,10 @@ internal fun verifyLyricEngine() {
     check(furigana(japanese) == expected && furigana(japanese, roman = true) == expected)
     check(furigana(adapter.fromSpl("[00:01]かなカナ", 3000)).isEmpty())
     check(furigana(adapter.fromSpl("[00:01]二人で", 3000)) == listOf(Triple(0, 2, "ふたり")))
+    val kanaOnly = LyricEngine.prepare(doc, false, false, false, false, emptyList(), furigana = true)
+    check(kanaOnly.lines.first().let { !it.romanizationAbove && it.romanization == "uta" &&
+        it.romanizationSyllables == main.romanizationSyllables && it.furigana.single().text == "うた" })
+    check(kanaOnly.displayLines().first().ruby == display.first().ruby)
     val annotated = LyricEngine.prepare(doc, false, true, false, false, emptyList(), furigana = true)
     check(annotated.lines.first().furigana.single().let { it.start == 2 && it.end == 3 && it.text == "うた" })
     check(annotated.displayLines().first().ruby == display.first().ruby)

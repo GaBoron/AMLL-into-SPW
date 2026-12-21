@@ -117,6 +117,7 @@ pub(super) fn attach(line: &mut Line) {
                 end,
                 syllables,
                 distribute: false,
+                generated: false,
             })
         }
         pos = end;
