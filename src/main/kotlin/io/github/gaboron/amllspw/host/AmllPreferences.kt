@@ -126,7 +126,8 @@ internal class AmllPreferences(private val manager: ConfigManager) : AutoCloseab
                 }
             }
         }
-        if (previous.automaticJapaneseRuby != next.automaticJapaneseRuby ||
+        if (previous.automaticFurigana != next.automaticFurigana ||
+            previous.automaticJapaneseRuby != next.automaticJapaneseRuby ||
             previous.automaticCantoneseRuby != next.automaticCantoneseRuby ||
             previous.automaticKoreanRuby != next.automaticKoreanRuby ||
             previous.automaticVocalRoles != next.automaticVocalRoles)
@@ -159,6 +160,7 @@ internal class AmllPreferences(private val manager: ConfigManager) : AutoCloseab
         romanizationFirst = c.get("romanization_first", false),
         translationLanguage = c.get("translation_language", TranslationSelection.DEFAULT_LANGUAGE),
         romanization = c.get("romanization", true), reducedMotion = c.get("reduced_motion", false),
+        automaticFurigana = c.get("automatic_furigana", false),
         automaticJapaneseRuby = c.get("automatic_japanese_ruby", false),
         automaticCantoneseRuby = c.get("automatic_cantonese_ruby", false),
         automaticKoreanRuby = c.get("automatic_korean_ruby", false),

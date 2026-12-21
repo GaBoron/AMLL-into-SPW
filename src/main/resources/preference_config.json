@@ -75,6 +75,10 @@
       "config": "amll.json",
       "preferences": [
         {
+          "type": "switch", "key": "automatic_furigana", "title": "自动生成日语振假名", "default_value": false,
+          "summary": "仅在日语歌词的汉字上方标注平假名，保留原有注音。需开启「显示音译与注音」，与自动罗马注音同时开启时分两排显示。"
+        },
+        {
           "type": "switch", "key": "automatic_japanese_ruby", "title": "自动生成逐字罗马注音", "default_value": false,
           "summary": "为日语歌词补充逐字罗马注音；需开启音译与注音显示，读音可能不准确。"
         },

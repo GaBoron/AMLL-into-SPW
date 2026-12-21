@@ -81,6 +81,7 @@ pub struct Line {
     pub section: String,
     pub romanization_syllables: Vec<Syllable>,
     pub annotations: Vec<Annotation>,
+    pub furigana: Vec<Annotation>,
     pub romanization_above: bool,
     pub translation_variants: Vec<Translation>,
 }

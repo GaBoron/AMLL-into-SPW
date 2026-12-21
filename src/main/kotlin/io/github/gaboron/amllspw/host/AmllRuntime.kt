@@ -552,7 +552,8 @@ internal class AmllRuntime(val pluginId: String, val preferences: AmllPreference
             LyricEngine.isCantonese(audioLanguages)) hostLyrics.convert(hostLines, cantonese = true)
             else original
         val document = LyricEngine.prepare(classified, options.automaticVocalRoles,
-            options.automaticJapaneseRuby, options.automaticCantoneseRuby, options.automaticKoreanRuby, audioLanguages)
+            options.automaticJapaneseRuby, options.automaticCantoneseRuby, options.automaticKoreanRuby, audioLanguages,
+            furigana = options.automaticFurigana)
         val offset = remoteLyrics?.offsetMs ?: if (native != null && native === received?.document) received.offsetMs else 0
         if (!closed && currentIdentity()?.matches(identityFor(media)) == true) {
             val next = current.copy(document = document, authoredDocument = original, offsetMs = offset,

@@ -16,6 +16,7 @@ internal data class RenderOptions(
     val romanizationFirst: Boolean = false,
     val translationLanguage: String = TranslationSelection.DEFAULT_LANGUAGE,
     val romanization: Boolean = true,
+    val automaticFurigana: Boolean = false,
     val automaticJapaneseRuby: Boolean = false,
     val automaticCantoneseRuby: Boolean = false,
     val automaticKoreanRuby: Boolean = false,

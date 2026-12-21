@@ -52,6 +52,8 @@ enum Request {
         document: Document,
         vocals: bool,
         japanese: bool,
+        #[serde(default)]
+        furigana: bool,
         cantonese: bool,
         korean: bool,
         languages: Vec<String>,
@@ -107,6 +109,7 @@ fn process(request: Request) -> Result<Vec<u8>> {
             mut document,
             vocals,
             japanese,
+            furigana,
             cantonese,
             korean,
             languages,
@@ -114,7 +117,7 @@ fn process(request: Request) -> Result<Vec<u8>> {
             if vocals {
                 voices::apply(&mut document);
             }
-            readings::annotate(&mut document, japanese, cantonese, korean, &languages);
+            readings::annotate(&mut document, japanese, furigana, cantonese, korean, &languages);
             encode(document)
         }
         Request::Cantonese { languages } => encode(cantonese::matches(&languages)),

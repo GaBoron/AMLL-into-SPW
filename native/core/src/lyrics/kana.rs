@@ -1,3 +1,4 @@
+use super::model::Annotation;
 use super::readings::{han, kana, Reading};
 use crate::japanese::tokenize;
 use std::{collections::HashMap, sync::LazyLock};
@@ -110,7 +111,14 @@ fn join(spans: Vec<Reading>) -> String {
     spans.into_iter().map(|r| r.roman).collect()
 }
 
-fn kanji(start: usize, surface: &str, reading: &str, following: &str) -> Option<Vec<Reading>> {
+struct Segment {
+    start: usize,
+    end: usize,
+    is_han: bool,
+    kana: String,
+}
+
+fn split_reading(start: usize, surface: &str, reading: &str) -> Option<Vec<Segment>> {
     // Kana between kanji can anchor okurigana. Ambiguous anchors keep the compound intact.
     let mut parts: Vec<(bool, String)> = vec![];
     for c in surface.chars() {
@@ -129,35 +137,69 @@ fn kanji(start: usize, surface: &str, reading: &str, following: &str) -> Option<
     let mut pos = start;
     for (i, (is_han, part)) in parts.iter().enumerate() {
         let next = pos + part.encode_utf16().count();
-        if *is_han {
+        let value = if *is_han {
             let n = if let Some((_, anchor)) = parts.get(i + 1) {
                 let marker = hiragana(anchor);
-                let mut matches = rest.match_indices(&marker);
-                let first = matches.next()?.0;
-                if matches.next().is_some() {
-                    return None;
+                if i + 2 == parts.len() {
+                    rest.strip_suffix(&marker)?.len()
+                } else {
+                    let mut matches = rest.match_indices(&marker).filter(|(at, _)| *at > 0);
+                    let first = matches.next()?.0;
+                    if matches.next().is_some() {
+                        return None;
+                    }
+                    first
                 }
-                first
             } else {
                 rest.len()
             };
             if n == 0 {
                 return None;
             }
-            let roman = join(units(0, &rest[..n], &format!("{}{following}", &rest[n..]))?);
-            result.push(Reading::new(pos, next, roman));
+            let value = rest[..n].to_owned();
             rest = &rest[n..];
+            value
         } else {
             rest = rest.strip_prefix(&hiragana(part))?;
-            result.extend(units(pos, part, &format!("{rest}{following}"))?);
-        }
+            part.clone()
+        };
+        result.push(Segment {
+            start: pos,
+            end: next,
+            is_han: *is_han,
+            kana: value,
+        });
         pos = next;
     }
     rest.is_empty().then_some(result)
 }
 
+fn romanize_segments(segments: &[Segment], following: &str) -> Option<Vec<Reading>> {
+    let mut result = vec![];
+    for (i, part) in segments.iter().enumerate() {
+        let mut tail: String = segments[i + 1..].iter().map(|s| s.kana.as_str()).collect();
+        tail.push_str(following);
+        let spans = units(part.start, &part.kana, &tail)?;
+        if part.is_han {
+            result.push(Reading::new(part.start, part.end, join(spans)));
+        } else {
+            result.extend(spans);
+        }
+    }
+    Some(result)
+}
+
 pub fn analyze(text: &str) -> Vec<Reading> {
+    analyze_japanese(text, true, false).0
+}
+
+pub fn analyze_japanese(
+    text: &str,
+    roman: bool,
+    furigana: bool,
+) -> (Vec<Reading>, Vec<Annotation>) {
     let tokens = tokenize(text);
+    let mut kana_ruby = vec![];
     let mut cursor = 0;
     let mut consumed = 0;
     let mut out = vec![];
@@ -191,17 +233,37 @@ pub fn analyze(text: &str) -> Vec<Reading> {
                 }
             });
         let person = if text[offset..].starts_with("一人") {
-            Some("hitori")
+            Some(("hitori", "ひとり"))
         } else if text[offset..].starts_with("二人") {
-            Some("futari")
+            Some(("futari", "ふたり"))
         } else {
             None
         };
-        if let Some(name) =
+        if let Some((name, kana_name)) =
             person.filter(|_| end - start <= 2 && !text[offset + 6..].starts_with(han))
         {
-            out.push(Reading::new(start, start + 2, name));
+            if roman {
+                out.push(Reading::new(start, start + 2, name));
+            }
+            if furigana {
+                kana_ruby.push(Annotation::new(start, start + 2, kana_name));
+            }
             consumed = offset + 6;
+            continue;
+        }
+        let is_kanji = surface.chars().any(han);
+        let segments = if is_kanji {
+            split_reading(start, surface, reading)
+        } else {
+            None
+        };
+        // Only romanization can fall back to the whole token if kana anchors are ambiguous.
+        if furigana {
+            for part in segments.iter().flatten().filter(|p| p.is_han) {
+                kana_ruby.push(Annotation::new(part.start, part.end, &part.kana));
+            }
+        }
+        if !roman {
             continue;
         }
         let function = match (particle, surface.as_str()) {
@@ -216,8 +278,8 @@ pub fn analyze(text: &str) -> Vec<Reading> {
             if let Some(spans) = units(start, surface, following) {
                 out.extend(spans)
             }
-        } else if surface.chars().any(han) {
-            if let Some(spans) = kanji(start, surface, reading, following) {
+        } else if is_kanji {
+            if let Some(spans) = segments.and_then(|parts| romanize_segments(&parts, following)) {
                 out.extend(spans)
             } else {
                 out.push(Reading::new(
@@ -230,5 +292,5 @@ pub fn analyze(text: &str) -> Vec<Reading> {
             out.push(Reading::literal(start, end, surface))
         }
     }
-    out
+    (out, kana_ruby)
 }

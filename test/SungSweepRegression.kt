@@ -12,6 +12,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.rememberTextMeasurer
 import io.github.gaboron.amllspw.lyrics.LyricDocument
+import io.github.gaboron.amllspw.lyrics.LyricEngine
 import io.github.gaboron.amllspw.lyrics.LyricLine
 import io.github.gaboron.amllspw.lyrics.LyricWord
 import io.github.gaboron.amllspw.ui.*
@@ -32,6 +33,20 @@ internal fun verifySungSweep() {
             val line = LyricLine(0, 5000, words.toList())
             val doc = LyricDocument(listOf(line), LyricDocument.Origin.TTML)
             return layoutLyrics(doc, measurer, width, 36f, false, true, false).single().rows.single()
+        }
+        val song = LyricDocument(listOf(LyricLine(0, 4000, listOf(
+            LyricWord("食", 0, 1000), LyricWord("べる", 1000, 2000),
+            LyricWord("食", 2000, 3000), LyricWord("べる", 3000, 4000)
+        ))), LyricDocument.Origin.HOST)
+        val dual = LyricEngine.prepare(song, false, true, false, false, emptyList(), furigana = true)
+        val stacked = layoutLyrics(dual, measurer, 140, 36f, false, true, false).single().rows.single()
+        val lower = stacked.rubyRuns.filter { it.syllable.text == "た" }
+        val upper = stacked.rubyRuns.filter { it.syllable.text == "ta" }
+        check(lower.size == 2 && upper.size == 2 && stacked.main.lineCount >= 2)
+        lower.zip(upper).forEach { (kana, roman) ->
+            check(roman.offset.y >= 0 && roman.offset.y + roman.text.size.height <= kana.offset.y + .01f)
+            check(abs(kana.maskLeft + kana.maskRight - roman.maskLeft - roman.maskRight) < 1f)
+            check(kana.motion.progress(500) == roman.motion.progress(500))
         }
         val first = LyricWord("M", 1000, 2000)
         val space = LyricWord("   ", 0, 5000, timed = false)

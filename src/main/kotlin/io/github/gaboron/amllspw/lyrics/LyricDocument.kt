@@ -27,6 +27,7 @@ data class LyricLine(
     val annotations: List<LyricAnnotation> = emptyList(),
     val romanizationAbove: Boolean = false,
     val translationVariants: List<LyricTranslation> = emptyList(),
+    val furigana: List<LyricAnnotation> = emptyList(),
 ) {
     val text: String get() = words.joinToString("") { it.text }
     val hasWordTiming: Boolean get() = words.any { it.timed }

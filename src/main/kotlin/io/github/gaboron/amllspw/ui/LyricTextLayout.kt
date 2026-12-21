@@ -95,7 +95,9 @@ internal fun layoutLyrics(document: LyricDocument, measurer: TextMeasurer, width
                     else -> TextAlign.Left
                 })
             val text = line.text
-            val ruby = if (annotations.isEmpty()) null else layoutRubyLine(line, annotations, rowWidth, style, measurer)
+            val furigana = if (romanization) line.furigana else emptyList()
+            val ruby = if (annotations.isEmpty() && furigana.isEmpty()) null else
+                layoutRubyLine(line, annotations, furigana, rowWidth, style, measurer)
             val wrapped = if (ruby == null) wrapLyricLine(line, rowWidth, style, measurer) else
                 WrappedLyricText(ruby.main.layoutInput.text.text, ruby.offsets)
             val constraints = Constraints(minWidth = rowWidth, maxWidth = rowWidth)

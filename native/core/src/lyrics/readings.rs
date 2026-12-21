@@ -48,6 +48,7 @@ pub fn kana(c: char) -> bool {
 pub fn annotate(
     doc: &mut Document,
     japanese: bool,
+    furigana: bool,
     cantonese: bool,
     korean: bool,
     languages: &[String],
@@ -64,7 +65,7 @@ pub fn annotate(
         } else {
             languages
         });
-    let ja = japanese
+    let ja = (japanese || furigana)
         && !yue
         && (tags.iter().any(|s| {
             matches!(
@@ -86,7 +87,10 @@ pub fn annotate(
             line.romanization_above = true
         }
         let size = text.encode_utf16().count();
-        if size == 0 || size > remaining || size > 512 || !line.romanization_syllables.is_empty() {
+        if size == 0 || size > remaining || size > 512 {
+            continue;
+        }
+        if !(jp && furigana && kanji) && !line.romanization_syllables.is_empty() {
             continue;
         }
         let supplied = &line.romanization;
@@ -96,8 +100,24 @@ pub fn annotate(
         } else if yue && kanji && !ko && !has_kana {
             let spans = cantonese::analyze(&text);
             cantonese::align(&text, &spans, supplied).unwrap_or_else(|| generated(&spans))
-        } else if jp {
-            let spans = kana::analyze(&text);
+        } else if jp && (japanese || kanji) {
+            let roman = japanese && line.romanization_syllables.is_empty();
+            let (spans, kana_ruby) = kana::analyze_japanese(&text, roman, furigana);
+            if furigana && kanji {
+                let authored = line.ruby();
+                line.furigana = kana_ruby
+                    .into_iter()
+                    .filter(|a| {
+                        !authored.iter().any(|b| {
+                            a.overlaps(b) && b.syllables.iter().any(|s| s.text.chars().any(kana))
+                        })
+                    })
+                    .collect();
+            }
+            if !roman {
+                remaining -= size;
+                continue;
+            }
             if supplied.trim().is_empty() {
                 generated(&spans)
             } else if let Some(result) = alignment::exact(&spans, supplied) {
