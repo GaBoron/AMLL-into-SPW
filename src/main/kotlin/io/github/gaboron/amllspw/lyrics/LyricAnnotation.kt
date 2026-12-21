@@ -11,5 +11,9 @@ data class LyricAnnotation(
     val distribute: Boolean = false,
     val generated: Boolean = false,
 ) {
+    internal val authoredRomanization: Boolean get() = !generated && syllables.any { syllable ->
+        syllable.text.any { Character.UnicodeScript.of(it.code) == Character.UnicodeScript.LATIN }
+    }
+
     val text: String get() = syllables.joinToString("") { it.text }
 }

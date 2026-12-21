@@ -57,7 +57,7 @@ internal suspend fun renderLyricCard(song: LyricsPresentation, selection: LyricD
     val groups = layoutLyrics(selection, measurer, BODY, fontSize.toFloat(),
         showSecondary = includeTranslation, romanization = false, translation = includeTranslation,
         typography = LyricTypography(weight, bundledFamily = weight.family),
-        translationLanguage = language, prepareWordAnimation = false) { context.ensureActive() }
+        translationLanguage = language, prepareWordAnimation = false, includeRuby = false) { context.ensureActive() }
     // The player reserves trailing space between groups. Center the visible rows only.
     val bodyHeight = ceil(groups.last().top + groups.last().rowHeights.sum()).toInt()
     require(bodyHeight <= 32_000) { "图片过长，请减少所选行数或复制文本" }

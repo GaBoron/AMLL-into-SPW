@@ -15,8 +15,16 @@
           "default_value": "zh-CN", "summary": "多语种 TTML 每行只显示所选语种的一条翻译；没有对应语种时保留未标语种的翻译，否则不显示翻译。"
         },
         {
-          "type": "switch", "key": "romanization", "title": "显示音译与注音", "default_value": true,
-          "summary": "显示整行音译和自动生成的注音。歌词自带的逐字 Ruby 始终显示。"
+          "type": "switch", "key": "romanization", "title": "显示歌词自带罗马音", "default_value": true,
+          "summary": "显示歌词文件中的整行音译和逐字罗马音。关闭后仍保留自带的假名注音。"
+        },
+        {
+          "type": "switch", "key": "automatic_japanese_ruby", "title": "自动补充日语罗马音", "default_value": false,
+          "summary": "为日语歌词补充逐字罗马音。离线生成的读音可能不准确。"
+        },
+        {
+          "type": "switch", "key": "automatic_furigana", "title": "自动补充日语振假名", "default_value": false,
+          "summary": "仅在汉字上方标注平假名。与逐字罗马音同时显示时，振假名紧贴汉字。"
         },
         {
           "type": "switch", "key": "romanization_first", "title": "音译排在翻译前", "default_value": false,
@@ -75,20 +83,12 @@
       "config": "amll.json",
       "preferences": [
         {
-          "type": "switch", "key": "automatic_furigana", "title": "自动生成日语振假名", "default_value": false,
-          "summary": "仅在日语歌词的汉字上方标注平假名，保留原有注音。需开启「显示音译与注音」，与自动罗马注音同时开启时分两排显示。"
-        },
-        {
-          "type": "switch", "key": "automatic_japanese_ruby", "title": "自动生成逐字罗马注音", "default_value": false,
-          "summary": "为日语歌词补充逐字罗马注音；需开启音译与注音显示，读音可能不准确。"
-        },
-        {
           "type": "switch", "key": "automatic_cantonese_ruby", "title": "自动生成逐字粤语注音", "default_value": false,
-          "summary": "按歌曲语言元数据识别粤语，离线生成带声调数字的粤拼；需开启音译与注音显示，读音可能不准确。"
+          "summary": "按歌曲语言元数据识别粤语，离线生成带声调数字的粤拼，读音可能不准确。"
         },
         {
           "type": "switch", "key": "automatic_korean_ruby", "title": "自动生成逐字韩语注音", "default_value": false,
-          "summary": "为韩文音节离线生成逐字罗马注音；需开启音译与注音显示，读音可能不准确。"
+          "summary": "为韩文音节离线生成逐字罗马注音，读音可能不准确。"
         },
         {
           "type": "switch", "key": "automatic_vocal_roles", "title": "自动识别对唱与背景歌词", "default_value": false,

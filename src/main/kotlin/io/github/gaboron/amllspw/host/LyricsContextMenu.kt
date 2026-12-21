@@ -66,8 +66,14 @@ internal fun LyricsContextMenu(runtime: AmllRuntime, presentation: LyricsPresent
                 LyricMenuItem("显示翻译", checked = options.translation, separatorBefore = true) {
                     save { runtime.preferences.setTranslation(!options.translation) }
                 },
-                LyricMenuItem("显示音译与注音", checked = options.romanization) {
+                LyricMenuItem("显示歌词自带罗马音", checked = options.romanization) {
                     save { runtime.preferences.setRomanization(!options.romanization) }
+                },
+                LyricMenuItem("自动补充日语罗马音", checked = options.automaticJapaneseRuby) {
+                    save { runtime.preferences.setJapaneseRuby(!options.automaticJapaneseRuby) }
+                },
+                LyricMenuItem("自动补充日语振假名", checked = options.automaticFurigana) {
+                    save { runtime.preferences.setFurigana(!options.automaticFurigana) }
                 },
                 LyricMenuItem("显示底栏信息", checked = !options.hideFooter) {
                     save { runtime.preferences.setFooterVisible(options.hideFooter) }

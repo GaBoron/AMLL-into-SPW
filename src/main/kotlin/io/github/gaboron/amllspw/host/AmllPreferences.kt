@@ -54,6 +54,8 @@ internal class AmllPreferences(private val manager: ConfigManager) : AutoCloseab
 
     fun setTranslation(visible: Boolean) = saveBoolean("translation", visible, true)
     fun setRomanization(visible: Boolean) = saveBoolean("romanization", visible, true)
+    fun setJapaneseRuby(enabled: Boolean) = saveBoolean("automatic_japanese_ruby", enabled, false)
+    fun setFurigana(enabled: Boolean) = saveBoolean("automatic_furigana", enabled, false)
     fun setFooterVisible(visible: Boolean) = saveBoolean("hide_footer", !visible, false)
     fun setRebuildPlayerPage(enabled: Boolean) = saveBoolean("rebuild_player_page", enabled, false)
     fun setQueueActualOrder(actual: Boolean) = saveBoolean(QUEUE_ACTUAL_ORDER, actual, false)

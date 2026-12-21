@@ -48,8 +48,16 @@ internal fun verifySungSweep() {
             song.lines.single().words.mapIndexed { index, word -> if (index == 0) word.copy(ruby = "ta") else word }
         )))
         val prepared = LyricEngine.prepare(mixed, false, true, false, false, emptyList(), furigana = true)
-        val authored = layoutLyrics(prepared, measurer, 440, 36f, false, false, false).single().rows.single()
-        check(authored.rubyRuns.single().syllable.text == "ta")
+        fun hideSupplied(doc: LyricDocument) =
+            layoutLyrics(doc, measurer, 440, 36f, true, false, false).single().rows.single()
+        val onlyKana = hideSupplied(kanaOnly)
+        check(onlyKana.auxiliary.isEmpty() && onlyKana.upperRomanization == null)
+        check(onlyKana.rubyRuns.map { it.syllable.text } == listOf("た", "た"))
+        val mixedKana = LyricEngine.prepare(mixed, false, false, false, false, emptyList(), furigana = true)
+        check(hideSupplied(mixedKana).rubyRuns.map { it.syllable.text } == listOf("た", "た"))
+        check(hideSupplied(prepared).rubyRuns.count { it.syllable.text == "ta" } == 1)
+        val authoredKana = LyricLine(0, 1000, listOf(LyricWord("食", 0, 1000, ruby = "た")))
+        check(hideSupplied(song.copy(lines = listOf(authoredKana))).rubyRuns.single().syllable.text == "た")
         val stacked = layoutLyrics(dual, measurer, 140, 36f, false, true, false).single().rows.single()
         val lower = stacked.rubyRuns.filter { it.syllable.text == "た" }
         val upper = stacked.rubyRuns.filter { it.syllable.text == "ta" }

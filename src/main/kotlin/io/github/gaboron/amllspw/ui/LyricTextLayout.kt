@@ -77,6 +77,7 @@ internal fun layoutLyrics(document: LyricDocument, measurer: TextMeasurer, width
     centered: Boolean = false,
     orbit: Boolean = centered,
     dialogue: Boolean = false,
+    includeRuby: Boolean = true,
     checkActive: () -> Unit = {}): List<GroupLayout> {
     var top = 0f
     val hasDuet = document.lines.any { it.duet }
@@ -87,8 +88,11 @@ internal fun layoutLyrics(document: LyricDocument, measurer: TextMeasurer, width
         checkActive()
         val layouts = rows.sortedBy { it.value.background }.map { (index, line) ->
             val size = if (!line.background) fontSize else (fontSize * .7f).coerceAtLeast(if (original) 10f else 0f)
-            val annotations = if (original || romanization) display[index].ruby else
-                display[index].ruby.filterNot { it.generated }
+            val annotations = when {
+                !includeRuby -> emptyList()
+                original || romanization -> display[index].ruby
+                else -> display[index].ruby.filterNot { it.authoredRomanization }
+            }
             val style = typography.textStyle(size).copy(lineHeight = (size * 1.24f).sp,
                 textAlign = when {
                     centered -> TextAlign.Center
@@ -96,7 +100,7 @@ internal fun layoutLyrics(document: LyricDocument, measurer: TextMeasurer, width
                     else -> TextAlign.Left
                 })
             val text = line.text
-            val furigana = if (romanization) line.furigana else emptyList()
+            val furigana = if (includeRuby) line.furigana else emptyList()
             val ruby = if (annotations.isEmpty() && furigana.isEmpty()) null else
                 layoutRubyLine(line, annotations, furigana, rowWidth, style, measurer)
             val wrapped = if (ruby == null) wrapLyricLine(line, rowWidth, style, measurer) else
