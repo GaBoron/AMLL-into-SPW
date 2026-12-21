@@ -8,6 +8,7 @@ import com.sun.jna.platform.win32.WinDef.RECT
 import com.sun.jna.platform.win32.WinUser.*
 import com.sun.jna.ptr.IntByReference
 import com.sun.jna.win32.StdCallLibrary
+import io.github.gaboron.amllspw.ui.WindowFrameInsets
 import java.awt.Rectangle
 import java.awt.Window
 import java.awt.geom.Area
@@ -19,6 +20,7 @@ private interface PlayerDwm : StdCallLibrary {
 
 private interface PlayerUser32 : StdCallLibrary {
     fun GetDpiForWindow(window: HWND): Int
+    fun GetSystemMetricsForDpi(index: Int, dpi: Int): Int
     fun GetTopWindow(parent: HWND?): HWND?
     fun GetWindowRgnBox(window: HWND, bounds: RECT): Int
     fun SetThreadDpiAwarenessContext(context: Pointer): Pointer?
@@ -95,6 +97,9 @@ internal class WindowsPlayerOcclusion private constructor(private val target: HW
         private const val DWMWA_EXTENDED_FRAME_BOUNDS = 9
         private const val DWMWA_CLOAKED = 14
         private const val WS_EX_NOREDIRECTIONBITMAP = 0x00200000
+        private const val SM_CXSIZEFRAME = 32
+        private const val SM_CYSIZEFRAME = 33
+        private const val SM_CXPADDEDBORDER = 92
         private val perMonitorAwareV2 by lazy { Pointer.createConstant(-4L) }
         private val user by lazy { User32.INSTANCE }
         private val dwm by lazy { Native.load("dwmapi", PlayerDwm::class.java) }
@@ -107,6 +112,27 @@ internal class WindowsPlayerOcclusion private constructor(private val target: HW
             null
         } catch (_: LinkageError) {
             null
+        }
+
+        /** Query Win32 maximized frame border insets only when the host HWND is confirmed maximized. */
+        fun maximizedFrameInsets(window: Window?): WindowFrameInsets? {
+            if (window == null || !System.getProperty("os.name").startsWith("Windows", ignoreCase = true)) return null
+            return try {
+                val pointer = Native.getWindowPointer(window) ?: return null
+                val hwnd = HWND(pointer)
+                if (user.GetWindowLong(hwnd, GWL_STYLE) and WS_MAXIMIZE == 0) return null
+                val dpi = windows.GetDpiForWindow(hwnd)
+                if (dpi <= 0) return null
+                val frameX = windows.GetSystemMetricsForDpi(SM_CXSIZEFRAME, dpi)
+                val frameY = windows.GetSystemMetricsForDpi(SM_CYSIZEFRAME, dpi)
+                val padding = windows.GetSystemMetricsForDpi(SM_CXPADDEDBORDER, dpi)
+                if (frameX <= 0 || frameY <= 0 || padding < 0) return null
+                WindowFrameInsets(frameX + padding, frameY + padding, frameX + padding, frameY + padding)
+            } catch (_: Exception) {
+                null
+            } catch (_: LinkageError) {
+                null
+            }
         }
     }
 }

@@ -3,11 +3,16 @@ package io.github.gaboron.amllspw.verify
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.MutableWindowInsets
+import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.offset
+import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.mutableStateOf
@@ -33,6 +38,8 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.getAllSemanticsNodes
 import androidx.compose.ui.semantics.getOrNull
 import androidx.compose.ui.text.rememberTextMeasurer
+import androidx.compose.ui.unit.Density
+import androidx.compose.ui.unit.IntRect
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import io.github.gaboron.amllspw.cover.inkContrast
@@ -40,6 +47,7 @@ import io.github.gaboron.amllspw.cover.inkLuminance
 import io.github.gaboron.amllspw.host.NativeEndSeek
 import io.github.gaboron.amllspw.host.NativeFullscreenIcon
 import io.github.gaboron.amllspw.host.opaqueWindowArea
+import io.github.gaboron.amllspw.host.startPlayerPreferenceScope
 import io.github.gaboron.amllspw.lyrics.LyricDocument
 import io.github.gaboron.amllspw.lyrics.LyricLine
 import io.github.gaboron.amllspw.lyrics.LyricWord
@@ -48,6 +56,7 @@ import io.github.gaboron.amllspw.ui.AmllPlayerStyle
 import io.github.gaboron.amllspw.ui.LineLayout
 import io.github.gaboron.amllspw.ui.LyricLinePainter
 import io.github.gaboron.amllspw.ui.LyricsPresentation
+import io.github.gaboron.amllspw.ui.OriginalSettings
 import io.github.gaboron.amllspw.ui.PlayerControls
 import io.github.gaboron.amllspw.ui.PlayerPage
 import io.github.gaboron.amllspw.ui.PlayerPointerIdle
@@ -55,16 +64,26 @@ import io.github.gaboron.amllspw.ui.PlayerMediaButtonContent
 import io.github.gaboron.amllspw.ui.PlayerValueHandoff
 import io.github.gaboron.amllspw.ui.RenderOptions
 import io.github.gaboron.amllspw.ui.VisiblePlayerEffect
+import io.github.gaboron.amllspw.ui.WindowFrameInsets
+import io.github.gaboron.amllspw.ui.WindowPlayerMountDecision
+import io.github.gaboron.amllspw.ui.WindowPlayerMountStatus
 import io.github.gaboron.amllspw.ui.WindowPlayerPage
 import io.github.gaboron.amllspw.ui.layoutLyrics
 import io.github.gaboron.amllspw.ui.playerWholeTime
 import io.github.gaboron.amllspw.ui.rememberDisplayedTrackProgress
 import io.github.gaboron.amllspw.ui.trackPlayerPointer
+import kotlinx.coroutines.cancel
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.MutableStateFlow
 import org.jetbrains.skia.Bitmap
 import java.awt.Rectangle
 import java.awt.event.MouseEvent
 import java.awt.geom.Area
 import java.awt.image.BufferedImage
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.TimeUnit
+import java.util.concurrent.atomic.AtomicBoolean
+import java.util.concurrent.atomic.AtomicReference
 import kotlin.math.abs
 import kotlin.math.roundToInt
 
@@ -84,6 +103,9 @@ internal fun verifyPlayerFeedback() {
     verifyPlayerCaptionPolarity()
     verifyNativeFullscreenTint()
     verifyWindowPlayerPage()
+    verifyMaximizedWindowPlayerPage()
+    verifyCenteredPanelDoesNotMount()
+    verifyPlayerPreferenceScope()
     verifyPlayerOcclusionCoverage()
     verifyPlayerClockTicks()
     verifyPointerHideAndRestore()
@@ -256,6 +278,364 @@ private fun verifyWindowPlayerPage() {
         repeat(3) { check(frame() == 0xffffff00.toInt() && interactive) }
         check(pageFrames > beforeRestore) { "An initially hidden restored player must resume its frame clock" }
     } finally { scene.close() }
+}
+
+@OptIn(ExperimentalComposeUiApi::class, ExperimentalLayoutApi::class)
+private fun verifyMaximizedWindowPlayerPage() {
+    // Reproduce WindowsSaltWindowFrame on a 175% display (frame+padding = 12px, top = 10px).
+    val maximizedInsets = WindowInsets(left = 12, top = 10, right = 12, bottom = 12)
+    val floatingInsets = WindowInsets(0, 0, 0, 0)
+    val frameInsets = MutableWindowInsets(maximizedInsets)
+    val expanded = mutableStateOf(false)
+    val mounted = mutableStateOf(false)
+    val decisions = mutableListOf<WindowPlayerMountDecision>()
+    val scene = ImageComposeScene(width = 320, height = 180, density = Density(1.75f)) {
+        Box(Modifier.fillMaxSize().background(Color.Black).windowInsetsPadding(frameInsets)) {
+            Box(Modifier.fillMaxSize().background(Color.Black)) {
+                if (!mounted.value && expanded.value) {
+                    Box(Modifier.fillMaxSize().background(Color.Magenta))
+                }
+                WindowPlayerPage(
+                    expanded = expanded.value,
+                    reducedMotion = false,
+                    windowSize = IntSize(320, 180),
+                    mounted = mounted.value,
+                    onMount = { mounted.value = true },
+                    onUnmount = { mounted.value = false },
+                    onMountDecision = { decisions += it },
+                ) {
+                    Box(Modifier.fillMaxSize().background(Color.Red))
+                }
+                Box(Modifier.fillMaxWidth().height(8.dp).background(Color.Green))
+            }
+        }
+    }
+    try {
+        var time = 0L
+        fun render(checkFrame: (Bitmap) -> Unit) = scene.render(time.also { time += 16_666_667L }).use { image ->
+            Bitmap.makeFromImage(image).use(checkFrame)
+        }
+        // Cold start directly in 175% maximized state; mount before the first player open.
+        repeat(3) {
+            render { pixels ->
+                check(pixels.getColor(160, 14) == 0xff00ff00.toInt()) { "Title bar must stay visible while collapsed" }
+                check(pixels.getColor(160, 100) == 0xff000000.toInt())
+            }
+        }
+        check(mounted.value) { "A 175% maximized host window with WindowsSaltWindowFrame insets must mount" }
+        check(decisions.size == 1 && decisions.single().status == WindowPlayerMountStatus.MOUNTED &&
+            decisions.single().actual == IntRect(12, 10, 308, 168) &&
+            decisions.single().expected == IntRect(12, 10, 308, 168) &&
+            !decisions.single().usedFallbackInsets) {
+            "Unexpected cold-start maximized mount decision: $decisions"
+        }
+
+        // First open in maximized mode: no stock magenta flash, no blank collapse, title bar stays on top.
+        expanded.value = true
+        repeat(24) {
+            render { pixels ->
+                check(pixels.getColor(160, 14) == 0xff00ff00.toInt()) { "Title bar disappeared during maximized open" }
+                val center = pixels.getColor(160, 100)
+                check(center and 0xff == 0) { "Stock host page flashed through during maximized open: ${center.toUInt().toString(16)}" }
+            }
+        }
+        render { pixels ->
+            check(pixels.getColor(160, 14) == 0xff00ff00.toInt()) { "Title bar missing over maximized rebuilt page" }
+            for ((x, y) in listOf(14 to 100, 160 to 100, 305 to 100, 160 to 165)) {
+                check(pixels.getColor(x, y) == 0xffff0000.toInt()) {
+                    "Maximized rebuilt page did not cover ($x,$y): ${pixels.getColor(x, y).toUInt().toString(16)}"
+                }
+            }
+        }
+
+        // Transition maximized -> floating -> maximized without losing mount, flashing stock, or spamming mount logs.
+        frameInsets.insets = floatingInsets
+        repeat(3) {
+            render { pixels ->
+                check(pixels.getColor(160, 4) == 0xff00ff00.toInt()) { "Floating title bar missing" }
+                for ((x, y) in listOf(2 to 100, 160 to 100, 317 to 100, 160 to 177)) {
+                    check(pixels.getColor(x, y) == 0xffff0000.toInt()) {
+                        "Floating rebuilt page did not fill ($x,$y): ${pixels.getColor(x, y).toUInt().toString(16)}"
+                    }
+                }
+            }
+        }
+        frameInsets.insets = maximizedInsets
+        repeat(3) {
+            render { pixels ->
+                check(pixels.getColor(160, 14) == 0xff00ff00.toInt()) { "Maximized title bar missing after restore" }
+                for ((x, y) in listOf(14 to 100, 160 to 100, 305 to 100, 160 to 165)) {
+                    check(pixels.getColor(x, y) == 0xffff0000.toInt()) {
+                        "Re-maximized rebuilt page did not fill ($x,$y): ${pixels.getColor(x, y).toUInt().toString(16)}"
+                    }
+                }
+            }
+        }
+        check(mounted.value && decisions.size == 1) {
+            "Window placement changes must keep mount and avoid extra mount logs: mounted=${mounted.value}, decisions=$decisions"
+        }
+    } finally { scene.close() }
+
+    // Also verify floating cold start -> maximize before first open -> open.
+    val floatFirstInsets = MutableWindowInsets(floatingInsets)
+    val floatFirstExpanded = mutableStateOf(false)
+    val floatFirstMounted = mutableStateOf(false)
+    val floatFirstScene = ImageComposeScene(width = 320, height = 180, density = Density(1.75f)) {
+        Box(Modifier.fillMaxSize().background(Color.Black).windowInsetsPadding(floatFirstInsets)) {
+            Box(Modifier.fillMaxSize().background(Color.Black)) {
+                if (!floatFirstMounted.value && floatFirstExpanded.value) {
+                    Box(Modifier.fillMaxSize().background(Color.Magenta))
+                }
+                WindowPlayerPage(
+                    expanded = floatFirstExpanded.value,
+                    reducedMotion = true,
+                    windowSize = IntSize(320, 180),
+                    mounted = floatFirstMounted.value,
+                    onMount = { floatFirstMounted.value = true },
+                    onUnmount = { floatFirstMounted.value = false },
+                ) {
+                    Box(Modifier.fillMaxSize().background(Color.Red))
+                }
+                Box(Modifier.fillMaxWidth().height(8.dp).background(Color.Green))
+            }
+        }
+    }
+    try {
+        var time = 0L
+        fun render(checkFrame: (Bitmap) -> Unit) = floatFirstScene.render(time.also { time += 16_666_667L }).use { image ->
+            Bitmap.makeFromImage(image).use(checkFrame)
+        }
+        repeat(2) { render {} }
+        check(floatFirstMounted.value)
+        floatFirstInsets.insets = maximizedInsets
+        floatFirstExpanded.value = true
+        repeat(2) {
+            render { pixels ->
+                check(pixels.getColor(160, 14) == 0xff00ff00.toInt())
+                check(pixels.getColor(160, 100) == 0xffff0000.toInt())
+            }
+        }
+    } finally { floatFirstScene.close() }
+
+    // Verify Win32 maximized fallback path when ancestor WindowInsets are unavailable.
+    val fallbackMounted = mutableStateOf(false)
+    val fallbackDecisions = mutableListOf<WindowPlayerMountDecision>()
+    val fallbackScene = ImageComposeScene(width = 320, height = 180, density = Density(1f)) {
+        Box(Modifier.fillMaxSize().background(Color.Black).padding(start = 12.dp, top = 10.dp, end = 12.dp, bottom = 12.dp)) {
+            WindowPlayerPage(
+                expanded = true,
+                reducedMotion = true,
+                windowSize = IntSize(320, 180),
+                mounted = fallbackMounted.value,
+                onMount = { fallbackMounted.value = true },
+                onUnmount = { fallbackMounted.value = false },
+                fallbackFrameInsets = { WindowFrameInsets(12, 12, 12, 12) },
+                onMountDecision = { fallbackDecisions += it },
+            ) {
+                Box(Modifier.fillMaxSize().background(Color.Red))
+            }
+            Box(Modifier.fillMaxWidth().height(8.dp).background(Color.Green))
+        }
+    }
+    try {
+        var time = 0L
+        repeat(3) {
+            fallbackScene.render(time.also { time += 16_666_667L }).use { image ->
+                if (it == 2) Bitmap.makeFromImage(image).use { pixels ->
+                    check(pixels.getColor(160, 14) == 0xff00ff00.toInt())
+                    check(pixels.getColor(160, 100) == 0xffff0000.toInt())
+                }
+            }
+        }
+        check(fallbackMounted.value && fallbackDecisions.size == 1 && fallbackDecisions.single().usedFallbackInsets) {
+            "Expected confirmed Windows maximized fallback mount, got mounted=${fallbackMounted.value}, decisions=$fallbackDecisions"
+        }
+    } finally { fallbackScene.close() }
+}
+
+@OptIn(ExperimentalComposeUiApi::class, ExperimentalLayoutApi::class)
+private fun verifyCenteredPanelDoesNotMount() {
+    // A centered panel with 12dp margin on all 4 sides must NEVER mount, neither floating nor maximized,
+    // and must keep the stock host page visible instead of replacing it with an empty spacer.
+    val floatingMounted = mutableStateOf(false)
+    val floatingWindowSize = mutableStateOf(IntSize(320, 180))
+    val floatingDecisions = mutableListOf<WindowPlayerMountDecision>()
+    val floatingScene = ImageComposeScene(width = 320, height = 180, density = Density(1.75f)) {
+        Box(Modifier.fillMaxSize().background(Color.Black).padding(12.dp)) {
+            if (!floatingMounted.value) {
+                Box(Modifier.fillMaxSize().background(Color.Magenta))
+            }
+            WindowPlayerPage(
+                expanded = true,
+                reducedMotion = true,
+                windowSize = floatingWindowSize.value,
+                mounted = floatingMounted.value,
+                onMount = { floatingMounted.value = true },
+                onUnmount = { floatingMounted.value = false },
+                onMountDecision = { floatingDecisions += it },
+            ) {
+                Box(Modifier.fillMaxSize().background(Color.Red))
+            }
+        }
+    }
+    try {
+        var time = 0L
+        for (size in listOf(IntSize(320, 180), IntSize(320, 180), IntSize(328, 184), IntSize(336, 190))) {
+            floatingWindowSize.value = size
+            floatingScene.render(time.also { time += 16_666_667L }).use { image ->
+                Bitmap.makeFromImage(image).use { pixels ->
+                    check(pixels.getColor(160, 90) == 0xffff00ff.toInt()) {
+                        "Centered 12dp panel must keep stock host page instead of mounting"
+                    }
+                }
+            }
+        }
+        check(!floatingMounted.value)
+        check(floatingDecisions.size == 1 && floatingDecisions.single().status == WindowPlayerMountStatus.BLOCKED &&
+            floatingDecisions.single().actual == IntRect(21, 21, 299, 159) &&
+            floatingDecisions.single().expected == IntRect(0, 0, 320, 180)) {
+            "Blocked mount log must fire once without resize spam: $floatingDecisions"
+        }
+    } finally { floatingScene.close() }
+
+    // Same 12dp centered panel inside a 175% maximized WindowsSaltWindowFrame: still rejected.
+    val maxInsets = MutableWindowInsets(WindowInsets(12, 10, 12, 12))
+    val maxMounted = mutableStateOf(false)
+    val maxDecisions = mutableListOf<WindowPlayerMountDecision>()
+    val maxScene = ImageComposeScene(width = 320, height = 180, density = Density(1.75f)) {
+        Box(Modifier.fillMaxSize().background(Color.Black).windowInsetsPadding(maxInsets).padding(12.dp)) {
+            if (!maxMounted.value) {
+                Box(Modifier.fillMaxSize().background(Color.Magenta))
+            }
+            WindowPlayerPage(
+                expanded = true,
+                reducedMotion = true,
+                windowSize = IntSize(320, 180),
+                mounted = maxMounted.value,
+                onMount = { maxMounted.value = true },
+                onUnmount = { maxMounted.value = false },
+                fallbackFrameInsets = { WindowFrameInsets(12, 12, 12, 12) },
+                onMountDecision = { maxDecisions += it },
+            ) {
+                Box(Modifier.fillMaxSize().background(Color.Red))
+            }
+        }
+    }
+    try {
+        var time = 0L
+        repeat(3) {
+            maxScene.render(time.also { time += 16_666_667L }).use { image ->
+                Bitmap.makeFromImage(image).use { pixels ->
+                    check(pixels.getColor(160, 90) == 0xffff00ff.toInt())
+                }
+            }
+        }
+        check(!maxMounted.value && maxDecisions.size == 1 &&
+            maxDecisions.single().status == WindowPlayerMountStatus.BLOCKED &&
+            maxDecisions.single().actual == IntRect(33, 31, 287, 147) &&
+            maxDecisions.single().expected == IntRect(12, 10, 308, 168)) {
+            "Centered 12dp panel inside maximized frame must stay blocked: $maxDecisions"
+        }
+    } finally { maxScene.close() }
+
+    // Even when Win32 maximized fallback insets are available without ancestor WindowInsets,
+    // a 12dp centered panel (21px at 175%) does not match the actual 12px border and must stay blocked.
+    val fallbackRejectedMounted = mutableStateOf(false)
+    val fallbackRejectedDecisions = mutableListOf<WindowPlayerMountDecision>()
+    val fallbackRejectedScene = ImageComposeScene(width = 320, height = 180, density = Density(1.75f)) {
+        Box(Modifier.fillMaxSize().background(Color.Black).padding(12.dp)) {
+            if (!fallbackRejectedMounted.value) {
+                Box(Modifier.fillMaxSize().background(Color.Magenta))
+            }
+            WindowPlayerPage(
+                expanded = true,
+                reducedMotion = true,
+                windowSize = IntSize(320, 180),
+                mounted = fallbackRejectedMounted.value,
+                onMount = { fallbackRejectedMounted.value = true },
+                onUnmount = { fallbackRejectedMounted.value = false },
+                fallbackFrameInsets = { WindowFrameInsets(12, 12, 12, 12) },
+                onMountDecision = { fallbackRejectedDecisions += it },
+            ) {
+                Box(Modifier.fillMaxSize().background(Color.Red))
+            }
+        }
+    }
+    try {
+        var time = 0L
+        repeat(3) {
+            fallbackRejectedScene.render(time.also { time += 16_666_667L }).use { image ->
+                Bitmap.makeFromImage(image).use { pixels ->
+                    check(pixels.getColor(160, 90) == 0xffff00ff.toInt())
+                }
+            }
+        }
+        check(!fallbackRejectedMounted.value && fallbackRejectedDecisions.size == 1 &&
+            fallbackRejectedDecisions.single().status == WindowPlayerMountStatus.BLOCKED &&
+            fallbackRejectedDecisions.single().actual == IntRect(21, 21, 299, 159) &&
+            fallbackRejectedDecisions.single().expected == IntRect(12, 12, 308, 168)) {
+            "Centered 12dp panel must not pass Win32 maximized fallback: $fallbackRejectedDecisions"
+        }
+    } finally { fallbackRejectedScene.close() }
+}
+
+private fun verifyPlayerPreferenceScope() {
+    val options = MutableStateFlow(RenderOptions(rebuildPlayerPage = true))
+    val original = MutableStateFlow<OriginalSettings?>(null)
+    val rebuild = AtomicBoolean(false)
+    val warmupError = AtomicReference<Throwable?>(null)
+    val warmupFailed = CountDownLatch(1)
+    val scope = startPlayerPreferenceScope(
+        options = options,
+        originalSettings = original,
+        onRebuildPage = { rebuild.set(it) },
+        warmup = { throw IllegalStateException("simulated warmup failure") },
+        onWarmupFailure = {
+            warmupError.set(it)
+            warmupFailed.countDown()
+        },
+    )
+    try {
+        check(rebuild.get()) { "rebuildPage must initialize synchronously before async collection runs" }
+        check(warmupFailed.await(2, TimeUnit.SECONDS)) { "Warmup failure was not reported" }
+        check(warmupError.get() is IllegalStateException)
+
+        // Preference collection must survive an isolated warmup failure.
+        options.value = RenderOptions(rebuildPlayerPage = false)
+        val offDeadline = System.nanoTime() + 2_000_000_000L
+        while (rebuild.get() && System.nanoTime() < offDeadline) Thread.sleep(5)
+        check(!rebuild.get()) { "Preference collection stopped after warmup failure" }
+
+        original.value = OriginalSettings()
+        val onDeadline = System.nanoTime() + 2_000_000_000L
+        while (!rebuild.get() && System.nanoTime() < onDeadline) Thread.sleep(5)
+        check(rebuild.get()) { "Session override did not re-enable rebuildPage after warmup failure" }
+    } finally {
+        scope.cancel()
+    }
+
+    // Cancellation must exit warmup cleanly without reporting a failure.
+    val started = CountDownLatch(1)
+    val cancelledCleanly = CountDownLatch(1)
+    val unexpectedFailure = AtomicReference<Throwable?>(null)
+    val cancelScope = startPlayerPreferenceScope(
+        options = options,
+        originalSettings = original,
+        onRebuildPage = {},
+        warmup = {
+            started.countDown()
+            try {
+                delay(60_000)
+            } finally {
+                cancelledCleanly.countDown()
+            }
+        },
+        onWarmupFailure = { unexpectedFailure.set(it) },
+    )
+    check(started.await(2, TimeUnit.SECONDS))
+    cancelScope.cancel()
+    check(cancelledCleanly.await(2, TimeUnit.SECONDS)) { "Warmup did not exit on scope cancellation" }
+    check(unexpectedFailure.get() == null) { "Cancellation must not be reported as a warmup failure" }
 }
 
 private fun verifyPlayerOcclusionCoverage() {

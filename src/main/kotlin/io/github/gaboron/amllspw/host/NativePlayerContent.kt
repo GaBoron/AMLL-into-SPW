@@ -7,10 +7,12 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.*
 import androidx.compose.ui.ExperimentalComposeUiApi
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.awt.LocalAwtWindow
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.painter.Painter
 import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.platform.WindowInfo
+import androidx.compose.ui.unit.IntRect
 import androidx.compose.ui.unit.dp
 import com.xuncorp.spw.workshop.api.WorkshopApi
 import com.xuncorp.spw.workshop.api.hook.HookHandle
@@ -26,12 +28,15 @@ import io.github.gaboron.amllspw.cover.findCoverPoster
 import io.github.gaboron.amllspw.ui.CoverPreview
 import io.github.gaboron.amllspw.ui.LyricsPresentation
 import io.github.gaboron.amllspw.ui.PlayerMix
+import io.github.gaboron.amllspw.ui.OriginalSettings
 import io.github.gaboron.amllspw.ui.RenderOptions
 import io.github.gaboron.amllspw.ui.forSession
 import io.github.gaboron.amllspw.ui.rememberCoverPreview
 import io.github.gaboron.amllspw.ui.PlayerPage
 import io.github.gaboron.amllspw.ui.PlayerLyricVisibility
 import io.github.gaboron.amllspw.ui.rememberPlayerLyricVisibility
+import io.github.gaboron.amllspw.ui.WindowPlayerMountDecision
+import io.github.gaboron.amllspw.ui.WindowPlayerMountStatus
 import io.github.gaboron.amllspw.ui.WindowPlayerPage
 import io.github.gaboron.amllspw.ui.PlayerExtensionButtons
 import io.github.gaboron.amllspw.ui.PlayerMediaButton
@@ -45,17 +50,48 @@ import io.github.gaboron.amllspw.ui.preloadPlayerIcons
 import java.lang.invoke.MethodType
 import java.lang.reflect.Method
 import java.lang.StackWalker
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
-import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.Job
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.cancel
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.runInterruptible
 import java.util.concurrent.TimeUnit
+
+/** Keep startup rebuild state synchronous and isolate optional warmup failures from preference collection. */
+internal fun startPlayerPreferenceScope(
+    options: StateFlow<RenderOptions>,
+    originalSettings: StateFlow<OriginalSettings?>,
+    onRebuildPage: (Boolean) -> Unit,
+    warmup: suspend CoroutineScope.() -> Unit,
+    onWarmupFailure: (Throwable) -> Unit,
+): CoroutineScope {
+    onRebuildPage(options.value.forSession(originalSettings.value).rebuildPlayerPage)
+    val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
+    scope.launch {
+        options.combine(originalSettings, RenderOptions::forSession)
+            .collect { onRebuildPage(it.rebuildPlayerPage) }
+    }
+    scope.launch {
+        try {
+            warmup()
+        } catch (cancelled: CancellationException) {
+            throw cancelled
+        } catch (failure: Throwable) {
+            onWarmupFailure(failure)
+        }
+    }
+    return scope
+}
+
+private fun formatMountBounds(rect: IntRect): String =
+    "[${rect.left},${rect.top}..${rect.right},${rect.bottom}](${rect.width}x${rect.height})"
 
 @Composable
 internal fun NativeFullscreenIcon(painter: Painter, description: String?, modifier: Modifier, hostTint: Color,
@@ -107,16 +143,19 @@ internal class NativePlayerContent(val target: NativePlayerTarget,
         var darkBackground by mutableStateOf(true)
     }
     private var windowPlayer by mutableStateOf<MountedPlayer?>(null)
-    private var preferenceCollection: Job? = null
+    private var preferenceScope: CoroutineScope? = null
     private var pageBridge: RebuiltPlayerBridge? = null
 
     /** Enable the page and its surrounding layers together, after every hook is installed. */
     fun install(runtime: AmllRuntime) {
-        check(handles.isEmpty() && preferenceCollection == null)
+        check(handles.isEmpty() && preferenceScope == null)
         // The material getter reads snapshot state without entering a composition.
-        // One owned collector keeps its setting synchronized with the page and native controls.
-        preferenceCollection = CoroutineScope(Dispatchers.Default).launch(start = CoroutineStart.UNDISPATCHED) {
-            launch {
+        // Initialize synchronously so hooks never observe a false startup gap, and keep optional warmup isolated.
+        preferenceScope = startPlayerPreferenceScope(
+            options = runtime.preferences.options,
+            originalSettings = runtime.originalSettings,
+            onRebuildPage = { rebuildPage = it },
+            warmup = {
                 // Let the host finish its initial composition before optional rendering work.
                 delay(400)
                 runtime.preferences.options.combine(runtime.originalSettings, RenderOptions::forSession)
@@ -130,10 +169,9 @@ internal class NativePlayerContent(val target: NativePlayerTarget,
                 immersivePlayerShader.preload()
                 ensureActive()
                 immersiveRevealShader.preload()
-            }
-            runtime.preferences.options.combine(runtime.originalSettings, RenderOptions::forSession)
-                .collect { rebuildPage = it.rebuildPlayerPage }
-        }
+            },
+            onWarmupFailure = { AmllLog.warn("播放页预热失败", it) },
+        )
         for ((layer, originalLayer) in chrome) {
             handles += WorkshopApi.hookRegistrar.replaceComposable(layer.member.owner.replace('/', '.'),
                 layer.member.name, layer.caller.replace('/', '.'), layer.member.parameters) { call ->
@@ -201,8 +239,8 @@ internal class NativePlayerContent(val target: NativePlayerTarget,
     override fun close() {
         ready = false
         ownsPointer = false
-        preferenceCollection?.cancel()
-        preferenceCollection = null
+        preferenceScope?.cancel()
+        preferenceScope = null
         windowPlayer = null
         val old = handles.asReversed().toTypedArray()
         handles.clear()
@@ -297,6 +335,7 @@ internal class NativePlayerContent(val target: NativePlayerTarget,
         val state = currentComposer.consume(sheetLocal)
         val expanded = sheetExpanded.invoke(state) == true
         val window = LocalWindowInfo.current
+        val awtWindow = LocalAwtWindow.current
         val visible = rememberPlayerWindowVisible()
         val presentation by runtime.presentation.collectAsState()
         val mix by runtime.mix.collectAsState()
@@ -315,13 +354,25 @@ internal class NativePlayerContent(val target: NativePlayerTarget,
                 onMount = { windowPlayer = MountedPlayer(state, window) },
                 onUnmount = { if (windowPlayer?.sheet === state) windowPlayer = null },
                 windowVisible = visible,
-                onClosed = ordinaryVisibility::reset) { interactive ->
+                onClosed = ordinaryVisibility::reset,
+                fallbackFrameInsets = { WindowsPlayerOcclusion.maximizedFrameInsets(awtWindow) },
+                onMountDecision = ::logMountDecision) { interactive ->
                 if (mounted != null) PlayerTheme {
                     RebuiltPage(runtime, interactive, presentation, options, mix, cover, incoming, lyricVisibility) { dark ->
                         mounted.darkBackground = dark
                     }
                 }
             }
+        }
+    }
+
+    private fun logMountDecision(decision: WindowPlayerMountDecision) {
+        val actual = formatMountBounds(decision.actual)
+        val expected = formatMountBounds(decision.expected)
+        if (decision.status == WindowPlayerMountStatus.MOUNTED) {
+            AmllLog.detail { "播放页已挂载 actual=$actual expected=$expected fallback=${decision.usedFallbackInsets}" }
+        } else {
+            AmllLog.info("播放页暂不挂载，保留原版页面 actual=$actual expected=$expected fallback=${decision.usedFallbackInsets}")
         }
     }
 
