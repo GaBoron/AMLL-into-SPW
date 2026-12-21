@@ -42,7 +42,7 @@ jobs:
             throw "Expected one .spmod package, found $($packages.Count)."
           }
           $sha = $env:GITHUB_SHA.Substring(0, 7)
-          $name = "amll-ea-$sha.spmod"
+          $name = "amll-into-spw-$sha.spmod"
           $path = "build/libs/$name"
           Move-Item -LiteralPath $packages[0].FullName -Destination $path
           "name=$name" >> $env:GITHUB_OUTPUT
