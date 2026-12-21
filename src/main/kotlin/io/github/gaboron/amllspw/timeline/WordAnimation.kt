@@ -1,19 +1,23 @@
 package io.github.gaboron.amllspw.timeline
 
+import io.github.gaboron.amllspw.core.NativeHandle
 import io.github.gaboron.amllspw.lyrics.LyricWord
 
-/** One JNI call per visible row. The atlas reads all grapheme transforms from the same frame. */
-internal class WordAnimation(words: List<LyricWord>, counts: IntArray, private val background: Boolean) {
-    private val input = LongArray(words.size * 6)
-    private val offsets = IntArray(words.size)
+/** One cached row handle per layout; output packs progresses, peak glows and glyph transforms. */
+internal class WordAnimation(words: List<LyricWord>, counts: IntArray, background: Boolean) {
+    private val wordCount = words.size
+    private val offsets = IntArray(wordCount)
+    private val handle: NativeHandle?
     private val output: FloatArray
     private var stamp = Long.MIN_VALUE
+    private var cachedLevel = LEVEL_NONE
 
     init {
-        var cursor = 0
+        val input = LongArray(wordCount * 6)
+        var cursor = wordCount * 2
         words.forEachIndexed { i, word ->
             offsets[i] = cursor
-            cursor += 2 + counts[i] * 5
+            cursor += counts[i] * 5
             val at = i * 6
             input[at] = word.startMs
             input[at + 1] = word.endMs
@@ -22,25 +26,38 @@ internal class WordAnimation(words: List<LyricWord>, counts: IntArray, private v
             input[at + 4] = counts[i].toLong()
             input[at + 5] = (if (word.ruby.isNotEmpty()) word.ruby.codePointCount(0, word.ruby.length) else counts[i]).toLong()
         }
+        handle = if (wordCount == 0) null else NativeHandle(NativeTime.createWords(input, background), NativeTime::dropWords)
         output = FloatArray(cursor)
     }
 
-    fun frame(ms: Long): WordAnimation {
-        if (stamp != ms) {
-            NativeTime.words(input, ms, background, output)
+    fun frame(ms: Long, includeTransforms: Boolean = true): WordAnimation {
+        val required = if (includeTransforms) LEVEL_FULL else LEVEL_PROGRESS
+        if (stamp != ms || cachedLevel < required) {
+            handle?.access { NativeTime.words(it, ms, includeTransforms, output) }
             stamp = ms
+            cachedLevel = required
         }
         return this
     }
-    fun progress(index: Int) = output[offsets[index]]
-    fun peakGlow(index: Int) = output[offsets[index] + 1]
+    fun progress(index: Int): Float {
+        check(cachedLevel >= LEVEL_PROGRESS) { "Word frame has not been computed yet" }
+        return output[index]
+    }
+    fun peakGlow(index: Int): Float {
+        check(cachedLevel == LEVEL_FULL) { "Word transforms were not requested for this frame" }
+        return output[wordCount + index]
+    }
     fun transform(index: Int, glyph: Int): Transform {
-        val at = offsets[index] + 2 + glyph * 5
+        check(cachedLevel == LEVEL_FULL) { "Word transforms were not requested for this frame" }
+        val at = offsets[index] + glyph * 5
         return Transform(output[at], output[at + 1], output[at + 2], output[at + 3], output[at + 4])
     }
     data class Transform(val liftEm: Float = 0f, val scale: Float = 1f, val shiftXEm: Float = 0f,
         val glow: Float = 0f, val blurEm: Float = 0f)
     companion object {
+        private const val LEVEL_NONE = 0
+        private const val LEVEL_PROGRESS = 1
+        private const val LEVEL_FULL = 2
         private val eastAsian = Regex("""[\p{IsHan}\p{IsHiragana}\p{IsKatakana}\p{IsHangul}]""")
     }
 }

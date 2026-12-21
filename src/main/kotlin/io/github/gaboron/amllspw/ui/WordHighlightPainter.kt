@@ -35,16 +35,15 @@ internal class WordHighlightPainter : AutoCloseable {
         unsungColor: Color = color) {
         val imagePaint = sung.tinted(color)
         val basePaint = if (unsungColor == color) imagePaint else unsung.tinted(unsungColor)
-        glowMask.tinted(glowColor)
-        val frame = layout.animation.frame(timeMs)
+        val drawGlow = options.glow && !options.reducedMotion && highlight > .001f
+        if (drawGlow) glowMask.tinted(glowColor)
+        val frame = layout.animation.frame(timeMs, includeTransforms = !options.reducedMotion)
         val progress = frame.progress(region.wordIndex)
-        val peakGlow = frame.peakGlow(region.wordIndex)
         val texture = atlas.get(layout, this)
         // Even short emphasized notes must retain a stronger peak than their resting halo.
-        val bloomOpacity = when {
-            !options.usesColoredInk -> 0f
-            peakGlow > 0f -> minOf(BLOOM_OPACITY, peakGlow * .2f)
-            else -> BLOOM_OPACITY
+        val bloomOpacity = if (!drawGlow || !options.usesColoredInk) 0f else {
+            val peakGlow = frame.peakGlow(region.wordIndex)
+            if (peakGlow > 0f) minOf(BLOOM_OPACITY, peakGlow * .2f) else BLOOM_OPACITY
         }
         for (glyph in region.glyphs) {
             val rect = glyph.bounds
@@ -71,7 +70,7 @@ internal class WordHighlightPainter : AutoCloseable {
                 }
             }) {
                 val native = drawContext.canvas.skiaCanvas
-                if (options.glow && !options.reducedMotion && highlight > .001f) {
+                if (drawGlow) {
                     val lit = when {
                         progress <= 0f -> 0f
                         progress >= .999f -> 1f

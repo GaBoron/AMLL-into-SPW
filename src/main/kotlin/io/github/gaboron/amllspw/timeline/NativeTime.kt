@@ -23,7 +23,9 @@ internal object NativeTime {
     external fun spring(mode: Int, x: Float, v: Float, stiffness: Float, damping: Float,
         target: Float, dt: Float, previous: Float, delay: Float): Long
     external fun envelope(state: FloatArray, active: Boolean, dt: Float, snap: Boolean)
-    external fun words(input: LongArray, now: Long, background: Boolean, output: FloatArray)
+    external fun createWords(input: LongArray, background: Boolean): Long
+    external fun dropWords(id: Long)
+    external fun words(id: Long, now: Long, includeTransforms: Boolean, output: FloatArray)
     external fun annotation(input: LongArray, now: Long, background: Boolean): Long
     external fun dots(): Long
     external fun dropDots(id: Long)
