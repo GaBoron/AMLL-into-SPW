@@ -14,7 +14,11 @@ import androidx.compose.ui.ImageComposeScene
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.luminance
+import androidx.compose.runtime.snapshots.Snapshot
+import io.github.gaboron.amllspw.ui.withWarmupScene
+import java.awt.EventQueue
 import androidx.compose.ui.input.pointer.PointerEventType
 import androidx.compose.ui.unit.dp
 import com.kyant.backdrop.backdrops.rememberLayerBackdrop
@@ -40,7 +44,31 @@ import java.nio.ByteBuffer
 import java.nio.ByteOrder
 import java.nio.file.Path
 
+/** Host snapshot notifications may arrive on AWT while the offscreen owner is alive. */
+@OptIn(ExperimentalComposeUiApi::class)
+private fun verifyWarmupThread() {
+    val owner = Thread.currentThread()
+    val opacity = mutableStateOf(1f)
+    val updates = mutableListOf<Pair<Thread, Float>>()
+    withWarmupScene(32, 32, content = {
+        Box(Modifier.fillMaxSize().graphicsLayer {
+            alpha = opacity.value
+            updates.add(Thread.currentThread() to alpha)
+        }.background(Color.White))
+    }) { scene ->
+        scene.render(0L).close()
+        EventQueue.invokeAndWait {
+            Snapshot.withMutableSnapshot { opacity.value = .5f }
+            Snapshot.sendApplyNotifications()
+        }
+        scene.render(16_666_667L).close()
+    }
+    check(updates.any { it.second == 1f } && updates.last().second == .5f)
+    check(updates.all { it.first === owner }) { "Warmup layer escaped its owner: $updates" }
+}
+
 internal fun verifyPlayerFirstRender() {
+    verifyWarmupThread()
     verifyLyricReflow()
     verifyRainbowLyrics()
     warmPlayerWindow()
