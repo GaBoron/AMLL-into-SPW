@@ -12,6 +12,7 @@ import java.nio.file.Path
 /** The normal test classpath already contains ASM and would hide a broken installation. */
 internal fun verifyPluginPackage(archive: String) {
     val classes = URI.create("jar:${Path.of(archive).toUri()}!/classes/").toURL()
+    verifyHostTransport(classes)
     verifyDeleteAfterUnload(classes)
     URLClassLoader(arrayOf(classes), ClassLoader.getPlatformClassLoader()).use { loader ->
         val target = "io/github/gaboron/amllspw/host/NativeLyricsTarget"
@@ -42,15 +43,30 @@ internal fun verifyPluginPackage(archive: String) {
     println("Packaged core: isolated class loaders, concurrent reload and TTML parsing passed")
 }
 
-/** PF4J can delete an inactive plugin after its archive has already been unloaded. */
-private fun verifyDeleteAfterUnload(classes: java.net.URL) {
+/** SPW 1.20 ships a stripped JVM. A missing HTTP module must not prevent the consent UI from starting. */
+private fun pluginLoader(classes: java.net.URL): URLClassLoader {
     val host = object : ClassLoader(SpwPlugin::class.java.classLoader) {
         override fun loadClass(name: String, resolve: Boolean): Class<*> {
-            if (name.startsWith("io.github.gaboron.amllspw.")) throw ClassNotFoundException(name)
+            if (name.startsWith("java.net.http.") || name.startsWith("io.github.gaboron.amllspw."))
+                throw ClassNotFoundException(name)
             return super.loadClass(name, resolve)
         }
     }
-    val plugin = URLClassLoader(arrayOf(classes), host).use { loader ->
+    return URLClassLoader(arrayOf(classes), host)
+}
+
+private fun verifyHostTransport(classes: java.net.URL) {
+    pluginLoader(classes).use { loader ->
+        val transport = loader.loadClass("io.github.gaboron.amllspw.telemetry.Transport")
+        check(transport.classLoader === loader)
+        transport.getConstructor().newInstance()
+        check(loader.findResource("amll/privacy.md") != null)
+    }
+}
+
+/** PF4J can delete an inactive plugin after its archive has already been unloaded. */
+private fun verifyDeleteAfterUnload(classes: java.net.URL) {
+    val plugin = pluginLoader(classes).use { loader ->
         check(loader.findResource("io/github/gaboron/amllspw/telemetry/Telemetry.class") != null)
         val type = loader.loadClass("io.github.gaboron.amllspw.host.AmllPlugin")
         check(type.classLoader === loader)

@@ -31,6 +31,9 @@ class AmllPlugin(context: PluginContext) : SpwPlugin(context) {
             Telemetry.service = TelemetryService(pluginContext.pluginVersion, pluginContext.spwVersion,
                 runCatching { pluginContext.spwChannel.name }.getOrDefault(""))
             Telemetry.service?.start()
+        }.onFailure { failure ->
+            stopTelemetry()
+            runCatching { AmllLog.warn("匿名遥测初始化失败", failure) }
         }
         var failureCode = Fault.core_load_fail
         try {

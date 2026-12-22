@@ -4,8 +4,6 @@ import androidx.compose.runtime.mutableStateOf
 import com.google.gson.JsonObject
 import io.github.gaboron.amllspw.diagnostics.DiagnosticFiles
 import java.awt.EventQueue
-import java.net.URI
-import java.net.http.*
 import java.time.*
 import java.util.concurrent.*
 
@@ -39,8 +37,14 @@ internal class TelemetryService(pv: String, sv: String, channel: String,
     @Volatile var metrics: Metrics? = null
         private set
 
+    private fun reportFailure(message: String, failure: Throwable) {
+        runCatching { io.github.gaboron.amllspw.diagnostics.AmllLog.warn(message, failure) }
+    }
+
     private fun submit(block: () -> Unit) {
-        runCatching { worker.execute { runCatching(block) } }
+        runCatching {
+            worker.execute { runCatching(block).onFailure { reportFailure("遥测后台任务失败", it) } }
+        }
     }
 
     internal fun checkpoint() = worker.submit { maintain() }
@@ -74,7 +78,10 @@ internal class TelemetryService(pv: String, sv: String, channel: String,
     fun show() = submit {
         val enabled = decision == true && !revoked
         val policy = PrivacySettings.readPolicy()
-        EventQueue.invokeLater { if (!closed) runCatching { dialog.show(enabled, policy) } }
+        EventQueue.invokeLater {
+            if (!closed) runCatching { dialog.show(enabled, policy) }
+                .onFailure { reportFailure("无法显示隐私条款", it) }
+        }
     }
 
     private fun currentOptions() = runCatching {
@@ -226,31 +233,5 @@ internal class TelemetryService(pv: String, sv: String, channel: String,
         EventQueue.invokeLater { dialog.close() }
         submit { maintain() }
         worker.shutdown()
-    }
-}
-
-internal open class Transport {
-    private val client by lazy { HttpClient.newBuilder().connectTimeout(Duration.ofSeconds(4)).build() }
-    private var request: CompletableFuture<*>? = null
-    @Synchronized fun busy() = request != null
-    @Synchronized fun cancel() { request?.cancel(true) }
-
-    open fun post(path: String, json: String, permitted: () -> Boolean, done: (Int,Long) -> Unit) {
-        runCatching {
-            val http = client
-            val message = HttpRequest.newBuilder(URI.create("https://spw-telemetry-ingest.spw-telemetry.workers.dev/v1/$path"))
-                .timeout(Duration.ofSeconds(8)).header("Content-Type","application/json")
-                .POST(HttpRequest.BodyPublishers.ofString(json)).build()
-            synchronized(this) {
-                if (!permitted()) return
-                val future = http.sendAsync(message,HttpResponse.BodyHandlers.discarding())
-                request = future
-                future.whenComplete { response, _ ->
-                    done(response?.statusCode() ?: 0,
-                        response?.headers()?.firstValue("Retry-After")?.orElse("")?.toLongOrNull() ?: 3600)
-                    synchronized(this) { request = null }
-                }
-            }
-        }.onFailure { done(0,0) }
     }
 }
