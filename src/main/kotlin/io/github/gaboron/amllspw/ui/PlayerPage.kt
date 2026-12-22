@@ -83,6 +83,7 @@ internal fun PlayerPage(presentation: LyricsPresentation, options: RenderOptions
     onOriginalChange: (OriginalSettings?) -> Unit = {},
     onTogether: (() -> Unit)? = null,
     lyrics: @Composable () -> Unit) {
+    val measured = modifier.observePage(options, pageExpanded)
     val glassPopups = remember(options.original != null) { PlayerGlassPopups() }
     val backdrop = rememberLayerBackdrop()
     if (pageExpanded && !options.badApple) VisiblePlayerEffect(Unit) {
@@ -118,8 +119,8 @@ internal fun PlayerPage(presentation: LyricsPresentation, options: RenderOptions
             original.controls == OriginalControls.SPECTRUM || !original.staticBackground &&
                 original.background in listOf(OriginalBackground.MESH, OriginalBackground.TITANIUM),
             volume, presentation.trackKey, onPlayback)
-        CompositionLocalProvider(LocalPlayerGlassPopups provides glassPopups, LocalBadApple provides options.badApple) {
-            Box(modifier.fillMaxSize().badAppleOutput()) {
+        CompositionLocalProvider(LocalExpanded provides pageExpanded, LocalSampling provides !options.reducedMotion, LocalPlayerGlassPopups provides glassPopups, LocalBadApple provides options.badApple) {
+            Box(measured.fillMaxSize().badAppleOutput()) {
                 val surface = if (recordBackdrop) Modifier.playerGlassBackdrop(backdrop) else Modifier
                 OriginalPlayerPage(presentation, options, surface, coverPreview, coverDirection,
                     onPlayback, onSeek, transport, readVolume, onVolume, readMode, onMode, queue, spectrum,
@@ -167,9 +168,9 @@ internal fun PlayerPage(presentation: LyricsPresentation, options: RenderOptions
     val pointerModifier = if (pointer == null) Modifier
         else Modifier.trackPlayerPointer(pointer).pointerHoverIcon(pointerIcon ?: PointerIcon.Default,
             overrideDescendants = pointerIcon != null)
-    CompositionLocalProvider(LocalPlayerGlassPopups provides glassPopups, LocalBadApple provides options.badApple,
+    CompositionLocalProvider(LocalExpanded provides pageExpanded, LocalSampling provides !options.reducedMotion, LocalPlayerGlassPopups provides glassPopups, LocalBadApple provides options.badApple,
         LocalPlayerIdlePointerIcon provides pointerIcon) {
-        Box(modifier.fillMaxSize().badAppleOutput().then(pointerModifier).then(flowInput)) {
+        Box(measured.fillMaxSize().badAppleOutput().then(pointerModifier).then(flowInput)) {
             BoxWithConstraints(Modifier.fillMaxSize().clipToBounds()) {
                 val preferred = AmllPlayerStyle(maxWidth.value, maxHeight.value,
                     immersive = immersiveLayers.isNotEmpty(), hasCornerControls = cornerControls != null,

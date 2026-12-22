@@ -1,5 +1,7 @@
 package io.github.gaboron.amllspw.ui
 
+import io.github.gaboron.amllspw.telemetry.*
+
 import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.geometry.Size
@@ -89,6 +91,7 @@ internal class HdrLyricLayer(
             rows.forEach { canvas.drawPicture(it) }
         }, whiteInk = options.brightHdrLyrics && !options.rainbowLyrics) { pixels ->
             output.present(origin.x, origin.y + offset, pixels)
+            Telemetry.active?.use(Feature.HDR)
         }
     }
 
@@ -99,6 +102,7 @@ internal class HdrLyricLayer(
         try {
             block()
         } catch (failure: Throwable) {
+            Telemetry.fault(Fault.render_stopped, Fallback.hdr_canvas)
             AmllLog.warn("HDR 歌词输出中断，已恢复普通显示", failure)
             close()
         } finally {

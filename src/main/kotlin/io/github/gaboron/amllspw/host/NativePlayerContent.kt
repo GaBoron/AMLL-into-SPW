@@ -132,6 +132,7 @@ internal class NativePlayerContent(val target: NativePlayerTarget,
     private val actions = runCatching { NativePlayerActions(loader) }.getOrNull()
     private val extensions = PlayerExtensionClient()
     private val spectrum = runCatching { NativePlayerSpectrum(loader, extensions) }.onFailure {
+        io.github.gaboron.amllspw.telemetry.Telemetry.fault(io.github.gaboron.amllspw.telemetry.Fault.spectrum_fail)
         AmllLog.warn("播放频谱不可用", it)
     }.getOrNull()
     private val handles = mutableListOf<HookHandle>()
@@ -320,7 +321,7 @@ internal class NativePlayerContent(val target: NativePlayerTarget,
         // The stock sheet can stay composed below the fold while only the mini player is visible.
         val sheet = currentComposer.consume(sheetLocal)
         val expanded = runCatching { sheetExpanded.invoke(sheet) == true }.getOrDefault(false)
-        CompositionLocalProvider(LocalHdrVisible provides expanded) {
+        CompositionLocalProvider(LocalHdrVisible provides expanded, io.github.gaboron.amllspw.ui.LocalExpanded provides expanded) {
             original.invoke(null, *(arguments + currentComposer + listOf(0, 0)).toTypedArray())
         }
     }
@@ -453,6 +454,7 @@ internal class NativePlayerContent(val target: NativePlayerTarget,
             onPlayback = {
                 val sample = runtime.clock.sample(presentation.trackKey)
                 val buffering = !presentation.externalPlayback && runCatching { actions?.buffering() == true }.getOrDefault(false)
+                io.github.gaboron.amllspw.telemetry.Telemetry.active?.playback(!buffering && sample.playing == true)
                 if (buffering) sample.copy(playing = null) else sample
             },
             onSeek = { position -> runtime.seekTo(presentation.trackKey, position) },

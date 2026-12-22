@@ -87,6 +87,7 @@ internal class AmllPreferences(private val manager: ConfigManager) : AutoCloseab
                     "reducedMotion=${next.reducedMotion} blur=${next.blur} spring=${next.spring}"
             }
             mutableQueueActualOrder.value = config.get(QUEUE_ACTUAL_ORDER, false)
+            io.github.gaboron.amllspw.telemetry.Telemetry.active?.options(io.github.gaboron.amllspw.telemetry.Feature.enabled(next))
             previous = mutable.value
             val path = try {
                 fontSettings.read()

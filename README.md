@@ -62,6 +62,10 @@
 
 在 Windows x64 上构建双平台包时，先安装 Zig，运行 `rustup target add x86_64-unknown-linux-gnu` 和 `cargo install cargo-zigbuild --locked`，再运行 `gradlew.bat plugin -PbundleLinuxX64`。使用发行版源码压缩包时，另需按[第三方声明](THIRD_PARTY_NOTICES.md)放回两个平台的 FFmpeg 文件。
 
+### 隐私与遥测
+
+[隐私条款](docs/privacy.md)说明播放与歌词、插件互通、外部封面请求、剪贴板、诊断日志和可选遥测如何处理信息。匿名遥测默认关闭，拒绝不影响插件功能。可在插件设置的「隐私与遥测」中查看条款、开启统计或关闭并清除本地遥测数据。
+
 ## 🔌 与其他插件互通
 
 从 v1.0.0 起，下列文档定义的协议属于稳定公开接口，包括 TTML 接入 v1、底部信息栏 v1、重构播放页宿主检测 v2，以及面板和频谱扩展 v1。

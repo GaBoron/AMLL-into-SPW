@@ -52,6 +52,9 @@ internal suspend fun <T> readCoverFrames(video: CoverVideo, still: Boolean, edge
         } catch (cancelled: CancellationException) {
             throw cancelled
         } catch (error: Exception) {
+            if (isActive) io.github.gaboron.amllspw.telemetry.Telemetry.fault(
+                io.github.gaboron.amllspw.telemetry.Fault.cover_decode_fail,
+                if (still) null else io.github.gaboron.amllspw.telemetry.Fallback.cover_static)
             if (isActive) AmllLog.warn("动态封面解码失败", error)
         } finally {
             frames.close()

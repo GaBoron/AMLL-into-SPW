@@ -1,5 +1,6 @@
 package io.github.gaboron.amllspw.host
 
+import io.github.gaboron.amllspw.telemetry.*
 import io.github.gaboron.amllspw.diagnostics.AmllLog
 import com.xuncorp.spw.workshop.api.*
 import com.xuncorp.spw.workshop.api.hook.HookHandle
@@ -25,13 +26,24 @@ class AmllPlugin(context: PluginContext) : SpwPlugin(context) {
     @Synchronized
     override fun start() {
         if (active != null) return
-        io.github.gaboron.amllspw.core.NativeCore.load()
-        AmllLog.start(pluginContext.pluginVersion, pluginContext.spwVersion)
         val started = System.nanoTime()
+        runCatching {
+            Telemetry.service = TelemetryService(pluginContext.pluginVersion, pluginContext.spwVersion,
+                runCatching { pluginContext.spwChannel.name }.getOrDefault(""))
+            Telemetry.service?.start()
+        }
+        var failureCode = Fault.core_load_fail
         try {
-            install()
+            io.github.gaboron.amllspw.core.NativeCore.load()
+            AmllLog.start(pluginContext.pluginVersion, pluginContext.spwVersion)
+            failureCode = Fault.render_init_fail
+            install { failureCode = it }
+            runCatching { Telemetry.service?.installed((System.nanoTime() - started) / 1_000_000) }
             AmllLog.info("插件启动完成 elapsedMs=" + (System.nanoTime() - started) / 1_000_000)
         } catch (failure: Throwable) {
+            runCatching { Telemetry.service?.startupFailure(failureCode) }
+            stopTelemetry()
+            if (failureCode == Fault.core_load_fail) throw failure
             AmllLog.error("插件启动失败", failure)
             AmllLog.stop()
             runCatching { WorkshopApi.ui.toast("AMLL 启动失败，${DiagnosticActions.HINT}", WorkshopApi.Ui.ToastType.Error) }
@@ -39,12 +51,13 @@ class AmllPlugin(context: PluginContext) : SpwPlugin(context) {
         }
     }
 
-    private fun install() {
+    private fun install(phase: (Fault) -> Unit) {
         check(cleanupFailure == null) { "上次停用未能完整清理，请重启 SPW 后再启用 AMLL into SPW" }
         require(WorkshopApi.manager.isPermissionGranted(PluginPermission.CLASS_TRANSFORM) &&
             WorkshopApi.manager.isPermissionGranted(PluginPermission.LIBRARY_READ)) { "请授权修改宿主界面和读取曲库后启用 AMLL into SPW" }
         val config = WorkshopApi.manager.createConfigManager()
         AmllPreferences.configureLog(config.getConfig(AmllPreferences.FILE))
+        phase(Fault.lyrics_mount_fail)
         val target = NativeLyricsTarget.discover()
         AmllLog.detail { "已定位原生歌词入口" }
         val created = AmllRuntime(pluginContext.pluginId, AmllPreferences(config))
@@ -55,6 +68,7 @@ class AmllPlugin(context: PluginContext) : SpwPlugin(context) {
                     NativeLyricsContent(created, arguments.modifier, true)
                 }
             }
+            phase(Fault.render_init_fail)
             runCatching {
                 val mix = NativeMixHooks()
                 mixHandle = mix
@@ -87,6 +101,8 @@ class AmllPlugin(context: PluginContext) : SpwPlugin(context) {
                     it.addSuppressed(cleanup)
                     throw it
                 }
+                if (created.preferences.options.value.rebuildPlayerPage)
+                    Telemetry.fault(Fault.page_mount_fail, Fallback.page_host)
                 AmllLog.warn("播放页重构入口不可用，保留原版页面", it)
                 if (created.preferences.options.value.rebuildPlayerPage) runCatching {
                     WorkshopApi.ui.toast("播放页面重构未启用，${DiagnosticActions.HINT}", WorkshopApi.Ui.ToastType.Warning)
@@ -106,6 +122,7 @@ class AmllPlugin(context: PluginContext) : SpwPlugin(context) {
 
     @Synchronized
     override fun stop() {
+        stopTelemetry()
         val old = active ?: return
         try {
             release(old)
@@ -116,6 +133,11 @@ class AmllPlugin(context: PluginContext) : SpwPlugin(context) {
         } finally {
             AmllLog.stop()
         }
+    }
+
+    private fun stopTelemetry() {
+        runCatching { Telemetry.service?.close() }
+        Telemetry.service = null
     }
 
     private fun release(runtime: AmllRuntime, failure: Throwable? = null) {

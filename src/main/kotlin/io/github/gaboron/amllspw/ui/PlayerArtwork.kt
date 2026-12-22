@@ -2,6 +2,8 @@
 // Pause geometry originates from react-full/Cover at 832bad5f16ec2a7f96d06707ef927c9a4d3713d3.
 package io.github.gaboron.amllspw.ui
 
+import io.github.gaboron.amllspw.telemetry.*
+
 import androidx.compose.animation.*
 import androidx.compose.animation.core.*
 import androidx.compose.foundation.Canvas
@@ -120,6 +122,8 @@ internal fun PlayerArtwork(presentation: LyricsPresentation, modifier: Modifier,
                     scaleOut(tween(time, easing = FastOutSlowInEasing), targetScale = .74f) + fadeOut(tween(time * 3 / 4))) using
                 SizeTransform(clip = false)
         }, label = "album sleeves") { sleeve ->
+            if (sleeve?.video != null && sleeve.video.frame !== sleeve.video.poster)
+                visibleMetrics()?.use(Feature.VIDEO)
             if (sleeve != null) ArtworkSleeve(sleeve.video?.frame ?: sleeve.image,
                 shape, paused, "歌曲封面", sleeve.image.sleeveAspect)
         }

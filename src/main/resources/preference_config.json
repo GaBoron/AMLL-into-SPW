@@ -203,6 +203,17 @@
       ]
     },
     {
+      "title": "隐私与遥测",
+      "config": "amll.json",
+      "preferences": [
+        {
+          "type": "button", "title": "隐私条款与匿名遥测", "arrow_type": "none",
+          "summary": "默认关闭。查看条款、开启或关闭匿名统计。关闭后清除本地遥测数据。",
+          "on_click": "io.github.gaboron.amllspw.telemetry.PrivacySettings.show"
+        }
+      ]
+    },
+    {
       "title": "诊断与支持",
       "config": "amll.json",
       "preferences": [

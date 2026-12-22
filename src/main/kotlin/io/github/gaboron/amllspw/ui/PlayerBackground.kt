@@ -1,5 +1,7 @@
 package io.github.gaboron.amllspw.ui
 
+import io.github.gaboron.amllspw.telemetry.*
+
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
@@ -63,8 +65,13 @@ internal fun PlayerBackground(
     }
     val artwork = if (coverPending || (videoPoster == null && presentation.artworkLoading)) cover.texture
         else source?.cached(enhancedFlow) ?: cover.texture
+    val metrics = visibleMetrics()
+    val probe = rememberProbe(reducedMotion)
     val effect = ArtworkFlowRenderer.shader.rememberValue()
-    val flow = remember(effect) { effect?.let { runCatching { ArtworkFlowRenderer(it) }.getOrNull() } }
+    val flow = remember(effect) {
+        if (effect == null) null else runCatching { ArtworkFlowRenderer(effect) }
+            .onFailure { Telemetry.fault(Fault.render_init_fail, Fallback.flow_canvas) }.getOrNull()
+    }
     val fallbackColors = if (flow == null) List(4) { index ->
         animateColorAsState(Color(cover.palette.getOrElse(index) { 0xff233149.toInt() }),
             tween(if (reducedMotion) 0 else 1600)).value
@@ -100,9 +107,16 @@ internal fun PlayerBackground(
     Canvas(Modifier.fillMaxSize().graphicsLayer()) {
         val expansion = (bassSpectrum?.bassExpansion() ?: 0f) * .085f
         if (flow == null) {
+            if (effect != null || ArtworkFlowRenderer.shader.failed) {
+                metrics?.use(Feature.FLOW)
+                probe?.background(Mode.fallback, 60)
+            }
             drawFluidBackground(fallbackColors.map { it.toArgb() }, flowSeconds.toFloat(), expansion)
             if (!badApple) drawRect(Color.Black.copy(alpha = .60f))
         } else drawIntoCanvas {
+            val enhanced = enhancedFlow && artwork != null && enhancement.value > 0f
+            metrics?.use(if (enhanced) Feature.ENHANCED else Feature.FLOW)
+            probe?.background(if (enhanced) Mode.enh else Mode.flow, 60)
             flow.draw(it.skiaCanvas, size.width, size.height, seconds, flowSeconds.toFloat(),
                 artwork, cover.palette, enhancement.value, reducedMotion, pointer, expansion, badApple)
         }

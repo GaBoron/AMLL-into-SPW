@@ -50,6 +50,8 @@ internal fun NativeLyricsSurface(presentation: LyricsPresentation, options: Rend
     alignPosition: Float = .35f, alignAnchor: Float = .35f, foregroundColor: Color? = null,
     horizontalPaddingDp: Float? = null, adaptiveInk: Boolean = false,
     loop: LyricLoop? = null, onLoopPoint: (Int?) -> Unit = {}, hdr: HdrLyricLayer? = null) {
+    val surface = rememberSurface(false)
+    val probe = rememberProbe(options.reducedMotion)
     val measurer = rememberTextMeasurer(cacheSize = 1_024)
     val painter = remember(measurer) { LyricLinePainter(measurer) }
     DisposableEffect(painter) { onDispose { painter.close() } }
@@ -217,6 +219,8 @@ internal fun NativeLyricsSurface(presentation: LyricsPresentation, options: Rend
         }
         viewport.height = size.height
         val frame = timeline.frame(position)
+        surface?.draw(if (options.reducedMotion) io.github.gaboron.amllspw.telemetry.Feature.REDUCED else 0)
+        probe?.lyrics(nanos, playing == true && !seek)
         interlude.update(frame.interlude, position, dt * 1_000.0, playing, seek)
         val interval = interlude.layoutInterval
         val motions = viewport.update(groups, frame.focus, position, dt, nanos, seek,
@@ -330,6 +334,8 @@ internal fun NativeLyricsSurface(presentation: LyricsPresentation, options: Rend
                                     val viewport = org.jetbrains.skia.Rect.makeLTRB(rowViewport.left, rowViewport.top - top,
                                         rowViewport.right, rowViewport.bottom - top)
                                     translate(top = top) {
+                                        if (surface != null && rowOpacity * layer.opacity > .001f)
+                                            surface.draw(layout.observedFeatures(voice.highlight.value > .001f))
                                         paintLine(layout, position, layerOptions[layerIndex],
                                             voice.highlight.value, ink, blurRadius, viewport,
                                             rowOpacity * layer.opacity, glowColor = glow, adaptiveInk = adaptiveInk,
