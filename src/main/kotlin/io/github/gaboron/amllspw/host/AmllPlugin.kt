@@ -122,8 +122,9 @@ class AmllPlugin(context: PluginContext) : SpwPlugin(context) {
 
     @Synchronized
     override fun stop() {
-        stopTelemetry()
+        // PF4J may call delete() after unload. An inactive instance must not resolve any more plugin classes.
         val old = active ?: return
+        stopTelemetry()
         try {
             release(old)
             AmllLog.info("插件已停用")
@@ -136,8 +137,11 @@ class AmllPlugin(context: PluginContext) : SpwPlugin(context) {
     }
 
     private fun stopTelemetry() {
-        runCatching { Telemetry.service?.close() }
-        Telemetry.service = null
+        runCatching {
+            val service = Telemetry.service
+            Telemetry.service = null
+            service?.close()
+        }
     }
 
     private fun release(runtime: AmllRuntime, failure: Throwable? = null) {

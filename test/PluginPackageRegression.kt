@@ -1,4 +1,9 @@
+@file:OptIn(com.xuncorp.spw.workshop.api.UnstableSpwWorkshopApi::class)
 package io.github.gaboron.amllspw.verify
+
+import com.xuncorp.spw.workshop.api.Channel
+import com.xuncorp.spw.workshop.api.PluginContext
+import com.xuncorp.spw.workshop.api.SpwPlugin
 
 import java.net.URI
 import java.net.URLClassLoader
@@ -7,6 +12,7 @@ import java.nio.file.Path
 /** The normal test classpath already contains ASM and would hide a broken installation. */
 internal fun verifyPluginPackage(archive: String) {
     val classes = URI.create("jar:${Path.of(archive).toUri()}!/classes/").toURL()
+    verifyDeleteAfterUnload(classes)
     URLClassLoader(arrayOf(classes), ClassLoader.getPlatformClassLoader()).use { loader ->
         val target = "io/github/gaboron/amllspw/host/NativeLyricsTarget"
         val bytes = checkNotNull(loader.getResourceAsStream("$target.class")).use { it.readBytes() }
@@ -34,4 +40,25 @@ internal fun verifyPluginPackage(archive: String) {
         read(first)
     }
     println("Packaged core: isolated class loaders, concurrent reload and TTML parsing passed")
+}
+
+/** PF4J can delete an inactive plugin after its archive has already been unloaded. */
+private fun verifyDeleteAfterUnload(classes: java.net.URL) {
+    val host = object : ClassLoader(SpwPlugin::class.java.classLoader) {
+        override fun loadClass(name: String, resolve: Boolean): Class<*> {
+            if (name.startsWith("io.github.gaboron.amllspw.")) throw ClassNotFoundException(name)
+            return super.loadClass(name, resolve)
+        }
+    }
+    val plugin = URLClassLoader(arrayOf(classes), host).use { loader ->
+        check(loader.findResource("io/github/gaboron/amllspw/telemetry/Telemetry.class") != null)
+        val type = loader.loadClass("io.github.gaboron.amllspw.host.AmllPlugin")
+        check(type.classLoader === loader)
+        val context = PluginContext("amll", "1.3.3", "plugin", "1.20.0", Channel.Steam)
+        type.getConstructor(PluginContext::class.java).newInstance(context) as SpwPlugin
+    }
+    plugin.delete()
+    plugin.stop()
+    plugin.update()
+    plugin.delete()
 }
