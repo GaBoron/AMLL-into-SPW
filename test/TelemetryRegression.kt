@@ -6,6 +6,14 @@ import java.time.LocalDate
 internal fun verifyTelemetry() {
     val policy = PrivacySettings.readPolicy().joinToString()
     check(listOf("播放与歌词","插件互通","剪贴板","诊断日志","匿名遥测").all { it in policy })
+    for (decision in listOf(null, false, true)) {
+        val prompt = ConsentPrompt()
+        check(!prompt.claim(true, decision))
+        prompt.uiReady = true
+        check(!prompt.claim(false, decision))
+        check(prompt.claim(true, decision) == (decision == null))
+        check(!prompt.claim(true, decision))
+    }
     verifyConsentAndRetries()
     val day = LocalDate.of(2026,12,22)
     val state = State(day.toString())

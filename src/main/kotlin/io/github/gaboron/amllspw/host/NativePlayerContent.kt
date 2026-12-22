@@ -16,6 +16,8 @@ import androidx.compose.ui.unit.IntRect
 import androidx.compose.ui.unit.dp
 import com.xuncorp.spw.workshop.api.WorkshopApi
 import com.xuncorp.spw.workshop.api.hook.HookHandle
+import com.xuncorp.spw.workshop.api.hook.HookRegistrar
+import io.github.gaboron.amllspw.telemetry.Telemetry
 import com.xuncorp.spw.workshop.api.UnstableSpwWorkshopApi
 import com.moriafly.salt.ui.BottomSheetState
 import com.moriafly.salt.ui.Icon
@@ -147,9 +149,49 @@ internal class NativePlayerContent(val target: NativePlayerTarget,
     private var preferenceScope: CoroutineScope? = null
     private var pageBridge: RebuiltPlayerBridge? = null
 
-    /** Enable the page and its surrounding layers together, after every hook is installed. */
+    private val activation = PlayerActivation()
+    private var disposed = false
+
+    /** SPW starts the plugin before dismissing EnableMod. Observe without replacing the host layout. */
+    @Synchronized
     fun install(runtime: AmllRuntime) {
         check(handles.isEmpty() && preferenceScope == null)
+        val registrar = WorkshopApi.hookRegistrar
+        val telemetry = Telemetry.service
+        val navigation = runCatching { NativeNavigation(loader) }.getOrNull()
+        val mount = target.windowPlayerMount
+        val scaffold = mount.scaffold
+        handles += registrar.afterComposable(scaffold.owner.replace('/', '.'), scaffold.name,
+            mount.caller.owner.replace('/', '.'), scaffold.parameters) {
+            if (ready) {
+                WindowContent(runtime)
+            } else {
+                val locals = currentComposer.currentCompositionLocalMap
+                val enabling = navigation != null && runCatching {
+                    navigation.enabling(locals[navigation.localNavigator])
+                }.getOrDefault(false)
+                activation.AfterConfirmation(enabling) {
+                    finishInstall(runtime, registrar)
+                    telemetry?.hostReady()
+                }
+            }
+        }
+    }
+
+    @Synchronized
+    private fun finishInstall(runtime: AmllRuntime, registrar: HookRegistrar) {
+        if (handles.isEmpty()) return
+        try {
+            installPlayer(runtime, registrar)
+            runtime.playerAvailable = true
+            AmllLog.detail { "播放页入口已挂载" }
+        } catch (failure: Throwable) {
+            runCatching { close() }.onFailure { failure.addSuppressed(it) }
+            reportMountFailure(runtime, failure)
+        }
+    }
+
+    private fun installPlayer(runtime: AmllRuntime, registrar: HookRegistrar) {
         // The material getter reads snapshot state without entering a composition.
         // Initialize synchronously so hooks never observe a false startup gap, and keep optional warmup isolated.
         preferenceScope = startPlayerPreferenceScope(
@@ -174,7 +216,7 @@ internal class NativePlayerContent(val target: NativePlayerTarget,
             onWarmupFailure = { AmllLog.warn("播放页预热失败", it) },
         )
         for ((layer, originalLayer) in chrome) {
-            handles += WorkshopApi.hookRegistrar.replaceComposable(layer.member.owner.replace('/', '.'),
+            handles += registrar.replaceComposable(layer.member.owner.replace('/', '.'),
                 layer.member.name, layer.caller.replace('/', '.'), layer.member.parameters) { call ->
                 Chrome(runtime, originalLayer, call.arguments)
             }
@@ -182,7 +224,7 @@ internal class NativePlayerContent(val target: NativePlayerTarget,
         for (caller in target.captionThemeCallers) {
             runCatching {
                 val member = target.theme
-                handles += WorkshopApi.hookRegistrar.replaceComposable(member.owner.replace('/', '.'),
+                handles += registrar.replaceComposable(member.owner.replace('/', '.'),
                     member.name, caller.owner.replace('/', '.'), member.parameters) { call ->
                     CaptionTheme(runtime, call.arguments)
                 }
@@ -191,7 +233,7 @@ internal class NativePlayerContent(val target: NativePlayerTarget,
         target.fullscreenCaption?.let { fullscreen ->
             runCatching {
                 val icon = fullscreen.icon
-                handles += WorkshopApi.hookRegistrar.replaceComposable(icon.owner.replace('/', '.'), icon.name,
+                handles += registrar.replaceComposable(icon.owner.replace('/', '.'), icon.name,
                     fullscreen.caller.owner.replace('/', '.'), icon.parameters) { call ->
                     FullscreenIcon(runtime, call.arguments)
                 }
@@ -199,7 +241,7 @@ internal class NativePlayerContent(val target: NativePlayerTarget,
         }
         // Workshop rejects ordinary method hooks on composables. Override the native
         // material-mode getter so the host keeps its layout and content composition intact.
-        handles += WorkshopApi.hookRegistrar.hookMethod(target.glassEnabled.owner.replace('/', '.'),
+        handles += registrar.hookMethod(target.glassEnabled.owner.replace('/', '.'),
             target.glassEnabled.name, emptyList()) {
             before { call ->
                 if (hideGlass(runtime) && isHostCallSite(target.glassEnabled) { it == target.glassCaller }) call.setResult(false)
@@ -207,7 +249,7 @@ internal class NativePlayerContent(val target: NativePlayerTarget,
         }
         target.pointerSetting?.takeIf { actions != null }?.let { pointer ->
             runCatching {
-                handles += WorkshopApi.hookRegistrar.hookMethod(pointer.getter.owner.replace('/', '.'),
+                handles += registrar.hookMethod(pointer.getter.owner.replace('/', '.'),
                     pointer.getter.name, emptyList()) {
                     before { call ->
                         // The setting UI and the rebuilt page still see the real preference.
@@ -219,15 +261,9 @@ internal class NativePlayerContent(val target: NativePlayerTarget,
                 ownsPointer = true
             }.onFailure { AmllLog.warn("无法接管播放页鼠标隐藏", it) }
         }
-        handles += WorkshopApi.hookRegistrar.replaceComposable(target.page.owner.replace('/', '.'),
+        handles += registrar.replaceComposable(target.page.owner.replace('/', '.'),
             target.page.name, target.caller.replace('/', '.'), target.parameters) { call ->
             Content(runtime, call.arguments)
-        }
-        val mount = target.windowPlayerMount
-        val scaffold = mount.scaffold
-        handles += WorkshopApi.hookRegistrar.afterComposable(scaffold.owner.replace('/', '.'), scaffold.name,
-            mount.caller.owner.replace('/', '.'), scaffold.parameters) {
-            WindowContent(runtime)
         }
         ready = true
         pageBridge = runCatching {
@@ -237,7 +273,11 @@ internal class NativePlayerContent(val target: NativePlayerTarget,
         }.getOrNull()
     }
 
+    @Synchronized
     override fun close() {
+        activation.close()
+        if (disposed) return
+        disposed = true
         ready = false
         ownsPointer = false
         preferenceScope?.cancel()

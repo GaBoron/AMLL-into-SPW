@@ -6,6 +6,12 @@ import androidx.compose.runtime.CompositionLocal
 internal class NativeNavigation(private val loader: ClassLoader) {
     private val routeType = loader.loadClass("com.xuncorp.voxzen.ui.navigation.ScreenRoute")
     private val navigatorType = loader.loadClass("com.xuncorp.voxzen.ui.navigation.Navigator")
+    private val enableSheet by lazy { loader.loadClass("${routeType.name}\$EnableMod") }
+    private val backStack by lazy { navigatorType.getMethod("getNavBackStack") }
+
+    fun enabling(navigator: Any): Boolean =
+        (backStack.invoke(navigator) as List<*>).any(enableSheet::isInstance)
+
     private val collapse = navigatorType.getMethod("collapsePlayer")
     private val navigate = navigatorType.getMethod("navigate", routeType)
 

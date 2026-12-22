@@ -18,6 +18,7 @@ import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.runtime.snapshots.Snapshot
 import io.github.gaboron.amllspw.ui.withWarmupScene
+import io.github.gaboron.amllspw.host.PlayerActivation
 import java.awt.EventQueue
 import androidx.compose.ui.input.pointer.PointerEventType
 import androidx.compose.ui.unit.dp
@@ -67,7 +68,40 @@ private fun verifyWarmupThread() {
     check(updates.all { it.first === owner }) { "Warmup layer escaped its owner: $updates" }
 }
 
+@OptIn(ExperimentalComposeUiApi::class)
+private fun verifyEnableSheet() {
+    for (initiallyEnabling in listOf(false, true)) {
+        val enabling = mutableStateOf(initiallyEnabling)
+        val activation = PlayerActivation()
+        val stopped = PlayerActivation()
+        var installed = 0
+        var late = 0
+        withWarmupScene(32, 32, content = {
+            activation.AfterConfirmation(enabling.value) { installed++ }
+            activation.AfterConfirmation(enabling.value) { installed++ }
+            if (initiallyEnabling) stopped.AfterConfirmation(enabling.value) { late++ }
+        }) { scene ->
+            fun frame(i: Long) = scene.render(i * 16_666_667L).close()
+            frame(0)
+            frame(1)
+            check(installed == if (initiallyEnabling) 0 else 1)
+            stopped.close()
+            enabling.value = false
+            frame(2)
+            frame(3)
+            check(installed == 1 && late == 0)
+            enabling.value = true
+            frame(4)
+            enabling.value = false
+            frame(5)
+            check(installed == 1 && late == 0)
+            activation.close()
+        }
+    }
+}
+
 internal fun verifyPlayerFirstRender() {
+    verifyEnableSheet()
     verifyWarmupThread()
     verifyLyricReflow()
     verifyRainbowLyrics()

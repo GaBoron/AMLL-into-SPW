@@ -17,6 +17,18 @@ internal object Telemetry {
     }
 }
 
+/** Both signals arrive on the service worker, in either order. Closing the dialog is not a decision. */
+internal class ConsentPrompt {
+    var uiReady = false
+    private var prompted = false
+
+    fun claim(installed: Boolean, decision: Boolean?): Boolean {
+        if (!installed || !uiReady || prompted || decision != null) return false
+        prompted = true
+        return true
+    }
+}
+
 internal class TelemetryService(pv: String, sv: String, channel: String,
     private val store: Storage = TelemetryStore(DiagnosticFiles.defaultRoot().resolve("telemetry")),
     private val transport: Transport = Transport()
@@ -31,6 +43,7 @@ internal class TelemetryService(pv: String, sv: String, channel: String,
     private var clearing = false
     private var sending = false
     private var startupDone = false
+    private val prompt = ConsentPrompt()
     private var severe: Fault? = null
     @Volatile private var closed = false
     @Volatile private var revoked = false
@@ -71,8 +84,17 @@ internal class TelemetryService(pv: String, sv: String, channel: String,
                 if (m.daily.init == 0) m.daily.init = elapsedMs.coerceIn(1,600000).toInt()
             }
         }
-        if (decision == null) show()
+        promptIfReady()
         maintain()
+    }
+
+    fun hostReady() = submit {
+        prompt.uiReady = true
+        promptIfReady()
+    }
+
+    private fun promptIfReady() {
+        if (!closed && prompt.claim(startupDone, decision)) show()
     }
 
     fun show() = submit {

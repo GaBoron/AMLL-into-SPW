@@ -92,8 +92,6 @@ class AmllPlugin(context: PluginContext) : SpwPlugin(context) {
                 val player = NativePlayerContent(NativePlayerTarget.discover())
                 playerHandle = player
                 player.install(created)
-                created.playerAvailable = true
-                AmllLog.detail { "播放页入口已挂载" }
             }.onFailure {
                 val failed = playerHandle
                 playerHandle = null
@@ -104,12 +102,8 @@ class AmllPlugin(context: PluginContext) : SpwPlugin(context) {
                     it.addSuppressed(cleanup)
                     throw it
                 }
-                if (created.preferences.options.value.rebuildPlayerPage)
-                    Telemetry.fault(Fault.page_mount_fail, Fallback.page_host)
-                AmllLog.warn("播放页重构入口不可用，保留原版页面", it)
-                if (created.preferences.options.value.rebuildPlayerPage) runCatching {
-                    WorkshopApi.ui.toast("播放页面重构未启用，${DiagnosticActions.HINT}", WorkshopApi.Ui.ToastType.Warning)
-                }
+                reportMountFailure(created, it)
+                Telemetry.service?.hostReady()
             }
             active = created
             current = created
