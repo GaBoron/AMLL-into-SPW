@@ -157,7 +157,7 @@ internal fun PlayerPage(presentation: LyricsPresentation, options: RenderOptions
     val flowPointer = if (canDisturbFlow && options.flowMouseDisturbance) remember { ArtworkFlowFluid() } else null
     val flowBass = canDisturbFlow && options.flowBassDisturbance
     val spectrum = rememberPlayerSpectrum(readSpectrum, onSpectrumActive, onSpectrumIdle,
-        pageExpanded = pageExpanded, detectBass = flowBass || stage == PlayerStage.NEON && !options.reducedMotion,
+        pageExpanded = pageExpanded, detectBass = flowBass || stage.spectrumArtwork && !options.reducedMotion,
         dynamicVolume = volume,
         trackKey = presentation.trackKey, playback = onPlayback)
     val flowInput = if (flowPointer == null) Modifier else Modifier.trackArtworkFlowPointer(flowPointer)
@@ -174,7 +174,7 @@ internal fun PlayerPage(presentation: LyricsPresentation, options: RenderOptions
             BoxWithConstraints(Modifier.fillMaxSize().clipToBounds()) {
                 val preferred = AmllPlayerStyle(maxWidth.value, maxHeight.value,
                     immersive = immersiveLayers.isNotEmpty(), hasCornerControls = cornerControls != null,
-                    pinnedVolume = pinnedVolume, spectrumVolume = stage != PlayerStage.NEON)
+                    pinnedVolume = pinnedVolume, spectrumVolume = !stage.spectrumArtwork)
                 val title = playerTrackTitle(presentation)
                 val artist = playerTrackArtist(presentation)
                 val minimumText = remember(measurer, title, artist, preferred.infoSize, preferred.timeSize, density) {

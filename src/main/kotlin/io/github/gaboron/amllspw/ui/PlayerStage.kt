@@ -11,12 +11,15 @@ internal enum class PlayerStage(val key: String, foreground: Color = Color.White
     DEFAULT("default"),
     VINYL("vinyl", Color(0xffffedce), centered = true),
     TAPE("tape", Color(0xff25231f)),
+    PRISM("prism", Color(0xffe3faff)),
     NEON("neon", Color(0xffdbfaff)),
     POSTER("poster", centered = true),
     ORRERY("orrery", Color(0xffe5fff8)),
     COMIC("comic", Color(0xff181429)),
     HARBOR("harbor", Color(0xffdcf6ff), centered = true),
     SUNLIT("sunlit", Color(0xff212128));
+
+    val spectrumArtwork get() = this == NEON || this == PRISM
 
     val controls = ImmersiveInk(
         foreground.toArgb(), foreground.copy(alpha = .76f).toArgb(),

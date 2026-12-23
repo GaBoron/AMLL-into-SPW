@@ -36,6 +36,7 @@ internal fun DrawScope.paintStageLyric(stage: PlayerStage, row: LineLayout, ms: 
             }
             return lerp(ink, gold, strength)
         }
+        PlayerStage.PRISM -> return lerp(ink, prismIce, strength)
         PlayerStage.NEON -> {
             val cyan = Color(0xff67fff6)
             val offset = em * (.04f + if (still) 0f else .035f * (1f - strength))

@@ -8,6 +8,8 @@ import androidx.compose.ui.ExperimentalComposeUiApi
 import androidx.compose.ui.ImageComposeScene
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.toComposeImageBitmap
+import java.awt.image.BufferedImage
 import androidx.compose.ui.input.pointer.PointerEventType
 import androidx.compose.ui.input.pointer.PointerType
 import androidx.compose.ui.semantics.*
@@ -31,6 +33,7 @@ import kotlin.math.sin
 internal fun verifyPlayerStages() = runBlocking {
     verifyDialogueLayout()
     verifySunlitPressing()
+    verifyPrismCover()
     val ordinary = RenderOptions(immersiveCover = true, reducedMotion = true)
     check(ordinary.withStage(PlayerStage.fromPreference("unknown")) === ordinary)
     val song = LyricsPresentation(trackKey = "no-artwork", title = "Test", durationMs = 60000L)
@@ -69,7 +72,7 @@ internal fun verifyPlayerStages() = runBlocking {
             val lyrics = bounds("lyrics")
             val progress = bounds("播放进度")
             val rail = bounds("音量")
-            if (style == PlayerStage.NEON) {
+            if (style == PlayerStage.NEON || style == PlayerStage.PRISM) {
                 check(rail.height == progress.height)
                 click(Offset(rail.left + rail.width * .25f, rail.center.y))
                 check(abs(volume - .25f) < .01f)
@@ -170,6 +173,49 @@ private fun verifyDialogueLayout() {
     }
     try {
         scene.render(0L).close()
+    } finally {
+        scene.close()
+    }
+}
+
+@OptIn(ExperimentalComposeUiApi::class)
+private suspend fun verifyPrismCover() {
+    val art = BufferedImage(64, 48, BufferedImage.TYPE_INT_RGB).apply {
+        for (x in 0 until width) for (y in 0 until height) setRGB(x, y, 0xc42337)
+    }.toComposeImageBitmap()
+    val song = LyricsPresentation(trackKey = "prism", artwork = art)
+    val motion = PlayerSpectrumMotion()
+    val scene = ImageComposeScene(width = 500, height = 500, coroutineContext = coroutineContext) {
+        StageArtwork(PlayerStage.PRISM, song, Modifier.fillMaxSize(),
+            { PlaybackClock.Sample(12000, false, 0, 1f) }, reducedMotion = false, expanded = false,
+            video = null, pending = false, spectrum = motion, toggleLabel = "隐藏歌词", onToggle = {})
+    }
+    fun sample(frame: Long) = scene.render(frame * 16_000_000L).use { image ->
+        Bitmap.makeFromImage(image).use { pixels ->
+            // The red jacket should reach the inner rim. A strong tone must cross it
+            // and paint cyan inside the disc without changing the artwork at its center.
+            check(pixels.getColor(250, 250) and 255 < 80)
+            List(360) { degree ->
+                val angle = degree * PI / 180
+                fun blue(radius: Int) = pixels.getColor((250 + radius * cos(angle)).toInt(),
+                    (250 + radius * sin(angle)).toInt()) and 255
+                if (frame == 0L) {
+                    check(blue(180) < 100 && blue(191) > 130)
+                }
+                blue(168)
+            }
+        }
+    }
+    try {
+        val quiet = sample(0)
+        val tone = spectrumTone(120.0, .06f)
+        repeat(12) {
+            motion.accept(tone)
+            motion.advance(1f / 60f)
+        }
+        val peak = sample(1)
+        check(peak.indices.count { peak[it] > quiet[it] + 75 } >= 2)
+        check(sample(2) == peak)
     } finally {
         scene.close()
     }

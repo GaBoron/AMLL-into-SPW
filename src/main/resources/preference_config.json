@@ -170,8 +170,8 @@
       "preferences": [
         {
           "type": "list", "key": "player_stage", "title": "播放样式",
-          "entries": ["默认（恢复原设置）", "暮金唱片 · 黑胶唱机", "橘色磁带 · 双轴卡座", "霓虹引力 · 环形频谱", "银幕特写 · 全屏海报", "星轨仪 · 天文钟", "声场漫画 · 角色对话", "雨港夜航 · 玻璃雨幕", "晴光彩胶 · 浅色唱片"],
-          "entry_values": ["default", "vinyl", "tape", "neon", "poster", "orrery", "comic", "harbor", "sunlit"],
+          "entries": ["默认（恢复原设置）", "暮金唱片 · 黑胶唱机", "橘色磁带 · 双轴卡座", "霓虹引力 · 环形频谱", "银幕特写 · 全屏海报", "星轨仪 · 天文钟", "声场漫画 · 角色对话", "雨港夜航 · 玻璃雨幕", "晴光彩胶 · 浅色唱片", "冰蓝棱镜 · 碎晶频谱"],
+          "entry_values": ["default", "vinyl", "tape", "neon", "poster", "orrery", "comic", "harbor", "sunlit", "prism"],
           "default_value": "default",
           "summary": "每套样式都有专属封面、背景和歌词效果。自动启用重构播放页，点击封面可收起歌词。原生 AMLL 优先，Bad Apple 可叠加。"
         },

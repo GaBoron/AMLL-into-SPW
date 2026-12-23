@@ -31,6 +31,7 @@ internal fun StagePlayKey(stage: PlayerStage, content: @Composable () -> Unit) {
         PlayerStage.VINYL -> Modifier.background(amber, CircleShape)
         PlayerStage.SUNLIT -> Modifier.background(sunlitGold, CircleShape)
         PlayerStage.TAPE -> Modifier.background(vermilion, RoundedCornerShape(14))
+        PlayerStage.PRISM -> Modifier.background(Color(0x403e89ff), CircleShape).border(1.dp, prismIce, CircleShape)
         PlayerStage.NEON -> Modifier.background(Color(0xff221343), CircleShape).border(2.dp, electric, CircleShape)
         PlayerStage.POSTER -> Modifier.border(1.5.dp, lemon, CircleShape)
         PlayerStage.ORRERY -> Modifier.background(starGold, CircleShape)
@@ -73,6 +74,11 @@ internal fun DrawScope.drawStageProgress(stage: PlayerStage, progress: Float, he
             drawRect(vermilion, top, Size(x, h))
             val w = 2.dp.toPx()
             drawRect(Color(0xff282621), Offset(x - w, y - h * .7f), Size(w * 2, h * 1.4f))
+        }
+        PlayerStage.PRISM -> {
+            drawRect(prismIce, top, Size(x, h))
+            drawCircle(prismIce.copy(alpha = .24f), h + 4.dp.toPx(), thumb)
+            drawCircle(Color.White, h * .5f + 2.dp.toPx(), thumb)
         }
         PlayerStage.NEON -> {
             drawRect(electric, top, Size(x, h))

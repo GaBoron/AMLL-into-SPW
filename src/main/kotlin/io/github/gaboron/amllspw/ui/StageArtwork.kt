@@ -64,6 +64,7 @@ internal fun StageArtwork(stage: PlayerStage, song: LyricsPresentation, slot: Mo
         PlayerStage.VINYL -> VinylBackdrop()
         PlayerStage.SUNLIT -> SunlitBackdrop()
         PlayerStage.TAPE -> TapeBackdrop()
+        PlayerStage.PRISM -> PrismBackdrop()
         PlayerStage.NEON -> NeonBackdrop(fft) { position }
         PlayerStage.ORRERY -> OrreryBackdrop()
         PlayerStage.COMIC -> ComicBackdrop()
@@ -76,10 +77,15 @@ internal fun StageArtwork(stage: PlayerStage, song: LyricsPresentation, slot: Mo
         PlayerStage.DEFAULT -> return
     }
     val facePosition = { if (stage == PlayerStage.SUNLIT && reducedMotion) 0L else position }
-    val face = if (stage == PlayerStage.SUNLIT) slot.sunlitRecord(facePosition) else slot
+    val face = when (stage) {
+        PlayerStage.SUNLIT -> slot.sunlitRecord(facePosition)
+        PlayerStage.PRISM -> slot.prismRing(fft) { position }
+        else -> slot
+    }
     Box(face.clickable(interactionSource = null, indication = null, role = Role.Button,
         onClickLabel = toggleLabel, onClick = onToggle).semantics { contentDescription = toggleLabel }) {
-        Crossfade(cover, Modifier.fillMaxSize().semantics { contentDescription = "歌曲封面" },
+        val artwork = Modifier.fillMaxSize().semantics { contentDescription = "歌曲封面" }
+        Crossfade(cover, artwork,
             animationSpec = fade) { frame ->
             StageFace(stage, { frame.video?.frame ?: frame.image }, facePosition, song.durationMs, fft)
         }
@@ -104,6 +110,7 @@ private fun StageFace(stage: PlayerStage, image: () -> ImageBitmap?, position: (
                 PlayerStage.ORRERY -> drawOrrery(art, position())
                 PlayerStage.COMIC -> drawComicCover(art, position())
                 PlayerStage.HARBOR -> drawHarborCover(art)
+                PlayerStage.PRISM -> drawPrismLabel(art)
                 PlayerStage.DEFAULT -> Unit
             }
         }

@@ -163,7 +163,7 @@ internal fun PlayerControls(presentation: LyricsPresentation, style: AmllPlayerS
         }
         val volumeControls: @Composable () -> Unit = {
             if (original?.showVolume != false) volume?.let { reportedVolume ->
-                // Neon already shows the bands around the cover. Dynamic gain still needs its session.
+                // Spectrum artwork already shows the bands. Dynamic gain still needs its session.
                 val railSpectrum = spectrum.takeIf { style.spectrumVolume }
                 if ((style.spectrumVolume || dynamic) && spectrum != null) DisposableEffect(spectrum) {
                     spectrum.volumeAttached = true
