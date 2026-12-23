@@ -6,7 +6,6 @@ import com.xuncorp.spw.workshop.api.*
 import com.xuncorp.spw.workshop.api.hook.HookHandle
 import androidx.compose.runtime.CompositionLocalProvider
 import io.github.gaboron.amllspw.ui.LocalPlayerVisible
-import io.github.gaboron.amllspw.ui.OriginalSettings
 import io.github.gaboron.amllspw.interop.TtmlBridge
 import io.github.gaboron.amllspw.interop.FooterBridge
 import io.github.gaboron.amllspw.interop.CoverBridge
@@ -169,19 +168,6 @@ class AmllPlugin(context: PluginContext) : SpwPlugin(context) {
     companion object {
         @Volatile internal var current: AmllRuntime? = null
             private set
-
-        @JvmStatic
-        fun toggleOriginal() {
-            val runtime = current
-            if (runtime == null || !runtime.isActive || !runtime.playerAvailable) {
-                WorkshopApi.ui.toast("原生 AMLL 播放页不可用，${DiagnosticActions.HINT}", WorkshopApi.Ui.ToastType.Warning)
-                return
-            }
-            val enter = runtime.originalSettings.value == null
-            runtime.showOriginal(if (enter) OriginalSettings() else null)
-            WorkshopApi.ui.toast(if (enter) "已启用原生 AMLL，打开播放页即可体验" else "已退出原生 AMLL",
-                WorkshopApi.Ui.ToastType.Success)
-        }
     }
 }
 

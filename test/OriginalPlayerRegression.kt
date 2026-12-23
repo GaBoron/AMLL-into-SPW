@@ -12,11 +12,19 @@ import androidx.compose.ui.input.pointer.PointerButtons
 import androidx.compose.ui.input.pointer.PointerEventType
 import androidx.compose.ui.semantics.*
 import androidx.compose.ui.text.rememberTextMeasurer
+import com.google.gson.JsonParser
+import com.xuncorp.spw.workshop.api.UnstableSpwWorkshopApi
+import com.xuncorp.spw.workshop.api.config.ConfigHelper
+import com.xuncorp.spw.workshop.api.config.ConfigManager
+import io.github.gaboron.amllspw.host.AmllPreferences
 import io.github.gaboron.amllspw.host.OriginalMenu
+import io.github.gaboron.amllspw.telemetry.Feature
 import io.github.gaboron.amllspw.lyrics.*
 import io.github.gaboron.amllspw.timeline.PlaybackClock
 import io.github.gaboron.amllspw.timeline.LyricTimeline
 import io.github.gaboron.amllspw.ui.*
+import java.nio.file.Path
+import java.util.function.Consumer
 import org.jetbrains.skia.Bitmap
 import org.jetbrains.skia.Paint
 import org.jetbrains.skia.Rect
@@ -78,12 +86,99 @@ internal fun verifyOriginalPlayer() {
     }
     val song = LyricsPresentation(trackKey = "test", title = "Nightfall", artist = "Horizons",
         durationMs = 9000L, artwork = art, document = raw)
+    verifyOriginalPlayerPreference()
     verifyOriginalShaders(art, song.palette)
     verifyOriginalMotion(processed)
     verifyOptionalCoverCentering(song)
     verifyOriginalControls(song, portrait = false)
     verifyOriginalControls(song, portrait = true)
     println("Original AMLL: isolated settings, lyric availability, cover centering, timing, backgrounds, menu and exit passed")
+}
+
+@OptIn(UnstableSpwWorkshopApi::class)
+private fun verifyOriginalPlayerPreference() {
+    val json = checkNotNull(AmllPreferences::class.java.getResourceAsStream("/preference_config.json"))
+        .bufferedReader().use { it.readText() }
+    check("切换原生 AMLL" !in json && "toggleOriginal" !in json) {
+        "Obsolete toggleOriginal button still present in preference_config.json"
+    }
+    val root = JsonParser.parseString(json).asJsonObject
+    val stageItem = root.getAsJsonArray("configs")
+        .flatMap { it.asJsonObject.getAsJsonArray("preferences") }
+        .map { it.asJsonObject }
+        .single { it.get("key")?.asString == AmllPreferences.PLAYER_STAGE }
+    val entries = stageItem.getAsJsonArray("entries").map { it.asString }
+    val values = stageItem.getAsJsonArray("entry_values").map { it.asString }
+    check(entries.size == values.size) { "player_stage entries/values mismatch" }
+    check(values[0] == PlayerStage.DEFAULT.key && values[1] == PlayerStage.ORIGINAL_KEY) {
+        "Expected original right after default, got $values"
+    }
+    check(entries[1] == "原生 AMLL") { "Unexpected label for original stage: ${entries[1]}" }
+    check(stageItem.get("default_value").asString == PlayerStage.DEFAULT.key)
+    check(PlayerStage.entries.map { it.key } == listOf(
+        "default", "vinyl", "tape", "prism", "neon", "poster", "orrery", "comic", "harbor", "sunlit",
+    )) { "PlayerStage ordinals shifted; telemetry style bitmask depends on existing order" }
+
+    val stores = mutableMapOf(
+        AmllPreferences.FILE to mutableMapOf<String, Any>(AmllPreferences.PLAYER_STAGE to PlayerStage.ORIGINAL_KEY),
+    )
+    val store = stores.getValue(AmllPreferences.FILE)
+    var failSave = false
+    val listeners = mutableListOf<Consumer<ConfigHelper>>()
+    fun helper(name: String): ConfigHelper {
+        val data = stores.getOrPut(name) { mutableMapOf() }
+        return object : ConfigHelper {
+            @Suppress("UNCHECKED_CAST")
+            override fun <T> get(key: String, defaultValue: T): T = (data[key] as? T) ?: defaultValue
+            override fun set(key: String, value: Any) { data[key] = value }
+            override fun save(): Boolean = !failSave
+            override fun reload(): Boolean = true
+            override fun getConfigPath(): Path = Path.of(name)
+        }
+    }
+    val configs = mutableMapOf<String, ConfigHelper>()
+    val manager = object : ConfigManager {
+        override fun getConfig(): ConfigHelper = getConfig(AmllPreferences.FILE)
+        override fun getConfig(fileName: String): ConfigHelper = configs.getOrPut(fileName) { helper(fileName) }
+        override fun addConfigChangeListener(listener: Consumer<ConfigHelper>) { listeners += listener }
+        override fun addConfigChangeListener(fileName: String, listener: Consumer<ConfigHelper>) { listeners += listener }
+        override fun removeConfigChangeListener(listener: Consumer<ConfigHelper>) { listeners -= listener }
+    }
+    AmllPreferences(manager).use { prefs ->
+        var changes = 0
+        prefs.onOriginalChange = { changes++ }
+        check(prefs.originalPlayer.value)
+        check(prefs.options.value.stage == PlayerStage.DEFAULT && !prefs.options.value.rebuildPlayerPage)
+        val effective = prefs.options.value.forSession(OriginalSettings())
+        val enabled = Feature.enabled(effective)
+        check((enabled and (Feature.PAGE or Feature.ORIGINAL)) == (Feature.PAGE or Feature.ORIGINAL))
+        check((enabled and Feature.STAGE) == 0)
+
+        // Updating another preference keeps the original-player state and propagates overlay flags.
+        store["bad_apple"] = true
+        store["dynamic_loudness"] = true
+        prefs.reload()
+        check(changes == 0 && prefs.originalPlayer.value)
+        check(prefs.options.value.badApple && prefs.options.value.dynamicVolume)
+
+        failSave = true
+        check(runCatching { prefs.setPlayerStage(PlayerStage.DEFAULT.key) }.isFailure)
+        check(store[AmllPreferences.PLAYER_STAGE] == PlayerStage.ORIGINAL_KEY && prefs.originalPlayer.value)
+        check(changes == 0)
+
+        failSave = false
+        prefs.setPlayerStage(PlayerStage.DEFAULT.key)
+        check(store[AmllPreferences.PLAYER_STAGE] == PlayerStage.DEFAULT.key && !prefs.originalPlayer.value)
+        check(changes == 1)
+
+        prefs.setPlayerStage(PlayerStage.VINYL.key)
+        check(!prefs.originalPlayer.value && prefs.options.value.stage == PlayerStage.VINYL)
+        check(changes == 1)
+
+        prefs.setPlayerStage(PlayerStage.ORIGINAL_KEY)
+        check(prefs.originalPlayer.value && prefs.options.value.stage == PlayerStage.DEFAULT)
+        check(changes == 2)
+    }
 }
 
 @OptIn(ExperimentalComposeUiApi::class)

@@ -21,9 +21,11 @@ import io.github.gaboron.amllspw.ui.OriginalSettings
 import io.github.gaboron.amllspw.ui.MixArtwork
 import io.github.gaboron.amllspw.ui.MixPhase
 import io.github.gaboron.amllspw.ui.PlayerMix
+import io.github.gaboron.amllspw.ui.PlayerStage
 import io.github.gaboron.amllspw.poetry.TrackPoems
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.update
 import java.util.concurrent.CompletableFuture
 import java.util.concurrent.Executors
 import java.util.concurrent.RejectedExecutionException
@@ -46,11 +48,30 @@ internal class AmllRuntime(val pluginId: String, val preferences: AmllPreference
     private val mutablePresentation = MutableStateFlow(LyricsPresentation())
     val presentation = mutablePresentation.asStateFlow()
     @Volatile var playerAvailable = false
-    private val original = MutableStateFlow<OriginalSettings?>(null)
+    private val original = MutableStateFlow<OriginalSettings?>(
+        if (preferences.originalPlayer.value) OriginalSettings() else null,
+    )
     val originalSettings = original.asStateFlow()
 
+    private fun syncOriginal() {
+        val enabled = preferences.originalPlayer.value
+        original.update { current -> if (enabled) current ?: OriginalSettings() else null }
+    }
+
     fun showOriginal(settings: OriginalSettings?) {
-        if (isActive && (settings == null || playerAvailable)) original.value = settings
+        if (!isActive) return
+        if (settings != null) {
+            if (playerAvailable && preferences.originalPlayer.value) original.value = settings
+            return
+        }
+        try {
+            preferences.setPlayerStage(PlayerStage.DEFAULT.key)
+        } catch (failure: Exception) {
+            AmllLog.warn("退出原生 AMLL 设置保存失败", failure)
+            runCatching {
+                WorkshopApi.ui.toast("设置保存失败，${DiagnosticActions.HINT}", WorkshopApi.Ui.ToastType.Warning)
+            }
+        }
     }
     private val mutableMix = MutableStateFlow<PlayerMix?>(null)
     val mix = mutableMix.asStateFlow()
@@ -102,6 +123,8 @@ internal class AmllRuntime(val pluginId: String, val preferences: AmllPreference
 
     fun start() {
         preferences.onAnnotationChange = ::lyricsChanged
+        preferences.onOriginalChange = ::syncOriginal
+        syncOriginal()
         // Some lyric-provider plugins short-circuit the before-load extension chain.
         // Poll track identity in the background so raw TTML still takes precedence in that case.
         enqueue(::pollPlayback)
@@ -624,6 +647,7 @@ internal class AmllRuntime(val pluginId: String, val preferences: AmllPreference
         closed = true
         clearLoop()
         preferences.onAnnotationChange = null
+        preferences.onOriginalChange = null
         mutableMix.value = null
         mutablePresentation.value = LyricsPresentation()
         closePluginResources(AutoCloseable { seekWorker.shutdownNow() }, AutoCloseable { worker.shutdownNow() },

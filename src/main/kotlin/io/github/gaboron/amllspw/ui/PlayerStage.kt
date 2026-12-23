@@ -28,6 +28,8 @@ internal enum class PlayerStage(val key: String, foreground: Color = Color.White
     )
 
     companion object {
+        const val ORIGINAL_KEY = "original"
+
         fun fromPreference(value: String) = entries.firstOrNull { it.key == value } ?: DEFAULT
     }
 }

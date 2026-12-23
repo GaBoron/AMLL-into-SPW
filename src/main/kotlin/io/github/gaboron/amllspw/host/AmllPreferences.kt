@@ -7,8 +7,10 @@ import com.xuncorp.spw.workshop.api.config.ConfigHelper
 import com.xuncorp.spw.workshop.api.config.ConfigManager
 import io.github.gaboron.amllspw.ui.LyricFontWeight
 import io.github.gaboron.amllspw.ui.LyricTypography
+import io.github.gaboron.amllspw.ui.OriginalSettings
 import io.github.gaboron.amllspw.ui.RenderOptions
 import io.github.gaboron.amllspw.ui.PlayerStage
+import io.github.gaboron.amllspw.ui.forSession
 import io.github.gaboron.amllspw.lyrics.TranslationSelection
 import io.github.gaboron.amllspw.ui.CustomLyricFontLoader
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -21,6 +23,8 @@ internal class AmllPreferences(private val manager: ConfigManager) : AutoCloseab
     private val fontSettings = LyricFontSettings(manager)
     private val mutable = MutableStateFlow(decode(manager.getConfig(FILE)))
     val options = mutable.asStateFlow()
+    private val mutableOriginalPlayer = MutableStateFlow(isOriginalStage(manager.getConfig(FILE)))
+    val originalPlayer = mutableOriginalPlayer.asStateFlow()
     private val mutableQueueActualOrder = MutableStateFlow(false)
     val queueActualOrder = mutableQueueActualOrder.asStateFlow()
     private val fontLoader = CustomLyricFontLoader()
@@ -31,6 +35,7 @@ internal class AmllPreferences(private val manager: ConfigManager) : AutoCloseab
     private var lastFontFailure: String? = null
     private var requestedFontPath = ""
     @Volatile var onAnnotationChange: (() -> Unit)? = null
+    @Volatile var onOriginalChange: (() -> Unit)? = null
     private val listener = Consumer<ConfigHelper> { if (it.reload()) refresh(it) }
     init {
         try {
@@ -59,17 +64,29 @@ internal class AmllPreferences(private val manager: ConfigManager) : AutoCloseab
     fun setFooterVisible(visible: Boolean) = saveBoolean("hide_footer", !visible, false)
     fun setRebuildPlayerPage(enabled: Boolean) = saveBoolean("rebuild_player_page", enabled, false)
     fun setQueueActualOrder(actual: Boolean) = saveBoolean(QUEUE_ACTUAL_ORDER, actual, false)
+    fun setPlayerStage(value: String) = saveString(PLAYER_STAGE, value, PlayerStage.DEFAULT.key)
 
-    private fun saveBoolean(key: String, value: Boolean, default: Boolean) = synchronized(gate) {
+    private fun saveBoolean(key: String, value: Boolean, default: Boolean) = saveValue { config ->
+        val previous = config.get(key, default)
+        config.set(key, value)
+        return@saveValue { config.set(key, previous) }
+    }
+
+    private fun saveString(key: String, value: String, default: String) = saveValue { config ->
+        val previous = config.get(key, default)
+        config.set(key, value)
+        return@saveValue { config.set(key, previous) }
+    }
+
+    private fun saveValue(update: (ConfigHelper) -> () -> Unit) = synchronized(gate) {
         check(!closed) { "插件已停用" }
         val config = manager.getConfig(FILE)
         check(config.reload()) { "歌词设置读取失败" }
-        val previous = config.get(key, default)
-        config.set(key, value)
+        val restore = update(config)
         try {
             check(config.save()) { "歌词设置保存失败" }
         } catch (failure: Exception) {
-            config.set(key, previous)
+            restore()
             throw failure
         }
         // Publish immediately; the file watcher also keeps changes from the host settings in sync.
@@ -77,8 +94,10 @@ internal class AmllPreferences(private val manager: ConfigManager) : AutoCloseab
     }
 
     private fun refresh(config: ConfigHelper) {
+        val isOriginal = isOriginalStage(config)
         val next = decode(config)
         val previous: RenderOptions
+        val originalChanged: Boolean
         synchronized(gate) {
             if (closed) return
             configureLog(config)
@@ -87,7 +106,12 @@ internal class AmllPreferences(private val manager: ConfigManager) : AutoCloseab
                     "reducedMotion=${next.reducedMotion} blur=${next.blur} spring=${next.spring}"
             }
             mutableQueueActualOrder.value = config.get(QUEUE_ACTUAL_ORDER, false)
-            io.github.gaboron.amllspw.telemetry.Telemetry.active?.options(io.github.gaboron.amllspw.telemetry.Feature.enabled(next))
+            originalChanged = mutableOriginalPlayer.value != isOriginal
+            mutableOriginalPlayer.value = isOriginal
+            val telemetryOptions = if (isOriginal) next.forSession(OriginalSettings()) else next
+            io.github.gaboron.amllspw.telemetry.Telemetry.active?.options(
+                io.github.gaboron.amllspw.telemetry.Feature.enabled(telemetryOptions),
+            )
             previous = mutable.value
             val path = try {
                 fontSettings.read()
@@ -129,6 +153,7 @@ internal class AmllPreferences(private val manager: ConfigManager) : AutoCloseab
                 }
             }
         }
+        if (originalChanged) onOriginalChange?.invoke()
         if (previous.automaticFurigana != next.automaticFurigana ||
             previous.automaticJapaneseRuby != next.automaticJapaneseRuby ||
             previous.automaticCantoneseRuby != next.automaticCantoneseRuby ||
@@ -144,6 +169,7 @@ internal class AmllPreferences(private val manager: ConfigManager) : AutoCloseab
             generation++
         }
         onAnnotationChange = null
+        onOriginalChange = null
         closePluginResources(AutoCloseable { manager.removeConfigChangeListener(listener) }, AutoCloseable(::closeFontLoader))
     }
 
@@ -182,11 +208,16 @@ internal class AmllPreferences(private val manager: ConfigManager) : AutoCloseab
         hdrLyrics = c.get("hdr_lyrics", true),
         brightHdrLyrics = c.get("bright_hdr_lyrics", false),
         typography = LyricTypography.fromPreferences(c.get("font_weight", LyricFontWeight.DEFAULT.value), c.get("font_size", "auto")),
-    ).withStage(PlayerStage.fromPreference(c.get("player_stage", "default")))
+    ).withStage(PlayerStage.fromPreference(c.get(PLAYER_STAGE, PlayerStage.DEFAULT.key)))
         .withBadApple(c.get("bad_apple", false))
+
+    private fun isOriginalStage(config: ConfigHelper) =
+        config.get(PLAYER_STAGE, PlayerStage.DEFAULT.key) == PlayerStage.ORIGINAL_KEY
+
     companion object {
         fun configureLog(config: ConfigHelper) = AmllLog.configure(config.get("log_level", "normal"))
         internal const val FILE = "amll.json"
+        internal const val PLAYER_STAGE = "player_stage"
         private const val QUEUE_ACTUAL_ORDER = "queue_actual_order"
     }
 }
