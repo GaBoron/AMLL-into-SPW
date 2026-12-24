@@ -111,10 +111,11 @@ private fun verifyOriginalPlayerPreference() {
         .single { it.get("title").asString == "注音与音译" }
     val rubyKeys = rubyGroup.getAsJsonArray("preferences").map { it.asJsonObject.get("key").asString }
     check(rubyKeys == listOf(
+        "romanization",
+        "romanization_first",
         AmllPreferences.JAPANESE_RUBY_MODE,
         "automatic_cantonese_ruby",
         "automatic_korean_ruby",
-        "romanization_first",
     )) { "Unexpected ruby group keys: $rubyKeys" }
     val japaneseModeItem = rubyGroup.getAsJsonArray("preferences").map { it.asJsonObject }
         .single { it.get("key").asString == AmllPreferences.JAPANESE_RUBY_MODE }
@@ -199,14 +200,16 @@ private fun verifyOriginalPlayerPreference() {
         check(prefs.originalPlayer.value && prefs.options.value.stage == PlayerStage.DEFAULT)
         check(changes == 2)
 
-        // Legacy keys migrate when japanese_ruby_mode is absent, and explicit mode wins once saved.
+        // Master romanization switch controls visibility across languages; legacy Japanese keys migrate when absent.
         store.remove(AmllPreferences.JAPANESE_RUBY_MODE)
         store["romanization"] = false
         store["automatic_japanese_ruby"] = false
         store["automatic_furigana"] = true
         prefs.reload()
-        check(prefs.options.value.romanization)
+        check(!prefs.options.value.romanization)
         check(prefs.options.value.japaneseRubyMode == JapaneseRubyMode.FURIGANA)
+        prefs.setRomanization(true)
+        check(store["romanization"] == true && prefs.options.value.romanization)
         prefs.setJapaneseRubyMode(JapaneseRubyMode.BOTH)
         check(store[AmllPreferences.JAPANESE_RUBY_MODE] == "both" && prefs.options.value.japaneseRubyMode == JapaneseRubyMode.BOTH)
     }

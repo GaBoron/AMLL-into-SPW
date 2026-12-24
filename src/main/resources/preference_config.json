@@ -37,11 +37,19 @@
       "config": "amll.json",
       "preferences": [
         {
+          "type": "switch", "key": "romanization", "title": "显示音译", "default_value": true,
+          "summary": "总开关：控制所有语言的音译与罗马音显示（含自带音译、中文谐音/空耳及自动生成的注音）。关闭后仍保留日语振假名。"
+        },
+        {
+          "type": "switch", "key": "romanization_first", "title": "音译排在翻译前", "default_value": false,
+          "summary": "交换原文下方的两行顺序，保留逐字注音和上方音译的位置。"
+        },
+        {
           "type": "list", "key": "japanese_ruby_mode", "title": "日语注音方式",
           "entries": ["不显示", "罗马音", "振假名", "两者都显示"],
           "entry_values": ["off", "roman", "furigana", "both"],
           "default_value": "roman",
-          "summary": "控制日语歌词的最终显示效果。优先使用歌词自带的罗马音和振假名；缺失时离线补全，并保留原作者标注的特殊读法。"
+          "summary": "控制日语歌词的注音方式。优先使用歌词自带的罗马音和振假名；缺失时离线补全，并保留原作者标注的特殊读法。"
         },
         {
           "type": "switch", "key": "automatic_cantonese_ruby", "title": "自动生成逐字粤语注音", "default_value": false,
@@ -50,10 +58,6 @@
         {
           "type": "switch", "key": "automatic_korean_ruby", "title": "自动生成逐字韩语注音", "default_value": false,
           "summary": "歌词自带音译默认显示并尽量转为逐字。开启后，缺失注音时为韩文音节离线补全。"
-        },
-        {
-          "type": "switch", "key": "romanization_first", "title": "音译排在翻译前", "default_value": false,
-          "summary": "交换原文下方的两行顺序，保留逐字注音和上方音译的位置。"
         }
       ]
     },

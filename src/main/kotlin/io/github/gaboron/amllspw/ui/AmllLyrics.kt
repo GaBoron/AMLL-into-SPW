@@ -110,8 +110,7 @@ internal fun NativeLyricsSurface(presentation: LyricsPresentation, options: Rend
     val layoutDirection = LocalLayoutDirection.current
     val geometry = remember(layoutWidth, requestedFontSize, density, locales, layoutDirection, showSecondary,
         options.typography, options.translationLanguage, options.romanizationFirst,
-        options.japaneseRubyMode, options.automaticCantoneseRuby, options.automaticKoreanRuby,
-        original, camera, options.stage) {
+        options.japaneseRubyMode, original, camera, options.stage) {
         LyricMeasurementSpec(layoutWidth, requestedFontSize, camera)
     }
     LaunchedEffect(cache, geometry, contentKey, footerContent, options.reducedMotion) {
@@ -133,9 +132,7 @@ internal fun NativeLyricsSurface(presentation: LyricsPresentation, options: Rend
                     options.translationLanguage, romanizationFirst = options.romanizationFirst,
                     original = original, centered = geometry.orbit != null || options.stage.centered,
                     orbit = geometry.orbit != null, dialogue = options.stage == PlayerStage.COMIC,
-                    japaneseRubyMode = options.japaneseRubyMode,
-                    automaticCantoneseRuby = options.automaticCantoneseRuby,
-                    automaticKoreanRuby = options.automaticKoreanRuby) { ensureActive() }
+                    japaneseRubyMode = options.japaneseRubyMode) { ensureActive() }
             }
             val footer = if (reusable != null && reusable.footerContent == footerContent) reusable.footer
                 else layoutLyricFooter(footerContent, layoutMeasurer, geometry.width, geometry.fontSize, options.typography)

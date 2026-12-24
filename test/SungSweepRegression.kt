@@ -57,27 +57,27 @@ internal fun verifySungSweep() {
             doc: LyricDocument,
             romanization: Boolean,
             mode: JapaneseRubyMode,
-            cantonese: Boolean = false,
-            korean: Boolean = false,
         ) = layoutLyrics(
             doc, measurer, 440, 36f, true, romanization, false,
             japaneseRubyMode = mode,
-            automaticCantoneseRuby = cantonese,
-            automaticKoreanRuby = korean,
         ).single().rows.single()
 
-        // Japanese ruby mode owns Japanese output regardless of the non-Japanese romanization switch.
+        // Master romanization switch hides all romanization/romaji while preserving Japanese furigana.
         val onlyKana = renderRuby(kanaOnly, false, JapaneseRubyMode.FURIGANA)
         check(onlyKana.auxiliary.isEmpty() && onlyKana.upperRomanization == null)
         check(onlyKana.rubyRuns.map { it.syllable.text } == listOf("た", "た"))
-        val onlyRoman = renderRuby(kanaOnly, false, JapaneseRubyMode.ROMAN)
+        val onlyRoman = renderRuby(kanaOnly, true, JapaneseRubyMode.ROMAN)
         check(onlyRoman.rubyRuns.isEmpty() && onlyRoman.auxiliary.single().layout.layoutInput.text.text == "taberu taberu")
+        val masterOffBoth = renderRuby(kanaOnly, false, JapaneseRubyMode.BOTH)
+        check(masterOffBoth.auxiliary.isEmpty() && masterOffBoth.upperRomanization == null)
+        check(masterOffBoth.rubyRuns.map { it.syllable.text } == listOf("た", "た"))
         val noJapaneseRuby = renderRuby(kanaOnly, true, JapaneseRubyMode.OFF)
         check(noJapaneseRuby.rubyRuns.isEmpty() && noJapaneseRuby.auxiliary.isEmpty() && noJapaneseRuby.upperRomanization == null)
         val mixedKana = LyricEngine.prepare(mixed, false, false, false, false, emptyList(), furigana = true)
         check(renderRuby(mixedKana, true, JapaneseRubyMode.FURIGANA).rubyRuns.map { it.syllable.text } == listOf("た", "た"))
-        val preparedRoman = renderRuby(prepared, false, JapaneseRubyMode.ROMAN).rubyRuns.map { it.syllable.text }
+        val preparedRoman = renderRuby(prepared, true, JapaneseRubyMode.ROMAN).rubyRuns.map { it.syllable.text }
         check(preparedRoman.count { it == "ta" } == 2 && "be" in preparedRoman && "ru" in preparedRoman)
+        check(renderRuby(prepared, false, JapaneseRubyMode.ROMAN).rubyRuns.isEmpty())
         check(renderRuby(prepared, true, JapaneseRubyMode.FURIGANA).rubyRuns.map { it.syllable.text } == listOf("た", "た"))
         check(renderRuby(prepared, true, JapaneseRubyMode.OFF).rubyRuns.isEmpty())
         val authoredKana = song.copy(lines = listOf(LyricLine(0, 1000, listOf(LyricWord("食", 0, 1000, ruby = "た")))))
@@ -89,10 +89,11 @@ internal fun verifySungSweep() {
             LyricDocument.Origin.TTML,
             metadata = listOf(LyricMetadata("language", listOf("ja"))),
         )
-        check(renderRuby(pureKanjiJa, false, JapaneseRubyMode.ROMAN).rubyRuns.single().syllable.text == "uta")
+        check(renderRuby(pureKanjiJa, true, JapaneseRubyMode.ROMAN).rubyRuns.single().syllable.text == "uta")
+        check(renderRuby(pureKanjiJa, false, JapaneseRubyMode.ROMAN).rubyRuns.isEmpty())
         check(renderRuby(pureKanjiJa, true, JapaneseRubyMode.OFF).rubyRuns.isEmpty())
 
-        // Cantonese and Korean switches surface authored transliterations even when romanization is off.
+        // Cantonese and Korean transliterations obey the unified romanization master switch.
         val yueDoc = LyricDocument(
             listOf(LyricLine(
                 0, 2000, listOf(LyricWord("攔", 0, 1000), LyricWord("路", 1000, 2000)),
@@ -104,9 +105,8 @@ internal fun verifySungSweep() {
             LyricDocument.Origin.TTML,
             cantonese = true,
         )
-        check(renderRuby(yueDoc, false, JapaneseRubyMode.OFF, cantonese = true).rubyRuns.map { it.syllable.text } == listOf("laan4", "lou6"))
-        check(renderRuby(yueDoc, false, JapaneseRubyMode.OFF, cantonese = false).rubyRuns.isEmpty())
-        check(renderRuby(yueDoc, true, JapaneseRubyMode.OFF, cantonese = false).rubyRuns.map { it.syllable.text } == listOf("laan4", "lou6"))
+        check(renderRuby(yueDoc, true, JapaneseRubyMode.OFF).rubyRuns.map { it.syllable.text } == listOf("laan4", "lou6"))
+        check(renderRuby(yueDoc, false, JapaneseRubyMode.OFF).rubyRuns.isEmpty())
         val koDoc = LyricDocument(
             listOf(LyricLine(
                 0, 1000, listOf(LyricWord("사랑", 0, 1000)),
@@ -114,8 +114,8 @@ internal fun verifySungSweep() {
             )),
             LyricDocument.Origin.TTML,
         )
-        check(renderRuby(koDoc, false, JapaneseRubyMode.OFF, korean = true).rubyRuns.map { it.syllable.text } == listOf("sarang"))
-        check(renderRuby(koDoc, false, JapaneseRubyMode.OFF, korean = false).rubyRuns.isEmpty())
+        check(renderRuby(koDoc, true, JapaneseRubyMode.OFF).rubyRuns.map { it.syllable.text } == listOf("sarang"))
+        check(renderRuby(koDoc, false, JapaneseRubyMode.OFF).rubyRuns.isEmpty())
 
         val stacked = layoutLyrics(dual, measurer, 140, 36f, false, true, false,
             japaneseRubyMode = JapaneseRubyMode.BOTH).single().rows.single()

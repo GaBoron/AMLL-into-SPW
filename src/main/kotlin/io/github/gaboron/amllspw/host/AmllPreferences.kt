@@ -59,6 +59,7 @@ internal class AmllPreferences(private val manager: ConfigManager) : AutoCloseab
     }
 
     fun setTranslation(visible: Boolean) = saveBoolean("translation", visible, true)
+    fun setRomanization(visible: Boolean) = saveBoolean("romanization", visible, true)
     fun setJapaneseRubyMode(mode: JapaneseRubyMode) =
         saveString(JAPANESE_RUBY_MODE, mode.key, JapaneseRubyMode.DEFAULT.key)
     fun setFooterVisible(visible: Boolean) = saveBoolean("hide_footer", !visible, false)
@@ -180,6 +181,7 @@ internal class AmllPreferences(private val manager: ConfigManager) : AutoCloseab
         }
     }
     private fun decode(c: ConfigHelper): RenderOptions {
+        val romanization = c.get("romanization", true)
         val rawJapaneseRubyMode = c.get(JAPANESE_RUBY_MODE, "")
         val japaneseRubyMode = if (rawJapaneseRubyMode.isNotBlank()) {
             JapaneseRubyMode.fromPreference(rawJapaneseRubyMode)
@@ -187,7 +189,7 @@ internal class AmllPreferences(private val manager: ConfigManager) : AutoCloseab
             JapaneseRubyMode.migrate(
                 automaticJapaneseRuby = c.get("automatic_japanese_ruby", false),
                 automaticFurigana = c.get("automatic_furigana", false),
-                romanization = c.get("romanization", true),
+                romanization = romanization,
             )
         }
         return RenderOptions(
@@ -198,7 +200,7 @@ internal class AmllPreferences(private val manager: ConfigManager) : AutoCloseab
         translation = c.get("translation", true),
         romanizationFirst = c.get("romanization_first", false),
         translationLanguage = c.get("translation_language", TranslationSelection.DEFAULT_LANGUAGE),
-        romanization = true, reducedMotion = c.get("reduced_motion", false),
+        romanization = romanization, reducedMotion = c.get("reduced_motion", false),
         japaneseRubyMode = japaneseRubyMode,
         automaticCantoneseRuby = c.get("automatic_cantonese_ruby", false),
         automaticKoreanRuby = c.get("automatic_korean_ruby", false),

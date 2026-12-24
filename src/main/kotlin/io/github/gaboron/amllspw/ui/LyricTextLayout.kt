@@ -79,8 +79,6 @@ internal fun layoutLyrics(document: LyricDocument, measurer: TextMeasurer, width
     dialogue: Boolean = false,
     includeRuby: Boolean = true,
     japaneseRubyMode: JapaneseRubyMode = if (romanization) JapaneseRubyMode.ROMAN else JapaneseRubyMode.OFF,
-    automaticCantoneseRuby: Boolean = false,
-    automaticKoreanRuby: Boolean = false,
     checkActive: () -> Unit = {}): List<GroupLayout> {
     var top = 0f
     val hasDuet = document.lines.any { it.duet }
@@ -92,7 +90,7 @@ internal fun layoutLyrics(document: LyricDocument, measurer: TextMeasurer, width
         val layouts = rows.sortedBy { it.value.background }.map { (index, line) ->
             val size = if (!line.background) fontSize else (fontSize * .7f).coerceAtLeast(if (original) 10f else 0f)
             val visibility = if (original) RubyVisibility(romanization, includeRuby) else lineRubyVisibility(
-                document, line, japaneseRubyMode, automaticCantoneseRuby, automaticKoreanRuby, romanization,
+                document, line, japaneseRubyMode, romanization,
             )
             val (kanaRuby, romanRuby) = if (original || !includeRuby) emptyList<LyricAnnotation>() to display[index].ruby
                 else display[index].ruby.partition { it.authoredKana }

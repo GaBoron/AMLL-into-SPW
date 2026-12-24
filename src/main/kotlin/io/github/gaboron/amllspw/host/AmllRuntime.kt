@@ -102,6 +102,7 @@ internal class AmllRuntime(val pluginId: String, val preferences: AmllPreference
         }
     }
     private val hostLyrics = HostLyricsAdapter()
+    private val spwLyrics = SpwLyricsClient()
     private val hostLyricsAvailability = HostLyricsAvailability()
     private val languageReader = AudioLanguageReader()
     private var audioLanguages: List<String> = emptyList()
@@ -571,9 +572,12 @@ internal class AmllRuntime(val pluginId: String, val preferences: AmllPreference
             if (!hostLyricsAvailability.canPublish(original, current.isInstrumental)) return
         } else hostLyricsAvailability.reset()
         // The optional Cantonese classifier can reinterpret a host subtitle even before ruby generation.
-        val classified = if (hostLines != null && options.automaticCantoneseRuby &&
+        val hostBase = if (hostLines != null && options.automaticCantoneseRuby &&
             LyricEngine.isCantonese(audioLanguages)) hostLyrics.convert(hostLines, cantonese = true)
             else original
+        val classified = if (followsHost && frame == null && hostBase.lines.any { it.translation.isNotBlank() }) {
+            spwLyrics.read(identityFor(media))?.let { applySpwLyricsLineTypes(hostBase, it) } ?: hostBase
+        } else hostBase
         val audio = if (externalTrack == null) localMediaPath(media.path) else null
         val languages = when {
             options.automaticCantoneseRuby -> audioLanguages

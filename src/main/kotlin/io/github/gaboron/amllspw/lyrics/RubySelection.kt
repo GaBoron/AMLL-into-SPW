@@ -71,8 +71,6 @@ internal fun lineRubyVisibility(
     document: LyricDocument,
     line: LyricLine,
     japaneseRubyMode: JapaneseRubyMode,
-    automaticCantoneseRuby: Boolean,
-    automaticKoreanRuby: Boolean,
     romanization: Boolean,
 ): RubyVisibility {
     val text = line.text
@@ -80,14 +78,10 @@ internal fun lineRubyVisibility(
     val kanji = hasHan(text)
     val kana = hasKana(text)
     return when {
-        ko -> RubyVisibility(showRoman = romanization || automaticKoreanRuby, showFurigana = false)
-        document.cantonese && kanji && !kana ->
-            RubyVisibility(showRoman = romanization || automaticCantoneseRuby, showFurigana = false)
-        document.isJapanese() && (kanji || kana) ->
-            RubyVisibility(
-                showRoman = japaneseRubyMode.showRoman,
-                showFurigana = japaneseRubyMode.showFurigana,
-            )
+        !ko && document.isJapanese() && (kanji || kana) -> RubyVisibility(
+            showRoman = romanization && japaneseRubyMode.showRoman,
+            showFurigana = japaneseRubyMode.showFurigana,
+        )
         else -> RubyVisibility(showRoman = romanization, showFurigana = false)
     }
 }
