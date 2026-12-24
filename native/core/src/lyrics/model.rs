@@ -146,6 +146,8 @@ pub struct Document {
     pub source: String,
     pub metadata: Vec<Metadata>,
     pub original_ttml: Option<String>,
+    #[serde(default)]
+    pub cantonese: bool,
 }
 
 impl Document {
@@ -156,6 +158,7 @@ impl Document {
             source: "HOST".into(),
             metadata: vec![],
             original_ttml: None,
+            cantonese: false,
         }
     }
     pub fn plain(&self, language: &str, translated: bool) -> String {

@@ -1,5 +1,6 @@
 package io.github.gaboron.amllspw.telemetry
 
+import io.github.gaboron.amllspw.lyrics.JapaneseRubyMode
 import io.github.gaboron.amllspw.ui.PlayerStage
 import io.github.gaboron.amllspw.ui.RenderOptions
 
@@ -35,7 +36,7 @@ internal object Feature {
         if (o.animatedCover) bits = bits or VIDEO
         if (o.translation) bits = bits or TRANSLATION
         if (o.romanization) bits = bits or ROMANIZATION
-        if (o.automaticJapaneseRuby || o.automaticCantoneseRuby || o.automaticKoreanRuby) bits = bits or RUBY
+        if (o.japaneseRubyMode != JapaneseRubyMode.OFF || o.automaticCantoneseRuby || o.automaticKoreanRuby) bits = bits or RUBY
         if (o.reducedMotion) bits = bits or REDUCED
         if (o.requestsHdr) bits = bits or HDR
         return bits

@@ -33,7 +33,7 @@ import kotlin.math.abs
 
 internal fun verifyOriginalPlayer() {
     val ordinary = RenderOptions(blur = false, scale = false, spring = false, glow = false, translation = false,
-        romanization = false, romanizationFirst = true, automaticJapaneseRuby = true, automaticVocalRoles = true,
+        romanization = false, romanizationFirst = true, japaneseRubyMode = JapaneseRubyMode.BOTH, automaticVocalRoles = true,
         reducedMotion = true, immersiveCover = true, coloredLyrics = true, rainbowLyrics = true, brightHdrLyrics = true,
         typography = LyricTypography(LyricFontWeight.HEAVY, 64))
     val session = OriginalSettings()
@@ -42,7 +42,7 @@ internal fun verifyOriginalPlayer() {
     check(effective.rebuildPlayerPage && effective.blur && effective.scale && effective.spring && effective.glow)
     check(effective.translation && effective.romanization && !effective.romanizationFirst && !effective.reducedMotion)
     check(!effective.usesColoredInk && !effective.requestsHdr && !effective.immersiveCover && !effective.automaticVocalRoles &&
-        !effective.automaticJapaneseRuby && effective.typography.weight.fontWeight.weight == 600)
+        effective.japaneseRubyMode == JapaneseRubyMode.OFF && effective.typography.weight.fontWeight.weight == 600)
     val reloaded = ordinary.copy(translation = true, rebuildPlayerPage = true, enhancedFlow = true)
     check(reloaded.forSession(session) == effective && reloaded.forSession(null) === reloaded)
     check(reloaded.forSession(session.copy(fadeWidth = 1f)).fadePixels(25f) == 25f)
@@ -107,6 +107,26 @@ private fun verifyOriginalPlayerPreference() {
         .flatMap { it.asJsonObject.getAsJsonArray("preferences") }
         .map { it.asJsonObject }
         .single { it.get("key")?.asString == AmllPreferences.PLAYER_STAGE }
+    val rubyGroup = root.getAsJsonArray("configs").map { it.asJsonObject }
+        .single { it.get("title").asString == "注音与音译" }
+    val rubyKeys = rubyGroup.getAsJsonArray("preferences").map { it.asJsonObject.get("key").asString }
+    check(rubyKeys == listOf(
+        AmllPreferences.JAPANESE_RUBY_MODE,
+        "automatic_cantonese_ruby",
+        "automatic_korean_ruby",
+        "romanization_first",
+    )) { "Unexpected ruby group keys: $rubyKeys" }
+    val japaneseModeItem = rubyGroup.getAsJsonArray("preferences").map { it.asJsonObject }
+        .single { it.get("key").asString == AmllPreferences.JAPANESE_RUBY_MODE }
+    check(japaneseModeItem.getAsJsonArray("entries").map { it.asString } == listOf("不显示", "罗马音", "振假名", "两者都显示"))
+    check(japaneseModeItem.getAsJsonArray("entry_values").map { it.asString } == listOf("off", "roman", "furigana", "both"))
+    check(japaneseModeItem.get("default_value").asString == JapaneseRubyMode.DEFAULT.key)
+    check(JapaneseRubyMode.migrate(false, false, true) == JapaneseRubyMode.ROMAN)
+    check(JapaneseRubyMode.migrate(false, false, false) == JapaneseRubyMode.OFF)
+    check(JapaneseRubyMode.migrate(false, true, false) == JapaneseRubyMode.FURIGANA)
+    check(JapaneseRubyMode.migrate(false, true, true) == JapaneseRubyMode.FURIGANA)
+    check(JapaneseRubyMode.migrate(true, false, false) == JapaneseRubyMode.ROMAN)
+    check(JapaneseRubyMode.migrate(true, true, false) == JapaneseRubyMode.BOTH)
     val entries = stageItem.getAsJsonArray("entries").map { it.asString }
     val values = stageItem.getAsJsonArray("entry_values").map { it.asString }
     check(entries.size == values.size) { "player_stage entries/values mismatch" }
@@ -178,6 +198,17 @@ private fun verifyOriginalPlayerPreference() {
         prefs.setPlayerStage(PlayerStage.ORIGINAL_KEY)
         check(prefs.originalPlayer.value && prefs.options.value.stage == PlayerStage.DEFAULT)
         check(changes == 2)
+
+        // Legacy keys migrate when japanese_ruby_mode is absent, and explicit mode wins once saved.
+        store.remove(AmllPreferences.JAPANESE_RUBY_MODE)
+        store["romanization"] = false
+        store["automatic_japanese_ruby"] = false
+        store["automatic_furigana"] = true
+        prefs.reload()
+        check(prefs.options.value.romanization)
+        check(prefs.options.value.japaneseRubyMode == JapaneseRubyMode.FURIGANA)
+        prefs.setJapaneseRubyMode(JapaneseRubyMode.BOTH)
+        check(store[AmllPreferences.JAPANESE_RUBY_MODE] == "both" && prefs.options.value.japaneseRubyMode == JapaneseRubyMode.BOTH)
     }
 }
 

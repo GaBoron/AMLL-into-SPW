@@ -1,5 +1,6 @@
 package io.github.gaboron.amllspw.ui
 
+import io.github.gaboron.amllspw.lyrics.JapaneseRubyMode
 import io.github.gaboron.amllspw.lyrics.TranslationSelection
 
 internal data class RenderOptions(
@@ -17,8 +18,7 @@ internal data class RenderOptions(
     val romanizationFirst: Boolean = false,
     val translationLanguage: String = TranslationSelection.DEFAULT_LANGUAGE,
     val romanization: Boolean = true,
-    val automaticFurigana: Boolean = false,
-    val automaticJapaneseRuby: Boolean = false,
+    val japaneseRubyMode: JapaneseRubyMode = JapaneseRubyMode.DEFAULT,
     val automaticCantoneseRuby: Boolean = false,
     val automaticKoreanRuby: Boolean = false,
     val automaticVocalRoles: Boolean = false,

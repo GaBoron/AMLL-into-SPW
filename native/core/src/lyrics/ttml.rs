@@ -512,5 +512,6 @@ pub fn parse(input: &str) -> Option<Document> {
         origin: "TTML".into(),
         source: "UNKNOWN".into(),
         original_ttml: Some(input.to_owned()),
+        cantonese: false,
     })
 }

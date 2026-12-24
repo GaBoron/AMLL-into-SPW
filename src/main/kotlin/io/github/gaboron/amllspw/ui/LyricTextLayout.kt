@@ -78,6 +78,9 @@ internal fun layoutLyrics(document: LyricDocument, measurer: TextMeasurer, width
     orbit: Boolean = centered,
     dialogue: Boolean = false,
     includeRuby: Boolean = true,
+    japaneseRubyMode: JapaneseRubyMode = if (romanization) JapaneseRubyMode.ROMAN else JapaneseRubyMode.OFF,
+    automaticCantoneseRuby: Boolean = false,
+    automaticKoreanRuby: Boolean = false,
     checkActive: () -> Unit = {}): List<GroupLayout> {
     var top = 0f
     val hasDuet = document.lines.any { it.duet }
@@ -88,10 +91,16 @@ internal fun layoutLyrics(document: LyricDocument, measurer: TextMeasurer, width
         checkActive()
         val layouts = rows.sortedBy { it.value.background }.map { (index, line) ->
             val size = if (!line.background) fontSize else (fontSize * .7f).coerceAtLeast(if (original) 10f else 0f)
+            val visibility = if (original) RubyVisibility(romanization, includeRuby) else lineRubyVisibility(
+                document, line, japaneseRubyMode, automaticCantoneseRuby, automaticKoreanRuby, romanization,
+            )
+            val (kanaRuby, romanRuby) = if (original || !includeRuby) emptyList<LyricAnnotation>() to display[index].ruby
+                else display[index].ruby.partition { it.authoredKana }
             val annotations = when {
                 !includeRuby -> emptyList()
-                original || romanization -> display[index].ruby
-                else -> display[index].ruby.filterNot { it.authoredRomanization }
+                original -> display[index].ruby
+                visibility.showRoman -> romanRuby
+                else -> emptyList()
             }
             val style = typography.textStyle(size).copy(lineHeight = (size * 1.24f).sp,
                 textAlign = when {
@@ -100,7 +109,12 @@ internal fun layoutLyrics(document: LyricDocument, measurer: TextMeasurer, width
                     else -> TextAlign.Left
                 })
             val text = line.text
-            val furigana = if (includeRuby) line.furigana else emptyList()
+            val furigana = when {
+                !includeRuby -> emptyList()
+                original -> line.furigana
+                visibility.showFurigana -> (kanaRuby + line.furigana).sortedBy { it.start }
+                else -> emptyList()
+            }
             val ruby = if (annotations.isEmpty() && furigana.isEmpty()) null else
                 layoutRubyLine(line, annotations, furigana, rowWidth, style, measurer)
             val wrapped = if (ruby == null) wrapLyricLine(line, rowWidth, style, measurer) else
@@ -136,7 +150,7 @@ internal fun layoutLyrics(document: LyricDocument, measurer: TextMeasurer, width
                 offset += word.text.length
                 WordRegion(word, byRow.values.toList(), rtl, glyphs, character, wordIndex)
             }
-            val romanLine = line.romanization.takeIf { romanization && (line.annotations.isEmpty() ||
+            val romanLine = line.romanization.takeIf { visibility.showRoman && (line.annotations.isEmpty() ||
                 line.romanizationSyllables.any { syllable -> line.annotations.none { syllable in it.syllables } }) }.orEmpty()
             val subSize = if (original) maxOf(size * .5f, 10f) else size * typography.auxiliarySizeEm
             val subHeight = if (original) subSize * 1.5f else size * (typography.auxiliarySizeEm + .2f)

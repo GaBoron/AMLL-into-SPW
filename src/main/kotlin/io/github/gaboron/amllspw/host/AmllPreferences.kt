@@ -11,6 +11,7 @@ import io.github.gaboron.amllspw.ui.OriginalSettings
 import io.github.gaboron.amllspw.ui.RenderOptions
 import io.github.gaboron.amllspw.ui.PlayerStage
 import io.github.gaboron.amllspw.ui.forSession
+import io.github.gaboron.amllspw.lyrics.JapaneseRubyMode
 import io.github.gaboron.amllspw.lyrics.TranslationSelection
 import io.github.gaboron.amllspw.ui.CustomLyricFontLoader
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -58,9 +59,8 @@ internal class AmllPreferences(private val manager: ConfigManager) : AutoCloseab
     }
 
     fun setTranslation(visible: Boolean) = saveBoolean("translation", visible, true)
-    fun setRomanization(visible: Boolean) = saveBoolean("romanization", visible, true)
-    fun setJapaneseRuby(enabled: Boolean) = saveBoolean("automatic_japanese_ruby", enabled, false)
-    fun setFurigana(enabled: Boolean) = saveBoolean("automatic_furigana", enabled, false)
+    fun setJapaneseRubyMode(mode: JapaneseRubyMode) =
+        saveString(JAPANESE_RUBY_MODE, mode.key, JapaneseRubyMode.DEFAULT.key)
     fun setFooterVisible(visible: Boolean) = saveBoolean("hide_footer", !visible, false)
     fun setRebuildPlayerPage(enabled: Boolean) = saveBoolean("rebuild_player_page", enabled, false)
     fun setQueueActualOrder(actual: Boolean) = saveBoolean(QUEUE_ACTUAL_ORDER, actual, false)
@@ -154,8 +154,7 @@ internal class AmllPreferences(private val manager: ConfigManager) : AutoCloseab
             }
         }
         if (originalChanged) onOriginalChange?.invoke()
-        if (previous.automaticFurigana != next.automaticFurigana ||
-            previous.automaticJapaneseRuby != next.automaticJapaneseRuby ||
+        if (previous.japaneseRubyMode != next.japaneseRubyMode ||
             previous.automaticCantoneseRuby != next.automaticCantoneseRuby ||
             previous.automaticKoreanRuby != next.automaticKoreanRuby ||
             previous.automaticVocalRoles != next.automaticVocalRoles)
@@ -180,7 +179,18 @@ internal class AmllPreferences(private val manager: ConfigManager) : AutoCloseab
             fontWorker.shutdown()
         }
     }
-    private fun decode(c: ConfigHelper) = RenderOptions(
+    private fun decode(c: ConfigHelper): RenderOptions {
+        val rawJapaneseRubyMode = c.get(JAPANESE_RUBY_MODE, "")
+        val japaneseRubyMode = if (rawJapaneseRubyMode.isNotBlank()) {
+            JapaneseRubyMode.fromPreference(rawJapaneseRubyMode)
+        } else {
+            JapaneseRubyMode.migrate(
+                automaticJapaneseRuby = c.get("automatic_japanese_ruby", false),
+                automaticFurigana = c.get("automatic_furigana", false),
+                romanization = c.get("romanization", true),
+            )
+        }
+        return RenderOptions(
         blur = c.get("blur", true), scale = c.get("scale", true), glow = c.get("glow", true),
         spring = c.get("spring", true), hidePassed = c.get("hide_passed", false),
         hideFooter = c.get("hide_footer", false),
@@ -188,9 +198,8 @@ internal class AmllPreferences(private val manager: ConfigManager) : AutoCloseab
         translation = c.get("translation", true),
         romanizationFirst = c.get("romanization_first", false),
         translationLanguage = c.get("translation_language", TranslationSelection.DEFAULT_LANGUAGE),
-        romanization = c.get("romanization", true), reducedMotion = c.get("reduced_motion", false),
-        automaticFurigana = c.get("automatic_furigana", false),
-        automaticJapaneseRuby = c.get("automatic_japanese_ruby", false),
+        romanization = true, reducedMotion = c.get("reduced_motion", false),
+        japaneseRubyMode = japaneseRubyMode,
         automaticCantoneseRuby = c.get("automatic_cantonese_ruby", false),
         automaticKoreanRuby = c.get("automatic_korean_ruby", false),
         automaticVocalRoles = c.get("automatic_vocal_roles", false),
@@ -211,6 +220,7 @@ internal class AmllPreferences(private val manager: ConfigManager) : AutoCloseab
         typography = LyricTypography.fromPreferences(c.get("font_weight", LyricFontWeight.DEFAULT.value), c.get("font_size", "auto")),
     ).withStage(PlayerStage.fromPreference(c.get(PLAYER_STAGE, PlayerStage.DEFAULT.key)))
         .withBadApple(c.get("bad_apple", false))
+    }
 
     private fun isOriginalStage(config: ConfigHelper) =
         config.get(PLAYER_STAGE, PlayerStage.DEFAULT.key) == PlayerStage.ORIGINAL_KEY
@@ -218,6 +228,7 @@ internal class AmllPreferences(private val manager: ConfigManager) : AutoCloseab
     companion object {
         fun configureLog(config: ConfigHelper) = AmllLog.configure(config.get("log_level", "normal"))
         internal const val FILE = "amll.json"
+        internal const val JAPANESE_RUBY_MODE = "japanese_ruby_mode"
         internal const val PLAYER_STAGE = "player_stage"
         private const val QUEUE_ACTUAL_ORDER = "queue_actual_order"
     }

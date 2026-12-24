@@ -3,6 +3,7 @@
 package io.github.gaboron.amllspw.ui
 
 import androidx.compose.ui.text.font.FontFamily
+import io.github.gaboron.amllspw.lyrics.JapaneseRubyMode
 
 internal enum class OriginalFont(val label: String, val family: FontFamily?) {
     SYSTEM("系统默认", null), SANS("无衬线", FontFamily.SansSerif), SERIF("衬线", FontFamily.Serif),
@@ -83,6 +84,7 @@ internal data class OriginalSettings(
         animatedCover = true, hdrLyrics = false,
         hideFooter = true, hidePoetry = true, hidePassed = hidePassed,
         translation = translation, romanization = romanization, romanizationFirst = romanizationFirst,
+        japaneseRubyMode = JapaneseRubyMode.OFF,
         blur = blur, advancedShading = advancedShading, scale = scale, spring = spring,
         typography = LyricTypography(weight, bundledFamily = font.family, letterSpacingEm = spacing.em),
     )

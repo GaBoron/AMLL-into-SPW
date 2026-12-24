@@ -36,7 +36,10 @@ internal object LyricEngine {
     fun original(source: LyricDocument) = checkNotNull(document("original", "document" to source))
     fun prepare(source: LyricDocument, vocals: Boolean, japanese: Boolean, cantonese: Boolean, korean: Boolean,
         languages: List<String>, furigana: Boolean = false): LyricDocument {
-        if (!vocals && !furigana && !japanese && !cantonese && !korean) return source
+        val hasLineRomanization = source.lines.any {
+            it.romanization.isNotBlank() && it.romanizationSyllables.isEmpty()
+        }
+        if (!vocals && !furigana && !japanese && !cantonese && !korean && !hasLineRomanization) return source
         return checkNotNull(document("prepare", "document" to source, "vocals" to vocals, "japanese" to japanese,
             "cantonese" to cantonese, "korean" to korean, "furigana" to furigana, "languages" to languages))
     }

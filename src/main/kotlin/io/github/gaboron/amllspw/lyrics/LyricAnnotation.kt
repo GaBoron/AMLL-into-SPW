@@ -15,5 +15,12 @@ data class LyricAnnotation(
         syllable.text.any { Character.UnicodeScript.of(it.code) == Character.UnicodeScript.LATIN }
     }
 
+    internal val authoredKana: Boolean get() = !generated && !authoredRomanization && syllables.any { syllable ->
+        syllable.text.any {
+            val script = Character.UnicodeScript.of(it.code)
+            script == Character.UnicodeScript.HIRAGANA || script == Character.UnicodeScript.KATAKANA
+        }
+    }
+
     val text: String get() = syllables.joinToString("") { it.text }
 }

@@ -11,9 +11,13 @@ import androidx.compose.ui.ImageComposeScene
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.rememberTextMeasurer
+import io.github.gaboron.amllspw.lyrics.JapaneseRubyMode
+import io.github.gaboron.amllspw.lyrics.LyricAnnotation
 import io.github.gaboron.amllspw.lyrics.LyricDocument
 import io.github.gaboron.amllspw.lyrics.LyricEngine
 import io.github.gaboron.amllspw.lyrics.LyricLine
+import io.github.gaboron.amllspw.lyrics.LyricMetadata
+import io.github.gaboron.amllspw.lyrics.LyricSyllable
 import io.github.gaboron.amllspw.lyrics.LyricWord
 import io.github.gaboron.amllspw.ui.*
 import org.jetbrains.skia.Bitmap
@@ -40,7 +44,8 @@ internal fun verifySungSweep() {
         ))), LyricDocument.Origin.HOST)
         val supplied = song.copy(lines = listOf(song.lines.single().copy(romanization = "taberu taberu")))
         val kanaOnly = LyricEngine.prepare(supplied, false, false, false, false, emptyList(), furigana = true)
-        val row = layoutLyrics(kanaOnly, measurer, 440, 36f, true, true, false).single().rows.single()
+        val row = layoutLyrics(kanaOnly, measurer, 440, 36f, true, true, false,
+            japaneseRubyMode = JapaneseRubyMode.BOTH).single().rows.single()
         check(row.upperRomanization == null && row.rubyRuns.map { it.syllable.text } == listOf("た", "た"))
         check(row.auxiliary.single().layout.layoutInput.text.text == "taberu taberu")
         val dual = LyricEngine.prepare(song, false, true, false, false, emptyList(), furigana = true)
@@ -48,17 +53,72 @@ internal fun verifySungSweep() {
             song.lines.single().words.mapIndexed { index, word -> if (index == 0) word.copy(ruby = "ta") else word }
         )))
         val prepared = LyricEngine.prepare(mixed, false, true, false, false, emptyList(), furigana = true)
-        fun hideSupplied(doc: LyricDocument) =
-            layoutLyrics(doc, measurer, 440, 36f, true, false, false).single().rows.single()
-        val onlyKana = hideSupplied(kanaOnly)
+        fun renderRuby(
+            doc: LyricDocument,
+            romanization: Boolean,
+            mode: JapaneseRubyMode,
+            cantonese: Boolean = false,
+            korean: Boolean = false,
+        ) = layoutLyrics(
+            doc, measurer, 440, 36f, true, romanization, false,
+            japaneseRubyMode = mode,
+            automaticCantoneseRuby = cantonese,
+            automaticKoreanRuby = korean,
+        ).single().rows.single()
+
+        // Japanese ruby mode owns Japanese output regardless of the non-Japanese romanization switch.
+        val onlyKana = renderRuby(kanaOnly, false, JapaneseRubyMode.FURIGANA)
         check(onlyKana.auxiliary.isEmpty() && onlyKana.upperRomanization == null)
         check(onlyKana.rubyRuns.map { it.syllable.text } == listOf("た", "た"))
+        val onlyRoman = renderRuby(kanaOnly, false, JapaneseRubyMode.ROMAN)
+        check(onlyRoman.rubyRuns.isEmpty() && onlyRoman.auxiliary.single().layout.layoutInput.text.text == "taberu taberu")
+        val noJapaneseRuby = renderRuby(kanaOnly, true, JapaneseRubyMode.OFF)
+        check(noJapaneseRuby.rubyRuns.isEmpty() && noJapaneseRuby.auxiliary.isEmpty() && noJapaneseRuby.upperRomanization == null)
         val mixedKana = LyricEngine.prepare(mixed, false, false, false, false, emptyList(), furigana = true)
-        check(hideSupplied(mixedKana).rubyRuns.map { it.syllable.text } == listOf("た", "た"))
-        check(hideSupplied(prepared).rubyRuns.count { it.syllable.text == "ta" } == 1)
-        val authoredKana = LyricLine(0, 1000, listOf(LyricWord("食", 0, 1000, ruby = "た")))
-        check(hideSupplied(song.copy(lines = listOf(authoredKana))).rubyRuns.single().syllable.text == "た")
-        val stacked = layoutLyrics(dual, measurer, 140, 36f, false, true, false).single().rows.single()
+        check(renderRuby(mixedKana, true, JapaneseRubyMode.FURIGANA).rubyRuns.map { it.syllable.text } == listOf("た", "た"))
+        val preparedRoman = renderRuby(prepared, false, JapaneseRubyMode.ROMAN).rubyRuns.map { it.syllable.text }
+        check(preparedRoman.count { it == "ta" } == 2 && "be" in preparedRoman && "ru" in preparedRoman)
+        check(renderRuby(prepared, true, JapaneseRubyMode.FURIGANA).rubyRuns.map { it.syllable.text } == listOf("た", "た"))
+        check(renderRuby(prepared, true, JapaneseRubyMode.OFF).rubyRuns.isEmpty())
+        val authoredKana = song.copy(lines = listOf(LyricLine(0, 1000, listOf(LyricWord("食", 0, 1000, ruby = "た")))))
+        check(renderRuby(authoredKana, false, JapaneseRubyMode.FURIGANA).rubyRuns.single().syllable.text == "た")
+        check(renderRuby(authoredKana, true, JapaneseRubyMode.ROMAN).rubyRuns.isEmpty())
+        check(renderRuby(authoredKana, true, JapaneseRubyMode.OFF).rubyRuns.isEmpty())
+        val pureKanjiJa = LyricDocument(
+            listOf(LyricLine(0, 1000, listOf(LyricWord("歌", 0, 1000, ruby = "uta")))),
+            LyricDocument.Origin.TTML,
+            metadata = listOf(LyricMetadata("language", listOf("ja"))),
+        )
+        check(renderRuby(pureKanjiJa, false, JapaneseRubyMode.ROMAN).rubyRuns.single().syllable.text == "uta")
+        check(renderRuby(pureKanjiJa, true, JapaneseRubyMode.OFF).rubyRuns.isEmpty())
+
+        // Cantonese and Korean switches surface authored transliterations even when romanization is off.
+        val yueDoc = LyricDocument(
+            listOf(LyricLine(
+                0, 2000, listOf(LyricWord("攔", 0, 1000), LyricWord("路", 1000, 2000)),
+                annotations = listOf(
+                    LyricAnnotation(0, 1, listOf(LyricSyllable("laan4", 0, 1000, true))),
+                    LyricAnnotation(1, 2, listOf(LyricSyllable("lou6", 1000, 2000, true))),
+                ),
+            )),
+            LyricDocument.Origin.TTML,
+            cantonese = true,
+        )
+        check(renderRuby(yueDoc, false, JapaneseRubyMode.OFF, cantonese = true).rubyRuns.map { it.syllable.text } == listOf("laan4", "lou6"))
+        check(renderRuby(yueDoc, false, JapaneseRubyMode.OFF, cantonese = false).rubyRuns.isEmpty())
+        check(renderRuby(yueDoc, true, JapaneseRubyMode.OFF, cantonese = false).rubyRuns.map { it.syllable.text } == listOf("laan4", "lou6"))
+        val koDoc = LyricDocument(
+            listOf(LyricLine(
+                0, 1000, listOf(LyricWord("사랑", 0, 1000)),
+                annotations = listOf(LyricAnnotation(0, 2, listOf(LyricSyllable("sarang", 0, 1000, true)))),
+            )),
+            LyricDocument.Origin.TTML,
+        )
+        check(renderRuby(koDoc, false, JapaneseRubyMode.OFF, korean = true).rubyRuns.map { it.syllable.text } == listOf("sarang"))
+        check(renderRuby(koDoc, false, JapaneseRubyMode.OFF, korean = false).rubyRuns.isEmpty())
+
+        val stacked = layoutLyrics(dual, measurer, 140, 36f, false, true, false,
+            japaneseRubyMode = JapaneseRubyMode.BOTH).single().rows.single()
         val lower = stacked.rubyRuns.filter { it.syllable.text == "た" }
         val upper = stacked.rubyRuns.filter { it.syllable.text == "ta" }
         check(lower.size == 2 && upper.size == 2 && stacked.main.lineCount >= 2)

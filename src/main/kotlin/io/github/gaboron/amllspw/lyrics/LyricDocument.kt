@@ -40,6 +40,7 @@ data class LyricDocument(
     val originalTtml: String? = null,
     val metadata: List<LyricMetadata> = emptyList(),
     val source: LyricSource = if (origin == Origin.HOST) LyricSource.HOST else LyricSource.UNKNOWN,
+    val cantonese: Boolean = false,
 ) {
     enum class Origin { TTML, HOST, LRC, EMPTY }
     @Transient val durationMs = lines.maxOfOrNull { it.endMs } ?: 0L

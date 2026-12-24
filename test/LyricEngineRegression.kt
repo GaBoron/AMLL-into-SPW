@@ -60,10 +60,32 @@ internal fun verifyLyricEngine() {
     val chinese = adapter.fromSpl("[00:01]🎵你好", 3000)
     check(furigana(chinese).isEmpty())
     val yue = LyricEngine.prepare(chinese, false, false, true, false, listOf("zh-yue-HK"))
+    check(yue.cantonese)
     check(yue.displayLines().single().ruby.map { it.start to it.text } == listOf(2 to "nei5", 3 to "hou2"))
-    check(LyricEngine.prepare(chinese, false, false, true, false, listOf("cmn")) == chinese)
+    val mandarin = LyricEngine.prepare(chinese, false, false, true, false, listOf("cmn"))
+    check(!mandarin.cantonese && mandarin == chinese)
+    val special = LyricDocument(
+        listOf(LyricLine(0, 2000, listOf(LyricWord("宇宙", 0, 1000, ruby = "そら"), LyricWord("へ", 1000, 2000)))),
+        LyricDocument.Origin.TTML,
+        metadata = listOf(LyricMetadata("language", listOf("ja"))),
+    )
+    val specialPrepared = LyricEngine.prepare(special, false, true, false, false, emptyList(), furigana = true)
+    check(specialPrepared.lines.single().furigana.isEmpty())
+    check(specialPrepared.displayLines().single().ruby.none { it.start == 0 && it.text != "そら" })
     val korean = adapter.fromSpl("[00:01]사랑해", 3000)
     val ko = LyricEngine.prepare(korean, false, false, false, true, emptyList())
     check(ko.displayLines().single().ruby.map { it.text } == listOf("sa", "rang", "hae"))
+    val koSupplied = korean.copy(lines = listOf(korean.lines.single().copy(romanization = "sa rang hae")))
+    check(LyricEngine.prepare(koSupplied, false, false, false, false, emptyList())
+        .displayLines().single().ruby.map { it.text } == listOf("sa", "rang", "hae"))
+    val koInvalid = korean.copy(lines = listOf(korean.lines.single().copy(romanization = "invalid line")))
+    check(LyricEngine.prepare(koInvalid, false, false, false, false, emptyList())
+        .displayLines().single().ruby.isEmpty())
+    val yueSupplied = chinese.copy(lines = listOf(chinese.lines.single().copy(romanization = "nei5 hou2")))
+    check(LyricEngine.prepare(yueSupplied, false, false, false, false, listOf("zh-yue-HK"))
+        .displayLines().single().ruby.map { it.start to it.text } == listOf(2 to "nei5", 3 to "hou2"))
+    val yueInvalid = chinese.copy(lines = listOf(chinese.lines.single().copy(romanization = "invalid line")))
+    check(LyricEngine.prepare(yueInvalid, false, false, false, false, listOf("zh-yue-HK"))
+        .displayLines().single().ruby.isEmpty())
     println("Lyric engine: TTML, SPL, original text, vocal roles and UTF-16 ruby ranges passed")
 }

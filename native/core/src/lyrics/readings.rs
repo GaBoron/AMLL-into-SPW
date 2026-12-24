@@ -59,12 +59,13 @@ pub fn annotate(
         .filter(|m| m.key == "language")
         .flat_map(|m| m.values.clone())
         .collect();
-    let yue = cantonese
-        && cantonese::matches(if languages.is_empty() {
-            &tags
-        } else {
-            languages
-        });
+    let yue_match = cantonese::matches(if languages.is_empty() {
+        &tags
+    } else {
+        languages
+    });
+    let yue = cantonese && yue_match;
+    doc.cantonese = yue;
     let ja = (japanese || furigana)
         && !yue
         && (tags.iter().any(|s| {
@@ -94,12 +95,21 @@ pub fn annotate(
             continue;
         }
         let supplied = &line.romanization;
-        let extra = if ko && korean {
+        let has_supplied = !supplied.trim().is_empty();
+        let extra = if ko && (korean || has_supplied) {
             let spans = korean::analyze(&text, true);
-            korean::align(&text, &spans, supplied).unwrap_or_else(|| generated(&spans))
-        } else if yue && kanji && !ko && !has_kana {
+            match korean::align(&text, &spans, supplied) {
+                Some(aligned) => aligned,
+                None if korean => generated(&spans),
+                None => continue,
+            }
+        } else if kanji && !ko && !has_kana && (yue || (yue_match && has_supplied)) {
             let spans = cantonese::analyze(&text);
-            cantonese::align(&text, &spans, supplied).unwrap_or_else(|| generated(&spans))
+            match cantonese::align(&text, &spans, supplied) {
+                Some(aligned) => aligned,
+                None if yue => generated(&spans),
+                None => continue,
+            }
         } else if jp && (japanese || kanji) {
             let roman = japanese && line.romanization_syllables.is_empty();
             let (spans, kana_ruby) = kana::analyze_japanese(&text, roman, furigana);

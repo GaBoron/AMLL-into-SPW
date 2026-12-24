@@ -15,14 +15,6 @@
           "default_value": "zh-CN", "summary": "多语种 TTML 每行只显示所选语种的一条翻译；没有对应语种时保留未标语种的翻译，否则不显示翻译。"
         },
         {
-          "type": "switch", "key": "romanization", "title": "显示歌词自带罗马音", "default_value": true,
-          "summary": "显示歌词文件中的整行音译和逐字罗马音。关闭后仍保留自带的假名注音。"
-        },
-        {
-          "type": "switch", "key": "romanization_first", "title": "音译排在翻译前", "default_value": false,
-          "summary": "交换原文下方的两行顺序，保留逐字注音和上方音译的位置。"
-        },
-        {
           "type": "switch", "key": "hide_passed", "title": "隐藏已唱过的歌词", "default_value": false,
           "summary": "唱完的歌词渐隐；暂停或手动浏览时重新显示。"
         },
@@ -33,32 +25,35 @@
         {
           "type": "switch", "key": "hide_poetry", "title": "隐藏纯音乐诗词", "default_value": false,
           "summary": "隐藏诗词，并将纯音乐标题放大居中。"
-        }
-      ]
-    },
-    {
-      "title": "自动注音与识别",
-      "config": "amll.json",
-      "preferences": [
-        {
-          "type": "switch", "key": "automatic_japanese_ruby", "title": "自动补充日语罗马音", "default_value": false,
-          "summary": "为日语歌词补充逐字罗马音。离线生成的读音可能不准确。"
-        },
-        {
-          "type": "switch", "key": "automatic_furigana", "title": "自动补充日语振假名", "default_value": false,
-          "summary": "仅在汉字上方标注平假名。与逐字罗马音同时显示时，振假名紧贴汉字。"
-        },
-        {
-          "type": "switch", "key": "automatic_cantonese_ruby", "title": "自动生成逐字粤语注音", "default_value": false,
-          "summary": "按歌曲语言元数据识别粤语，离线生成带声调数字的粤拼，读音可能不准确。"
-        },
-        {
-          "type": "switch", "key": "automatic_korean_ruby", "title": "自动生成逐字韩语注音", "default_value": false,
-          "summary": "为韩文音节离线生成逐字罗马注音，读音可能不准确。"
         },
         {
           "type": "switch", "key": "automatic_vocal_roles", "title": "自动识别对唱与背景歌词", "default_value": false,
           "summary": "识别角色姓名、跨行角色标记和括号背景歌词；可能误判，已有声部标记优先。"
+        }
+      ]
+    },
+    {
+      "title": "注音与音译",
+      "config": "amll.json",
+      "preferences": [
+        {
+          "type": "list", "key": "japanese_ruby_mode", "title": "日语注音方式",
+          "entries": ["不显示", "罗马音", "振假名", "两者都显示"],
+          "entry_values": ["off", "roman", "furigana", "both"],
+          "default_value": "roman",
+          "summary": "控制日语歌词的最终显示效果。优先使用歌词自带的罗马音和振假名；缺失时离线补全，并保留原作者标注的特殊读法。"
+        },
+        {
+          "type": "switch", "key": "automatic_cantonese_ruby", "title": "自动生成逐字粤语注音", "default_value": false,
+          "summary": "歌词自带粤拼默认显示并尽量转为逐字。开启后，缺失粤拼时按歌曲语言元数据离线补全。"
+        },
+        {
+          "type": "switch", "key": "automatic_korean_ruby", "title": "自动生成逐字韩语注音", "default_value": false,
+          "summary": "歌词自带音译默认显示并尽量转为逐字。开启后，缺失注音时为韩文音节离线补全。"
+        },
+        {
+          "type": "switch", "key": "romanization_first", "title": "音译排在翻译前", "default_value": false,
+          "summary": "交换原文下方的两行顺序，保留逐字注音和上方音译的位置。"
         }
       ]
     },

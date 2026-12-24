@@ -109,7 +109,9 @@ internal fun NativeLyricsSurface(presentation: LyricsPresentation, options: Rend
     // the worker its own resolver and hand completed paragraphs to the draw pass.
     val layoutDirection = LocalLayoutDirection.current
     val geometry = remember(layoutWidth, requestedFontSize, density, locales, layoutDirection, showSecondary,
-        options.typography, options.translationLanguage, options.romanizationFirst, original, camera, options.stage) {
+        options.typography, options.translationLanguage, options.romanizationFirst,
+        options.japaneseRubyMode, options.automaticCantoneseRuby, options.automaticKoreanRuby,
+        original, camera, options.stage) {
         LyricMeasurementSpec(layoutWidth, requestedFontSize, camera)
     }
     LaunchedEffect(cache, geometry, contentKey, footerContent, options.reducedMotion) {
@@ -130,7 +132,10 @@ internal fun NativeLyricsSurface(presentation: LyricsPresentation, options: Rend
                     geometry.fontSize, showSecondary, key.romanization, key.translation, options.typography,
                     options.translationLanguage, romanizationFirst = options.romanizationFirst,
                     original = original, centered = geometry.orbit != null || options.stage.centered,
-                    orbit = geometry.orbit != null, dialogue = options.stage == PlayerStage.COMIC) { ensureActive() }
+                    orbit = geometry.orbit != null, dialogue = options.stage == PlayerStage.COMIC,
+                    japaneseRubyMode = options.japaneseRubyMode,
+                    automaticCantoneseRuby = options.automaticCantoneseRuby,
+                    automaticKoreanRuby = options.automaticKoreanRuby) { ensureActive() }
             }
             val footer = if (reusable != null && reusable.footerContent == footerContent) reusable.footer
                 else layoutLyricFooter(footerContent, layoutMeasurer, geometry.width, geometry.fontSize, options.typography)
