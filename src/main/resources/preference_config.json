@@ -94,7 +94,7 @@
         },
         {
           "type": "switch", "key": "frosted_fill", "title": "磨砂填充", "default_value": false,
-          "summary": "用高斯模糊柔化当前行的半透明填充，保持笔画轮廓清晰。可与高级着色的外柔光叠加。"
+          "summary": "透过高亮笔画看到柔化的背景色，保留清晰的文字轮廓。可与高级着色的外柔光叠加。"
         },
         {
           "type": "switch", "key": "colored_lyrics", "title": "彩色歌词", "default_value": false,

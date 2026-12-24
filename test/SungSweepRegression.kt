@@ -206,6 +206,7 @@ private fun verifyAdvancedShading() {
     val options = mutableStateOf(RenderOptions(reducedMotion = true, glow = false))
     val time = mutableStateOf(0L)
     val timed = mutableStateOf(true)
+    val stripes = mutableStateOf(false)
     val width = 300
     val scene = ImageComposeScene(width = width, height = 110) {
         val measurer = rememberTextMeasurer()
@@ -218,6 +219,10 @@ private fun verifyAdvancedShading() {
             layoutLyrics(doc, measurer, width, 56f, false, false, false).single().rows.single()
         }
         Canvas(Modifier.fillMaxSize().background(Color.Black)) {
+            if (stripes.value) for (x in 0 until width step 2) {
+                drawRect(Color.Gray, androidx.compose.ui.geometry.Offset(x.toFloat(), 0f),
+                    androidx.compose.ui.geometry.Size(1f, size.height))
+            }
             with(painter) { paintLine(row, time.value, options.value, 1f, Color.White, 0f) }
         }
     }
@@ -249,10 +254,15 @@ private fun verifyAdvancedShading() {
             val frosted = pixels(false, fill = true)
             val interior = plain.indices.filter { plain[it] == 255 }.map { frosted[it] }
             check(interior.average() in 140.0..193.0)
+            // A translucent tint alone would leave alternating background stripes visible.
+            stripes.value = true
+            val striped = pixels(false)
+            val glass = pixels(false, fill = true)
             val neighbors = plain.indices.filter { it % width > 0 && plain[it] == 255 && plain[it - 1] == 255 }
-            // Smooth variation across the ink, without pixel-scale grain.
-            check(interior.max() - interior.min() > 8)
-            check(neighbors.map { abs(frosted[it] - frosted[it - 1]) }.average() < 4)
+            check(neighbors.map { abs(glass[it] - glass[it - 1]) }.average() < 6)
+            check(plain.indices.filter { plain[it] == 255 }.map { glass[it] }.average() > interior.average() + 10)
+            check(plain.indices.all { plain[it] != 0 || glass[it] == striped[it] })
+            stripes.value = false
             check(pixels(false) == plain)
             check(pixels(false, fill = true) == frosted)
             // Direct paragraph rendering and atlas sampling can differ at the edge.

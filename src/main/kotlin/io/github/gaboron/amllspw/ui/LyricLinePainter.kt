@@ -11,6 +11,7 @@ internal fun immersiveUnsungOpacity(highlight: Float) = .33f + .15f * highlight
 internal class LyricLinePainter(private val measurer: TextMeasurer) : AutoCloseable {
     private var closed = false
     private val textBlur = LyricTextBlur()
+    private val glass = LyricBackdrop()
     private val words = WordHighlightPainter()
     private val ruby = LyricRubyPainter()
     private var rainbow: RainbowLyrics? = null
@@ -35,6 +36,22 @@ internal class LyricLinePainter(private val measurer: TextMeasurer) : AutoClosea
         }
     }
 
+    fun DrawScope.paintBackdrop(layout: LineLayout, positionMs: Long, options: RenderOptions,
+        highlight: Float, opacity: Float, flight: OrbitLetters.Flight?) {
+        if (highlight <= .001f || opacity <= 0f) return
+        val bounds = if (flight == null) layout.backdropBounds else layout.layerBounds
+        glass.draw(this, layout, bounds, opacity * highlight) {
+            if (!layout.line.hasWordTiming && flight == null) {
+                drawText(layout.main, color = Color.White)
+            } else {
+                val mask = options.copy(glow = false, advancedShading = false, frostedFill = false)
+                for (region in layout.words) with(words) {
+                    paint(layout, region, positionMs, highlight, mask, unsungOpacity = 0f, flight = flight)
+                }
+            }
+        }
+    }
+
     fun DrawScope.paintLine(layout: LineLayout, positionMs: Long, options: RenderOptions,
         highlight: Float, color: Color, blurRadius: Float, viewport: SkiaRect? = null, opacity: Float = 1f,
         glowColor: Color = color, adaptiveInk: Boolean = false, flight: OrbitLetters.Flight? = null) {
@@ -42,6 +59,8 @@ internal class LyricLinePainter(private val measurer: TextMeasurer) : AutoClosea
         with(textBlur) {
             val contrast = if (options.usesColoredInk && !adaptiveInk) layout.emPx else 0f
             if (highlight > 0f) {
+                if (rainbow == null && options.frostedFill)
+                    paintBackdrop(layout, positionMs, options, highlight, opacity, flight)
                 // Moving words use one native effect layer; their changing shapes
                 // never trigger a CPU mask capture or convolution on the UI thread.
                 // Preserve the ink/glow colors drawn below; a final SRC_IN tint would
@@ -77,16 +96,16 @@ internal class LyricLinePainter(private val measurer: TextMeasurer) : AutoClosea
             val mainInk = if (highlight > 0f && stageInk)
                 paintStageLyric(options.stage, layout, positionMs, highlight, color, options.reducedMotion)
             else color
-            val byWord = (layout.line.hasWordTiming || flight != null) && highlight > .001f
-            if (!byWord) with(words) { paintBloom(layout, highlight, options, glowColor) }
-            // Fade both kinds of atlas back into direct text as focus leaves the row.
-            val atlasOpacity = if (byWord || (options.frostedFill && highlight > .001f))
-                (highlight / .15f).coerceIn(0f, 1f) else 0f
-            if (atlasOpacity < 1f)
-                drawText(layout.main, color = mainInk, alpha = lineOpacity * (1f - atlasOpacity))
-            if (!byWord && atlasOpacity > 0f) {
-                with(words) { paintFrostedLine(layout, mainInk, lineOpacity * atlasOpacity) }
-            } else if (byWord) {
+            if ((!layout.line.hasWordTiming && flight == null) || highlight <= .001f) {
+                with(words) { paintBloom(layout, highlight, options, glowColor) }
+                val tint = if (options.frostedFill) 1f - .37f * highlight else 1f
+                drawText(layout.main, color = mainInk, alpha = lineOpacity * tint)
+            } else {
+                // Atlas sampling and direct text have slightly different antialiasing.
+                // Blend their last frames instead of changing rasterization at one threshold.
+                val wordOpacity = (highlight / .15f).coerceIn(0f, 1f)
+                if (wordOpacity < 1f)
+                    drawText(layout.main, color = mainInk, alpha = lineOpacity * (1f - wordOpacity))
                 val unsung = when {
                     sunlit -> baseline + .10f * highlight
                     adaptiveInk -> immersiveUnsungOpacity(highlight)
@@ -94,7 +113,7 @@ internal class LyricLinePainter(private val measurer: TextMeasurer) : AutoClosea
                 }
                 for (region in layout.words) {
                     with(words) {
-                        paint(layout, region, positionMs, highlight, options, mainInk, atlasOpacity, glowColor, unsung,
+                        paint(layout, region, positionMs, highlight, options, mainInk, wordOpacity, glowColor, unsung,
                             flight, unsungColor = if (sunlit) color else mainInk)
                     }
                 }
@@ -133,6 +152,7 @@ internal class LyricLinePainter(private val measurer: TextMeasurer) : AutoClosea
         if (closed) return
         closed = true
         rainbow?.close()
+        glass.close()
         words.close()
         ruby.close()
         textBlur.close()
