@@ -1,8 +1,8 @@
-name: Regression tests
+name: Build and regression
 
 on:
   push:
-    branches: [main]
+    branches: ['**']
   pull_request:
     branches: [main]
   workflow_dispatch:
@@ -31,8 +31,52 @@ jobs:
       - name: Select stable Rust
         run: rustup toolchain install stable --profile minimal --no-self-update
 
-      # regressionTest runs Rust unit checks followed by the offscreen SPW bridge suite.
-      - name: Run regression checks
+      # Build the preview first and reuse it in the regression task graph.
+      - name: Build plugin and run applicable checks
+        id: build
         env:
           RUSTUP_TOOLCHAIN: stable
-        run: .\gradlew.bat --no-daemon --console=plain regressionTest
+        run: |
+          if ($env:GITHUB_EVENT_NAME -eq 'push' -and $env:GITHUB_REF -ne 'refs/heads/main') {
+            .\gradlew.bat --no-daemon --console=plain plugin
+          } else {
+            .\gradlew.bat --no-daemon --console=plain plugin regressionTest
+          }
+
+      # Preserve a successfully built package even if a later regression fails.
+      - name: Name preview package
+        if: ${{ !cancelled() && steps.build.outcome != 'skipped' }}
+        id: package
+        run: |
+          $packages = @(Get-ChildItem -LiteralPath build/libs -Filter '*.spmod' -File)
+          if ($packages.Count -ne 1) {
+            throw "Expected one .spmod package, found $($packages.Count)."
+          }
+          $sha = $env:GITHUB_SHA.Substring(0, 7)
+          $name = "amll-into-spw-$sha.spmod"
+          $path = "build/libs/$name"
+          Move-Item -LiteralPath $packages[0].FullName -Destination $path
+          "name=$name" >> $env:GITHUB_OUTPUT
+          "path=$path" >> $env:GITHUB_OUTPUT
+
+      - name: Upload preview package
+        if: ${{ !cancelled() && steps.package.outcome == 'success' }}
+        id: upload
+        uses: actions/upload-artifact@v7
+        with:
+          path: ${{ steps.package.outputs.path }}
+          archive: false
+          if-no-files-found: error
+          retention-days: 14
+
+      - name: Add download link to run summary
+        if: ${{ !cancelled() && steps.upload.outcome == 'success' }}
+        env:
+          ARTIFACT_NAME: ${{ steps.package.outputs.name }}
+          ARTIFACT_URL: ${{ steps.upload.outputs.artifact-url }}
+        run: |
+          "### Windows x64 preview" >> $env:GITHUB_STEP_SUMMARY
+          "" >> $env:GITHUB_STEP_SUMMARY
+          "[$env:ARTIFACT_NAME]($env:ARTIFACT_URL)" >> $env:GITHUB_STEP_SUMMARY
+          "" >> $env:GITHUB_STEP_SUMMARY
+          "Commit: $env:GITHUB_SHA. GitHub sign-in is required. The download expires after 14 days. This is not a Release." >> $env:GITHUB_STEP_SUMMARY
