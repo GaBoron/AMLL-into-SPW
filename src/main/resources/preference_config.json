@@ -94,7 +94,7 @@
         },
         {
           "type": "switch", "key": "frosted_fill", "title": "磨砂填充", "default_value": false,
-          "summary": "让当前行的笔画内部呈现柔和的半透明明暗变化，保留清晰轮廓。可与高级着色的外柔光叠加。"
+          "summary": "让背景色透过当前行的笔画，叠加细腻的磨砂颗粒。可与高级着色的外柔光叠加。"
         },
         {
           "type": "switch", "key": "colored_lyrics", "title": "彩色歌词", "default_value": false,

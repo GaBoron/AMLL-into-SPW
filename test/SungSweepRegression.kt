@@ -206,7 +206,8 @@ private fun verifyAdvancedShading() {
     val options = mutableStateOf(RenderOptions(reducedMotion = true, glow = false))
     val time = mutableStateOf(0L)
     val timed = mutableStateOf(true)
-    val scene = ImageComposeScene(width = 300, height = 110) {
+    val width = 300
+    val scene = ImageComposeScene(width = width, height = 110) {
         val measurer = rememberTextMeasurer()
         val painter = remember { LyricLinePainter(measurer) }
         DisposableEffect(painter) { onDispose { painter.close() } }
@@ -214,7 +215,7 @@ private fun verifyAdvancedShading() {
             val line = LyricLine(0, 4000, listOf(
                 LyricWord("M", 0, 2000, timed.value), LyricWord("M", 2000, 4000, timed.value)))
             val doc = LyricDocument(listOf(line), LyricDocument.Origin.HOST)
-            layoutLyrics(doc, measurer, 300, 56f, false, false, false).single().rows.single()
+            layoutLyrics(doc, measurer, width, 56f, false, false, false).single().rows.single()
         }
         Canvas(Modifier.fillMaxSize().background(Color.Black)) {
             with(painter) { paintLine(row, time.value, options.value, 1f, Color.White, 0f) }
@@ -247,8 +248,11 @@ private fun verifyAdvancedShading() {
             val plain = pixels(false)
             val frosted = pixels(false, fill = true)
             val interior = plain.indices.filter { plain[it] == 255 }.map { frosted[it] }
-            check(interior.min() > 120 && interior.max() - interior.min() > 15)
+            check(interior.average() in 140.0..193.0)
+            val neighbors = plain.indices.filter { it % width > 0 && plain[it] == 255 && plain[it - 1] == 255 }
+            check(neighbors.map { abs(frosted[it] - frosted[it - 1]) }.average() > 5)
             check(pixels(false) == plain)
+            check(pixels(false, fill = true) == frosted)
             // Direct paragraph rendering and atlas sampling can differ at the edge.
             if (timed.value) check(plain.indices.all { plain[it] != 0 || frosted[it] == 0 })
         }
