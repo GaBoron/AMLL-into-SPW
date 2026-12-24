@@ -1,12 +1,51 @@
 # TTML 接入指南
 
-[← 返回 README](../README.md)
+[项目首页](../README.md) · [示例](../examples/README.md) · [第一次发送](#第一次发送歌词) · [协议](#协议-1) · [生命周期](#输出与生命周期)
 
 AMLL into SPW 向歌词插件提供进程内 TTML 接口。发送端可提交原始 XML，保留演唱者、背景人声、翻译、音译和注音。
 
 接口通过 JVM 平台 MBeanServer 发现，跨 PF4J 类加载器工作。仅在 AMLL into SPW 启用期间注册。
 
 如需补充作者、匹配来源等 key/value 信息，可另外使用 [底部信息栏接口](底部信息栏接口.md)。该接口独立于 TTML 提交，统一生成 `From: …`。
+
+## 第一次发送歌词
+
+先确认你拿到的是完整的 TTML XML。把原文和毫秒偏移分别传给 AMLL，保留原来的宿主歌词输出。
+
+| 你的操作 | 调用 | 预期结果 |
+| --- | --- | --- |
+| 额外找到一份原始歌词 | `submit` | 本地没有优先级更高的 TTML 时使用它 |
+| 用户明确选择了一份 TTML | `select` 传 XML | 覆盖本地自动发现的版本 |
+| 用户改用普通歌词 | `select` 传空字符串 | 继续跟随宿主，即使本地有 TTML |
+| 用户撤回选择 | `clear` | 恢复本地发现和普通歌词回退 |
+
+### 试着提交一行
+
+在[准备好接收器示例](../examples/README.md#接入自己的插件)后，将下面片段放在插件的后台任务里。`id` 和 `path` 来自同一首正在播放的歌曲。先选没有同名或内嵌 TTML 的歌曲测试。
+
+```java
+String xml = """
+    <tt xmlns="http://www.w3.org/ns/ttml"><body><div>
+      <p begin="00:00:01.000" end="00:00:04.000">示例歌词</p>
+    </div></body></tt>
+    """;
+boolean accepted = TtmlExample.submit(id, path, xml, 200L);
+```
+
+返回 `true` 后从头播放。没有其他偏移和更高优先级来源时，这行应在 1.2 秒左右开始显示。返回 `false` 时保留原有歌词，先核对歌曲是否已切换，再检查 XML 和时间轴。
+
+### 用户切换来源时
+
+以下三行分别放在对应的操作回调中，每次只执行需要的一行。完整方法见 [TtmlExample.java](../examples/TtmlExample.java)。
+
+```java
+TtmlExample.select(id, path, xml, 200L); // 用户指定原文
+TtmlExample.select(id, path, "", 0L);    // 用户选择普通歌词
+TtmlExample.clear(id, path);             // 用户撤回外部选择
+```
+
+> [!TIP]
+> 提交成功但仍显示本地歌词时，先看下方的优先级。只有负责宿主歌词选择的插件才应使用 `selectLyrics`。
 
 ## 协议 1
 
@@ -33,6 +72,9 @@ ObjectName：`io.github.gaboron.amllspw:type=TtmlReceiver,version=1`
 ## 通用调用模板
 
 下面的 Java 类只依赖 JDK，可用于任意 SPW 歌词插件的后台输出流程。每次调用都重新检查接收器，兼容双方插件独立启停。
+
+<details>
+<summary>展开原生 JMX 调用模板（无需 Receiver.java）</summary>
 
 ```java
 import java.lang.management.ManagementFactory;
@@ -67,6 +109,8 @@ public final class TtmlClient {
     }
 }
 ```
+
+</details>
 
 ## 输出与生命周期
 
