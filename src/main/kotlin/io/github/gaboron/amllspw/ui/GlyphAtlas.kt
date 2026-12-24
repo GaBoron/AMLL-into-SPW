@@ -8,18 +8,16 @@ import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.text.drawText
 import androidx.compose.ui.text.TextLayoutResult
 import org.jetbrains.skia.BlendMode
+import org.jetbrains.skia.FilterTileMode
 import org.jetbrains.skia.Image
-import org.jetbrains.skia.ImageInfo
-import org.jetbrains.skia.Rect
-import org.jetbrains.skia.SamplingMode
+import org.jetbrains.skia.ImageFilter
 import org.jetbrains.skia.Paint
 import org.jetbrains.skia.Surface
 import kotlin.math.ceil
-import kotlin.random.Random
 
 /** Bounded white text masks: shape/rasterize a line once, then move sampled pixels each frame. */
 internal class GlyphAtlas(private val capacity: Int = 8) : AutoCloseable {
-    class Entry(val text: TextLayoutResult, val image: Image, val padding: Float) : AutoCloseable {
+    class Entry(val text: TextLayoutResult, val image: Image, val padding: Float, private val emPx: Float) : AutoCloseable {
         private var frosted: Image? = null
 
         fun fill(enabled: Boolean): Image {
@@ -27,22 +25,21 @@ internal class GlyphAtlas(private val capacity: Int = 8) : AutoCloseable {
             return frosted ?: frost().also { frosted = it }
         }
 
-        // Keep grain independent of stroke edges so the ink stays flat. One sample
-        // per display pixel, anchored to the line, follows the glyphs without flicker.
+        // Center the Gaussian on the ink to avoid directional highlights. The
+        // translucent base keeps thin strokes legible, even in sparse glyphs.
         private fun frost(): Image = Surface.makeRasterN32Premul(image.width, image.height).use { surface ->
-            val width = (image.width / RESOLUTION).toInt().coerceAtLeast(1)
-            val height = (image.height / RESOLUTION).toInt().coerceAtLeast(1)
-            val random = Random(42)
-            // Keep about 40% background transmission with a narrow spread for dark scenes.
-            val alpha = ByteArray(width * height) { random.nextInt(124, 188).toByte() }
             val canvas = surface.canvas
-            canvas.drawImage(image, 0f, 0f)
-            Image.makeRaster(ImageInfo.makeA8(width, height), alpha, width).use { grain ->
-                Paint().use { paint ->
-                    paint.blendMode = BlendMode.DST_IN
-                    canvas.drawImageRect(grain, Rect.makeWH(width.toFloat(), height.toFloat()),
-                        Rect.makeWH(image.width.toFloat(), image.height.toFloat()), SamplingMode.LINEAR, paint, true)
-                }
+            val sigma = (emPx * RESOLUTION * .085f).coerceAtLeast(1f)
+            canvas.clear(0x74ffffff)
+            Paint().use { paint ->
+                ImageFilter.makeBlur(sigma, sigma, FilterTileMode.DECAL).use { paint.imageFilter = it }
+                paint.alpha = 162
+                canvas.drawImage(image, 0f, 0f, paint)
+                // Clip only the fill. The optional outer glow uses the original mask.
+                paint.imageFilter = null
+                paint.alpha = 255
+                paint.blendMode = BlendMode.DST_IN
+                canvas.drawImage(image, 0f, 0f, paint)
             }
             surface.makeImageSnapshot()
         }
@@ -70,7 +67,7 @@ internal class GlyphAtlas(private val capacity: Int = 8) : AutoCloseable {
             }
             surface.makeImageSnapshot()
         }
-        return Entry(text, image, padding).also {
+        return Entry(text, image, padding, emPx).also {
             entries.addLast(it)
             while (entries.size > capacity) entries.removeFirst().close()
         }

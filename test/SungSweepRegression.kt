@@ -250,7 +250,9 @@ private fun verifyAdvancedShading() {
             val interior = plain.indices.filter { plain[it] == 255 }.map { frosted[it] }
             check(interior.average() in 140.0..193.0)
             val neighbors = plain.indices.filter { it % width > 0 && plain[it] == 255 && plain[it - 1] == 255 }
-            check(neighbors.map { abs(frosted[it] - frosted[it - 1]) }.average() > 5)
+            // Smooth variation across the ink, without pixel-scale grain.
+            check(interior.max() - interior.min() > 8)
+            check(neighbors.map { abs(frosted[it] - frosted[it - 1]) }.average() < 4)
             check(pixels(false) == plain)
             check(pixels(false, fill = true) == frosted)
             // Direct paragraph rendering and atlas sampling can differ at the edge.
