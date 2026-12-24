@@ -221,8 +221,8 @@ private fun verifyAdvancedShading() {
         }
     }
     var frame = 0L
-    fun pixels(enabled: Boolean): List<Int> {
-        options.value = options.value.copy(advancedShading = enabled)
+    fun pixels(enabled: Boolean, fill: Boolean = false): List<Int> {
+        options.value = options.value.copy(advancedShading = enabled, frostedFill = fill)
         return scene.render(frame++ * 16_000_000L).use { image ->
             Bitmap.makeFromImage(image).use { bitmap ->
                 List(bitmap.width * bitmap.height) { bitmap.getColor(it % bitmap.width, it / bitmap.width) and 255 }
@@ -243,9 +243,20 @@ private fun verifyAdvancedShading() {
         check(first > 20)
         time.value = 4000L
         check(halo() > first * 1.5)
+        fun checkFill() {
+            val plain = pixels(false)
+            val frosted = pixels(false, fill = true)
+            val interior = plain.indices.filter { plain[it] == 255 }.map { frosted[it] }
+            check(interior.min() > 120 && interior.max() - interior.min() > 15)
+            check(pixels(false) == plain)
+            // Direct paragraph rendering and atlas sampling can differ at the edge.
+            if (timed.value) check(plain.indices.all { plain[it] != 0 || frosted[it] == 0 })
+        }
+        checkFill()
         timed.value = false
         time.value = 0L
         check(halo() > first)
+        checkFill()
     } finally {
         scene.close()
     }

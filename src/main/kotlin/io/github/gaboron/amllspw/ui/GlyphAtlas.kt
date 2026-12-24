@@ -7,13 +7,47 @@ import androidx.compose.ui.graphics.drawscope.CanvasDrawScope
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.text.drawText
 import androidx.compose.ui.text.TextLayoutResult
+import org.jetbrains.skia.BlendMode
+import org.jetbrains.skia.FilterTileMode
 import org.jetbrains.skia.Image
+import org.jetbrains.skia.ImageFilter
+import org.jetbrains.skia.Paint
 import org.jetbrains.skia.Surface
 import kotlin.math.ceil
 
 /** Bounded white text masks: shape/rasterize a line once, then move sampled pixels each frame. */
 internal class GlyphAtlas(private val capacity: Int = 8) : AutoCloseable {
-    data class Entry(val text: TextLayoutResult, val image: Image, val padding: Float)
+    class Entry(val text: TextLayoutResult, val image: Image, val padding: Float, private val emPx: Float) : AutoCloseable {
+        private var frosted: Image? = null
+
+        fun fill(enabled: Boolean): Image {
+            if (!enabled) return image
+            return frosted ?: frost().also { frosted = it }
+        }
+
+        // The original mask clips the soft density field back to the shaped glyphs.
+        // A small upward bias lights the upper stroke edges while the lower ones
+        // admit more background. Tint and playback progress remain independent.
+        private fun frost(): Image = Surface.makeRasterN32Premul(image.width, image.height).use { surface ->
+            val canvas = surface.canvas
+            val em = emPx * RESOLUTION
+            val sigma = (em * .032f).coerceAtLeast(1f)
+            canvas.clear(0x94ffffff.toInt())
+            Paint().use { paint ->
+                ImageFilter.makeBlur(sigma, sigma, FilterTileMode.DECAL).use { paint.imageFilter = it }
+                canvas.drawImage(image, 0f, -em * .029f, paint)
+                paint.imageFilter = null
+                paint.blendMode = BlendMode.DST_IN
+                canvas.drawImage(image, 0f, 0f, paint)
+            }
+            surface.makeImageSnapshot()
+        }
+
+        override fun close() {
+            frosted?.close()
+            image.close()
+        }
+    }
     private val entries = ArrayDeque<Entry>()
 
     fun get(layout: LineLayout, scope: DrawScope): Entry = get(layout.main, layout.emPx, scope)
@@ -32,12 +66,12 @@ internal class GlyphAtlas(private val capacity: Int = 8) : AutoCloseable {
             }
             surface.makeImageSnapshot()
         }
-        return Entry(text, image, padding).also {
+        return Entry(text, image, padding, emPx).also {
             entries.addLast(it)
-            while (entries.size > capacity) entries.removeFirst().image.close()
+            while (entries.size > capacity) entries.removeFirst().close()
         }
     }
-    fun clear() { entries.forEach { it.image.close() }; entries.clear() }
+    fun clear() { entries.forEach { it.close() }; entries.clear() }
     override fun close() = clear()
     companion object { const val RESOLUTION = 2f }
 }

@@ -57,6 +57,7 @@ internal data class OriginalSettings(
     val romanizationFirst: Boolean = false,
     val blur: Boolean = true,
     val advancedShading: Boolean = false,
+    val frostedFill: Boolean = false,
     val scale: Boolean = true,
     val spring: Boolean = true,
     val hidePassed: Boolean = false,
@@ -83,7 +84,7 @@ internal data class OriginalSettings(
         animatedCover = true, hdrLyrics = false,
         hideFooter = true, hidePoetry = true, hidePassed = hidePassed,
         translation = translation, romanization = romanization, romanizationFirst = romanizationFirst,
-        blur = blur, advancedShading = advancedShading, scale = scale, spring = spring,
+        blur = blur, advancedShading = advancedShading, frostedFill = frostedFill, scale = scale, spring = spring,
         typography = LyricTypography(weight, bundledFamily = font.family, letterSpacingEm = spacing.em),
     )
 }

@@ -77,15 +77,16 @@ internal class LyricLinePainter(private val measurer: TextMeasurer) : AutoClosea
             val mainInk = if (highlight > 0f && stageInk)
                 paintStageLyric(options.stage, layout, positionMs, highlight, color, options.reducedMotion)
             else color
-            if ((!layout.line.hasWordTiming && flight == null) || highlight <= .001f) {
-                with(words) { paintBloom(layout, highlight, options, glowColor) }
-                drawText(layout.main, color = mainInk, alpha = lineOpacity)
-            } else {
-                // Atlas sampling and direct text have slightly different antialiasing.
-                // Blend their last frames instead of changing rasterization at one threshold.
-                val wordOpacity = (highlight / .15f).coerceIn(0f, 1f)
-                if (wordOpacity < 1f)
-                    drawText(layout.main, color = mainInk, alpha = lineOpacity * (1f - wordOpacity))
+            val byWord = (layout.line.hasWordTiming || flight != null) && highlight > .001f
+            if (!byWord) with(words) { paintBloom(layout, highlight, options, glowColor) }
+            // Fade both kinds of atlas back into direct text as focus leaves the row.
+            val atlasOpacity = if (byWord || (options.frostedFill && highlight > .001f))
+                (highlight / .15f).coerceIn(0f, 1f) else 0f
+            if (atlasOpacity < 1f)
+                drawText(layout.main, color = mainInk, alpha = lineOpacity * (1f - atlasOpacity))
+            if (!byWord && atlasOpacity > 0f) {
+                with(words) { paintFrostedLine(layout, mainInk, lineOpacity * atlasOpacity) }
+            } else if (byWord) {
                 val unsung = when {
                     sunlit -> baseline + .10f * highlight
                     adaptiveInk -> immersiveUnsungOpacity(highlight)
@@ -93,7 +94,7 @@ internal class LyricLinePainter(private val measurer: TextMeasurer) : AutoClosea
                 }
                 for (region in layout.words) {
                     with(words) {
-                        paint(layout, region, positionMs, highlight, options, mainInk, wordOpacity, glowColor, unsung,
+                        paint(layout, region, positionMs, highlight, options, mainInk, atlasOpacity, glowColor, unsung,
                             flight, unsungColor = if (sunlit) color else mainInk)
                     }
                 }

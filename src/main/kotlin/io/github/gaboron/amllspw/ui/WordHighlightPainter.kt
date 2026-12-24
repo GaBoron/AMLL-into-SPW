@@ -40,6 +40,7 @@ internal class WordHighlightPainter : AutoCloseable {
         val frame = layout.animation.frame(timeMs, includeTransforms = !options.reducedMotion)
         val progress = frame.progress(region.wordIndex)
         val texture = atlas.get(layout, this)
+        val fill = texture.fill(options.frostedFill)
         // Even short emphasized notes must retain a stronger peak than their resting halo.
         val bloomOpacity = if (options.advancedShading || !drawGlow || !options.usesColoredInk) 0f else {
             val peakGlow = frame.peakGlow(region.wordIndex)
@@ -99,17 +100,17 @@ internal class WordHighlightPainter : AutoCloseable {
                     }
                 }
                 basePaint.alpha = (unsungOpacity * opacity * 255).roundToInt()
-                native.drawImageRect(texture.image, source, target, SamplingMode.LINEAR, basePaint, true)
+                native.drawImageRect(fill, source, target, SamplingMode.LINEAR, basePaint, true)
                 if (progress > 0 && highlight > 0) {
                     imagePaint.alpha = (highlight * opacity * 255).roundToInt()
                     val fullyLit = if (region.rightToLeft) edgeX + fadeWidth / 2 <= rect.left else edgeX - fadeWidth / 2 >= rect.right
                     val unlit = if (region.rightToLeft) edgeX - fadeWidth / 2 >= rect.right else edgeX + fadeWidth / 2 <= rect.left
                     if (!unlit) {
-                        if (fullyLit || progress >= .999f) native.drawImageRect(texture.image, source, target, SamplingMode.LINEAR, imagePaint, true)
+                        if (fullyLit || progress >= .999f) native.drawImageRect(fill, source, target, SamplingMode.LINEAR, imagePaint, true)
                         else {
                             native.saveLayer(target, null)
                             try {
-                                native.drawImageRect(texture.image, source, target, SamplingMode.LINEAR, imagePaint, true)
+                                native.drawImageRect(fill, source, target, SamplingMode.LINEAR, imagePaint, true)
                                 // Only the glyph crossing the highlight edge needs a gradient.
                                 val brush = Brush.horizontalGradient(
                                     if (region.rightToLeft) listOf(color.copy(alpha = 0f), color) else listOf(color, color.copy(alpha = 0f)),
@@ -121,6 +122,18 @@ internal class WordHighlightPainter : AutoCloseable {
                 }
             }
         }
+    }
+
+    fun DrawScope.paintFrostedLine(layout: LineLayout, color: Color, opacity: Float) {
+        val texture = atlas.get(layout, this)
+        val image = texture.fill(true)
+        val paint = sung.tinted(color)
+        paint.alpha = (opacity * 255).roundToInt().coerceIn(0, 255)
+        val pad = texture.padding
+        drawContext.canvas.skiaCanvas.drawImageRect(image,
+            SkiaRect.makeWH(image.width.toFloat(), image.height.toFloat()),
+            SkiaRect.makeLTRB(-pad, -pad, layout.main.size.width + pad, layout.main.size.height + pad),
+            SamplingMode.LINEAR, paint, true)
     }
 
     fun DrawScope.paintBloom(layout: LineLayout, highlight: Float, options: RenderOptions, color: Color) {
