@@ -612,7 +612,7 @@ internal class AmllRuntime(val pluginId: String, val preferences: AmllPreference
         )
         val offset = remoteLyrics?.offsetMs ?: if (native != null && native === received?.document) received.offsetMs else 0
         if (!closed && currentIdentity()?.matches(identityFor(media)) == true) {
-            val next = current.copy(document = document, authoredDocument = original, offsetMs = offset,
+            val next = current.copy(document = document, authoredDocument = classified, offsetMs = offset,
                 footer = footerInbox.current(playbackIdentityFor(media)),
                 loading = !followsHost && document.lines.isEmpty() && current.loading && !hostUpdated)
             AmllLog.detail { "更新歌词 source=${document.source} lines=${document.lines.size} loading=${next.loading}" }
