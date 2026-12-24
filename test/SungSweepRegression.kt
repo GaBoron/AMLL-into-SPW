@@ -206,10 +206,7 @@ private fun verifyAdvancedShading() {
     val options = mutableStateOf(RenderOptions(reducedMotion = true, glow = false))
     val time = mutableStateOf(0L)
     val timed = mutableStateOf(true)
-    val stripes = mutableStateOf(false)
-    val backdrop = mutableStateOf(Color.Black)
-    val width = 300
-    val scene = ImageComposeScene(width = width, height = 110) {
+    val scene = ImageComposeScene(width = 300, height = 110) {
         val measurer = rememberTextMeasurer()
         val painter = remember { LyricLinePainter(measurer) }
         DisposableEffect(painter) { onDispose { painter.close() } }
@@ -217,20 +214,15 @@ private fun verifyAdvancedShading() {
             val line = LyricLine(0, 4000, listOf(
                 LyricWord("M", 0, 2000, timed.value), LyricWord("M", 2000, 4000, timed.value)))
             val doc = LyricDocument(listOf(line), LyricDocument.Origin.HOST)
-            layoutLyrics(doc, measurer, width, 56f, false, false, false).single().rows.single()
+            layoutLyrics(doc, measurer, 300, 56f, false, false, false).single().rows.single()
         }
         Canvas(Modifier.fillMaxSize().background(Color.Black)) {
-            drawRect(backdrop.value)
-            if (stripes.value) for (x in 0 until width step 2) {
-                drawRect(Color.Gray, androidx.compose.ui.geometry.Offset(x.toFloat(), 0f),
-                    androidx.compose.ui.geometry.Size(1f, size.height))
-            }
             with(painter) { paintLine(row, time.value, options.value, 1f, Color.White, 0f) }
         }
     }
     var frame = 0L
-    fun pixels(enabled: Boolean, fill: Boolean = false): List<Int> {
-        options.value = options.value.copy(advancedShading = enabled, frostedFill = fill)
+    fun pixels(enabled: Boolean): List<Int> {
+        options.value = options.value.copy(advancedShading = enabled)
         return scene.render(frame++ * 16_000_000L).use { image ->
             Bitmap.makeFromImage(image).use { bitmap ->
                 List(bitmap.width * bitmap.height) { bitmap.getColor(it % bitmap.width, it / bitmap.width) and 255 }
@@ -251,51 +243,9 @@ private fun verifyAdvancedShading() {
         check(first > 20)
         time.value = 4000L
         check(halo() > first * 1.5)
-        fun checkFill() {
-            val plain = pixels(false)
-            val frosted = pixels(false, fill = true)
-            val interior = plain.indices.filter { plain[it] == 255 }.map { frosted[it] }
-            check(interior.average() in 50.0..65.0)
-            // Flat areas in the reference retain their hue, including on white.
-            val sample = plain.indexOf(255)
-            for ((background, expected) in listOf(
-                Color.White to 0xeae8eb, Color(0xff253147) to 0x505c72, Color(0xff588ead) to 0x669dbc
-            )) {
-                backdrop.value = background
-                scene.render(frame++ * 16_000_000L).use { image ->
-                    Bitmap.makeFromImage(image).use { bitmap ->
-                        val rgb = bitmap.getColor(sample % width, sample / width)
-                        for (shift in listOf(0, 8, 16))
-                            check(abs((rgb shr shift and 255) - (expected shr shift and 255)) <= 6)
-                    }
-                }
-            }
-            backdrop.value = Color.Black
-            // A translucent tint alone would leave alternating background stripes visible.
-            stripes.value = true
-            val striped = pixels(false)
-            val glass = pixels(false, fill = true)
-            val neighbors = plain.indices.filter { it % width > 0 && plain[it] == 255 && plain[it - 1] == 255 }
-            check(neighbors.map { abs(glass[it] - glass[it - 1]) }.average() < 6)
-            check(plain.indices.filter { plain[it] == 255 }.map { glass[it] }.average() > interior.average() + 10)
-            check(plain.indices.all { plain[it] != 0 || glass[it] == striped[it] })
-            stripes.value = false
-            check(pixels(false) == plain)
-            check(pixels(false, fill = true) == frosted)
-            // Direct paragraph rendering and atlas sampling can differ at the edge.
-            if (timed.value) check(plain.indices.all { plain[it] != 0 || frosted[it] == 0 })
-        }
-        checkFill()
-        val sweep = (0L..4000L step 500L).map { ms ->
-            time.value = ms
-            pixels(false, fill = true).sum()
-        }
-        check(sweep.zipWithNext().all { (before, after) -> after >= before })
-        check(sweep.first() < sweep[4] && sweep[4] < sweep.last())
         timed.value = false
         time.value = 0L
         check(halo() > first)
-        checkFill()
     } finally {
         scene.close()
     }

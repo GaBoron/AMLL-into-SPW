@@ -93,10 +93,6 @@
           "summary": "在当前行的清晰字形下叠加柔光，随演唱进度逐字亮起。"
         },
         {
-          "type": "switch", "key": "frosted_fill", "title": "磨砂填充", "default_value": false,
-          "summary": "歌词沿用模糊后的背景色，深色处提亮，浅色处压暗。可与高级着色的外柔光叠加。"
-        },
-        {
           "type": "switch", "key": "colored_lyrics", "title": "彩色歌词", "default_value": false,
           "summary": "使用封面主色为歌词着色；没有封面时使用白色。"
         },

@@ -327,9 +327,6 @@ internal fun NativeLyricsSurface(presentation: LyricsPresentation, options: Rend
                             paintSpeechBubble(row, content, rowHeight, margin, voice.highlight.value, rowOpacity)
                         }
                         with(painter) {
-                            // Rainbow isolates its tint in a transparent layer. Read the scene before entering it.
-                            if (options.rainbowLyrics && options.frostedFill)
-                                paintBackdrop(row, position, options, voice.highlight.value, rowOpacity, flight)
                             paintRow(row, rowHeight, layers.size > 1, lyricColor, glowColor, darkInk && !bright) { ink, glow ->
                                 layers.forEachIndexed { layerIndex, layer ->
                                     val layout = layer.groups[index].rows[voiceIndex]

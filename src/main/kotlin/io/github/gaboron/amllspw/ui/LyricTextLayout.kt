@@ -56,13 +56,6 @@ internal data class LineLayout(
     // its ink extent needs a blur mask or intermediate layer, including in duets.
     private val textRows = (listOf(main) + listOfNotNull(upperRomanization))
         .flatMap { text -> (0 until text.lineCount).map { line -> text.getLineLeft(line) to text.getLineRight(line) } }
-    // Backdrop sampling needs room for the word lift, but not the much larger glow.
-    val backdropBounds by lazy {
-        val pad = emPx * .4f
-        org.jetbrains.skia.Rect.makeLTRB(
-            (textRows.minOfOrNull { it.first } ?: 0f) - pad, rubyHeight - pad,
-            (textRows.maxOfOrNull { it.second } ?: 0f) + pad, main.size.height + rubyHeight + pad)
-    }
     val layerBounds = org.jetbrains.skia.Rect.makeLTRB(
         textRows.minOfOrNull { it.first }?.minus(effectPadding) ?: -effectPadding, -effectPadding,
         (textRows.maxOfOrNull { it.second } ?: 0f) + effectPadding, main.size.height + rubyHeight + effectPadding)
