@@ -1,0 +1,101 @@
+name: 问题反馈
+description: 反馈插件显示、歌词、播放页、性能或兼容性问题
+labels:
+  - bug
+body:
+  - type: markdown
+    attributes:
+      value: |
+        感谢反馈！提交前请先搜索已有 Issues，并查看[功能说明](https://github.com/GaBoron/AMLL-into-SPW/blob/main/docs/功能说明.md)，确认版本、权限和设置符合使用条件。
+        请勿上传含私人路径、账号信息或访问令牌的日志。
+
+  - type: dropdown
+    id: module
+    attributes:
+      label: 所属模块
+      options:
+        - 歌词显示与操作
+        - 翻译、音译与注音
+        - 字体与颜色
+        - 动态效果
+        - 重构播放页与播放控制
+        - 流动背景与动态封面
+        - 彩蛋功能（含原生 AMLL）
+        - 歌词来源与插件互通
+        - 安装、权限、性能或其他
+    validations:
+      required: true
+
+  - type: input
+    id: plugin_version
+    attributes:
+      label: AMLL into SPW 版本
+      placeholder: 例如 1.4.1，或预览包提交号
+    validations:
+      required: true
+
+  - type: input
+    id: spw_version
+    attributes:
+      label: SPW 版本
+      placeholder: 例如 1.20.0
+    validations:
+      required: true
+
+  - type: dropdown
+    id: platform
+    attributes:
+      label: 系统与发行渠道
+      options:
+        - Windows / Steam
+        - Windows / 微软商店
+        - Linux
+        - 其他 / 不确定
+    validations:
+      required: true
+
+  - type: input
+    id: environment
+    attributes:
+      label: 系统版本与硬件环境
+      description: 如涉及渲染、卡顿、窗口布局或 HDR，请补充显卡型号、缩放比例等信息。
+      placeholder: 例如 Windows 11 24H2 / RTX 4060 / 150% 缩放
+
+  - type: textarea
+    id: related_settings
+    attributes:
+      label: 相关设置与插件
+      description: 请说明播放页模式、播放样式、相关开关及已授予权限；若涉及其他插件，请注明其版本。
+    validations:
+      required: true
+
+  - type: textarea
+    id: repro_steps
+    attributes:
+      label: 复现步骤
+      placeholder: |
+        1. ...
+        2. ...
+        3. ...
+    validations:
+      required: true
+
+  - type: textarea
+    id: expected_behavior
+    attributes:
+      label: 预期结果
+    validations:
+      required: true
+
+  - type: textarea
+    id: actual_behavior
+    attributes:
+      label: 实际结果
+    validations:
+      required: true
+
+  - type: textarea
+    id: extra_info
+    attributes:
+      label: 日志、截图或补充说明
+      description: 可在插件设置「诊断与支持」中导出日志。歌词相关问题请尽量说明歌词来源、格式和可复现的示例，并附必要截图。提交前请检查是否包含隐私信息。

@@ -1,0 +1,8 @@
+blank_issues_enabled: false
+contact_links:
+  - name: 功能与设置说明
+    url: https://github.com/GaBoron/AMLL-into-SPW/blob/main/docs/功能说明.md
+    about: 查看歌词、注音、播放页、动态效果与使用条件
+  - name: 隐私条款
+    url: https://github.com/GaBoron/AMLL-into-SPW/blob/main/docs/privacy.md
+    about: 查看插件的数据访问、日志和可选遥测说明
