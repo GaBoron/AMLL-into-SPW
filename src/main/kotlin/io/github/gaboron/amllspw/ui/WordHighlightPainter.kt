@@ -36,12 +36,12 @@ internal class WordHighlightPainter : AutoCloseable {
         val imagePaint = sung.tinted(color)
         val basePaint = if (unsungColor == color) imagePaint else unsung.tinted(unsungColor)
         val drawGlow = options.glow && !options.reducedMotion && highlight > .001f
-        if (drawGlow) glowMask.tinted(glowColor)
+        if (drawGlow || options.advancedShading) glowMask.tinted(glowColor)
         val frame = layout.animation.frame(timeMs, includeTransforms = !options.reducedMotion)
         val progress = frame.progress(region.wordIndex)
         val texture = atlas.get(layout, this)
         // Even short emphasized notes must retain a stronger peak than their resting halo.
-        val bloomOpacity = if (!drawGlow || !options.usesColoredInk) 0f else {
+        val bloomOpacity = if (options.advancedShading || !drawGlow || !options.usesColoredInk) 0f else {
             val peakGlow = frame.peakGlow(region.wordIndex)
             if (peakGlow > 0f) minOf(BLOOM_OPACITY, peakGlow * .2f) else BLOOM_OPACITY
         }
@@ -70,7 +70,7 @@ internal class WordHighlightPainter : AutoCloseable {
                 }
             }) {
                 val native = drawContext.canvas.skiaCanvas
-                if (drawGlow) {
+                if (drawGlow || options.advancedShading) {
                     val lit = when {
                         progress <= 0f -> 0f
                         progress >= .999f -> 1f
@@ -79,14 +79,23 @@ internal class WordHighlightPainter : AutoCloseable {
                             (litWidth / rect.width).coerceIn(0f, 1f)
                         }
                     }
+                    // Share the mask with long notes. Leave headroom for even weak
+                    // pulses to brighten the resting halo without adding a second pass.
+                    val pulse = if (drawGlow) animation.glow else 0f
                     val bloom = bloomOpacity * lit
-                    val strength = maxOf(animation.glow, bloom)
+                    val strength = if (options.advancedShading)
+                        pulse + (1f - pulse) * SHADING_OPACITY * lit
+                    else maxOf(pulse, bloom)
                     if (strength > .001f) {
-                        // Blend into the existing emphasis instead of adding another glow on top.
-                        val emphasis = if (bloom > 0f) (animation.glow / bloom).coerceIn(0f, 1f) else 1f
-                        val radiusEm = BLOOM_RADIUS_EM + (animation.blurEm - BLOOM_RADIUS_EM) * emphasis
+                        val radiusEm = if (options.advancedShading) {
+                            maxOf(SHADING_RADIUS_EM, animation.blurEm * pulse)
+                        } else {
+                            val emphasis = if (bloom > 0f) (pulse / bloom).coerceIn(0f, 1f) else 1f
+                            BLOOM_RADIUS_EM + (animation.blurEm - BLOOM_RADIUS_EM) * emphasis
+                        }
                         val radius = (radiusEm * layout.emPx).roundToInt().coerceIn(1, 24)
-                        paintGlowLayers(texture, source, target, strength * highlight * opacity, radius, options.usesColoredInk)
+                        paintGlowLayers(texture, source, target, strength * highlight * opacity, radius,
+                            options.usesColoredInk, options.advancedShading)
                     }
                 }
                 basePaint.alpha = (unsungOpacity * opacity * 255).roundToInt()
@@ -115,21 +124,25 @@ internal class WordHighlightPainter : AutoCloseable {
     }
 
     fun DrawScope.paintBloom(layout: LineLayout, highlight: Float, options: RenderOptions, color: Color) {
-        if (!options.usesColoredInk || !options.glow || options.reducedMotion || highlight <= .001f) return
+        val shading = options.advancedShading
+        val bloom = options.usesColoredInk && options.glow && !options.reducedMotion
+        if ((!shading && !bloom) || highlight <= .001f) return
         glowMask.tinted(color)
         val texture = atlas.get(layout, this)
         val padding = texture.padding
         val source = SkiaRect.makeWH(texture.image.width.toFloat(), texture.image.height.toFloat())
         val target = SkiaRect.makeLTRB(-padding, -padding,
             layout.main.size.width + padding, layout.main.size.height + padding)
-        val radius = (BLOOM_RADIUS_EM * layout.emPx).roundToInt().coerceIn(1, 24)
-        paintGlowLayers(texture, source, target, BLOOM_OPACITY * highlight, radius, colored = true)
+        val radiusEm = if (shading) SHADING_RADIUS_EM else BLOOM_RADIUS_EM
+        val strength = if (shading) SHADING_OPACITY else BLOOM_OPACITY
+        val radius = (radiusEm * layout.emPx).roundToInt().coerceIn(1, 24)
+        paintGlowLayers(texture, source, target, strength * highlight, radius, colored = true, shading = shading)
     }
 
     private fun DrawScope.paintGlowLayers(texture: GlyphAtlas.Entry, source: SkiaRect, target: SkiaRect,
-        opacity: Float, radius: Int, colored: Boolean) {
-        if (!colored) {
-            paintGlow(texture, source, target, opacity, radius)
+        opacity: Float, radius: Int, colored: Boolean, shading: Boolean) {
+        if (shading || !colored) {
+            paintGlow(texture, source, target, opacity, radius, shading)
             return
         }
         // A broad colored halo carries the lyric hue; the tighter halo adds brightness
@@ -138,7 +151,8 @@ internal class WordHighlightPainter : AutoCloseable {
         paintGlow(texture, source, target, opacity * .8f, (radius * .65f).roundToInt().coerceAtLeast(1))
     }
 
-    private fun DrawScope.paintGlow(texture: GlyphAtlas.Entry, source: SkiaRect, target: SkiaRect, opacity: Float, radius: Int) {
+    private fun DrawScope.paintGlow(texture: GlyphAtlas.Entry, source: SkiaRect, target: SkiaRect,
+        opacity: Float, radius: Int, shading: Boolean = false) {
         val key = GlowKey(texture.text, source, target, radius)
         val glow = glowTextures[key] ?: createGlow(texture, source, target, radius).also {
             glowTextures[key] = it
@@ -153,6 +167,12 @@ internal class WordHighlightPainter : AutoCloseable {
         }
         val glowImagePaint = glowMask.paint
         glowImagePaint.alpha = (opacity * 255).roundToInt().coerceIn(0, 255)
+        // Large soft masks are already blurred and exactly match the destination size.
+        // Draw them directly, keeping linear filtering for the sharper, small kernels.
+        if (shading && radius >= 4) {
+            drawContext.canvas.skiaCanvas.drawImage(glow.image, glow.bounds.left, glow.bounds.top, glowImagePaint)
+            return
+        }
         drawContext.canvas.skiaCanvas.drawImageRect(glow.image,
             SkiaRect.makeWH(glow.image.width.toFloat(), glow.image.height.toFloat()), glow.bounds,
             SamplingMode.LINEAR, glowImagePaint, true)
@@ -224,6 +244,8 @@ internal class WordHighlightPainter : AutoCloseable {
     }
 
     private companion object {
+        const val SHADING_OPACITY = .32f
+        const val SHADING_RADIUS_EM = .105f
         const val BLOOM_OPACITY = .1f
         const val BLOOM_RADIUS_EM = .07f
     }

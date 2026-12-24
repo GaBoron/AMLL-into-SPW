@@ -58,6 +58,7 @@ internal fun OriginalLyricOptions(settings: OriginalSettings, active: Boolean, c
         }
         PlayerGlassMenuDivider()
         Toggle("模糊", blur, active) { change(copy(blur = it)) }
+        Toggle("高级着色", advancedShading, active) { change(copy(advancedShading = it)) }
         Toggle("缩放", scale, active) { change(copy(scale = it)) }
         Toggle("弹簧滚动", spring, active) { change(copy(spring = it)) }
         Toggle("隐藏已唱歌词", hidePassed, active) { change(copy(hidePassed = it)) }

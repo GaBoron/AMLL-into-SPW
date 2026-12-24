@@ -89,6 +89,10 @@
           "on_click": "io.github.gaboron.amllspw.host.FontSettingsActions.restoreDefault"
         },
         {
+          "type": "switch", "key": "advanced_shading", "title": "高级着色", "default_value": false,
+          "summary": "在当前行的清晰字形下叠加柔光，随演唱进度逐字亮起。"
+        },
+        {
           "type": "switch", "key": "colored_lyrics", "title": "彩色歌词", "default_value": false,
           "summary": "使用封面主色为歌词着色；没有封面时使用白色。"
         },

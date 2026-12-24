@@ -119,6 +119,7 @@ internal fun verifySungSweep() {
     }
     for (binary in listOf(false, true)) verifyPaintedSweep(binary)
     verifySunlitWords()
+    verifyAdvancedShading()
     println("Lyric marks: untimed spaces, seamless ruby, continuous gaps, wrapping and RTL passed")
 }
 
@@ -195,6 +196,56 @@ private fun verifyPaintedSweep(binary: Boolean) {
         check(!sample(500, 1) && sample(2500, 1)) // Space before the second timed word.
         check(!sample(2500, 2) && sample(4000, 2)) // Padding between two ruby bases.
         check(!sample(500, 1))
+    } finally {
+        scene.close()
+    }
+}
+
+@OptIn(ExperimentalComposeUiApi::class)
+private fun verifyAdvancedShading() {
+    val options = mutableStateOf(RenderOptions(reducedMotion = true, glow = false))
+    val time = mutableStateOf(0L)
+    val timed = mutableStateOf(true)
+    val scene = ImageComposeScene(width = 300, height = 110) {
+        val measurer = rememberTextMeasurer()
+        val painter = remember { LyricLinePainter(measurer) }
+        DisposableEffect(painter) { onDispose { painter.close() } }
+        val row = remember(timed.value) {
+            val line = LyricLine(0, 4000, listOf(
+                LyricWord("M", 0, 2000, timed.value), LyricWord("M", 2000, 4000, timed.value)))
+            val doc = LyricDocument(listOf(line), LyricDocument.Origin.HOST)
+            layoutLyrics(doc, measurer, 300, 56f, false, false, false).single().rows.single()
+        }
+        Canvas(Modifier.fillMaxSize().background(Color.Black)) {
+            with(painter) { paintLine(row, time.value, options.value, 1f, Color.White, 0f) }
+        }
+    }
+    var frame = 0L
+    fun pixels(enabled: Boolean): List<Int> {
+        options.value = options.value.copy(advancedShading = enabled)
+        return scene.render(frame++ * 16_000_000L).use { image ->
+            Bitmap.makeFromImage(image).use { bitmap ->
+                List(bitmap.width * bitmap.height) { bitmap.getColor(it % bitmap.width, it / bitmap.width) and 255 }
+            }
+        }
+    }
+    try {
+        check(pixels(false) == pixels(true))
+        fun halo(): Int {
+            val plain = pixels(false)
+            val shaded = pixels(true)
+            check(plain.any { it == 255 })
+            check(plain.indices.all { shaded[it] >= plain[it] })
+            return plain.indices.count { plain[it] == 0 && shaded[it] >= 4 }
+        }
+        time.value = 2000L
+        val first = halo()
+        check(first > 20)
+        time.value = 4000L
+        check(halo() > first * 1.5)
+        timed.value = false
+        time.value = 0L
+        check(halo() > first)
     } finally {
         scene.close()
     }

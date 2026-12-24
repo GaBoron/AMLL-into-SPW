@@ -5,6 +5,7 @@ import io.github.gaboron.amllspw.lyrics.TranslationSelection
 internal data class RenderOptions(
     val original: OriginalSettings? = null,
     val blur: Boolean = true,
+    val advancedShading: Boolean = false,
     val scale: Boolean = true,
     val glow: Boolean = true,
     val spring: Boolean = true,
@@ -46,6 +47,7 @@ internal data class RenderOptions(
     fun withStage(style: PlayerStage) = if (style == PlayerStage.DEFAULT) this else copy(
         stage = style, rebuildPlayerPage = true, immersiveCover = false,
         blur = blur && style != PlayerStage.TAPE && style != PlayerStage.COMIC,
+        advancedShading = advancedShading && style != PlayerStage.TAPE && style != PlayerStage.COMIC,
         glow = glow && style != PlayerStage.TAPE && style != PlayerStage.COMIC,
         typography = when (style) {
             PlayerStage.VINYL -> typography.copy(letterSpacingEm = .055f)
@@ -58,7 +60,7 @@ internal data class RenderOptions(
 
     fun withBadApple(enabled: Boolean) = if (!enabled) this else copy(
         badApple = true, rebuildPlayerPage = true, coloredLyrics = false, rainbowLyrics = false,
-        hdrLyrics = false, brightHdrLyrics = false, blur = false, glow = false,
+        hdrLyrics = false, brightHdrLyrics = false, blur = false, advancedShading = false, glow = false,
     )
 
     fun fadePixels(em: Float) = (em * (original?.fadeWidth ?: .5f)).coerceAtLeast(.001f)

@@ -201,6 +201,7 @@ internal class AmllPreferences(private val manager: ConfigManager) : AutoCloseab
         enhancedFlow = c.get("enhanced_flow", false),
         flowMouseDisturbance = c.get("flow_mouse_disturbance", false),
         flowBassDisturbance = c.get("flow_bass_disturbance", false),
+        advancedShading = c.get("advanced_shading", false),
         coloredLyrics = c.get("colored_lyrics", false),
         dynamicVolume = c.get("dynamic_loudness", false),
         rainbowLyrics = c.get("rainbow_lyrics", false),
