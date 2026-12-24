@@ -207,6 +207,7 @@ private fun verifyAdvancedShading() {
     val time = mutableStateOf(0L)
     val timed = mutableStateOf(true)
     val stripes = mutableStateOf(false)
+    val backdrop = mutableStateOf(Color.Black)
     val width = 300
     val scene = ImageComposeScene(width = width, height = 110) {
         val measurer = rememberTextMeasurer()
@@ -219,6 +220,7 @@ private fun verifyAdvancedShading() {
             layoutLyrics(doc, measurer, width, 56f, false, false, false).single().rows.single()
         }
         Canvas(Modifier.fillMaxSize().background(Color.Black)) {
+            drawRect(backdrop.value)
             if (stripes.value) for (x in 0 until width step 2) {
                 drawRect(Color.Gray, androidx.compose.ui.geometry.Offset(x.toFloat(), 0f),
                     androidx.compose.ui.geometry.Size(1f, size.height))
@@ -253,7 +255,22 @@ private fun verifyAdvancedShading() {
             val plain = pixels(false)
             val frosted = pixels(false, fill = true)
             val interior = plain.indices.filter { plain[it] == 255 }.map { frosted[it] }
-            check(interior.average() in 140.0..193.0)
+            check(interior.average() in 50.0..65.0)
+            // Flat areas in the reference retain their hue, including on white.
+            val sample = plain.indexOf(255)
+            for ((background, expected) in listOf(
+                Color.White to 0xeae8eb, Color(0xff253147) to 0x505c72, Color(0xff588ead) to 0x669dbc
+            )) {
+                backdrop.value = background
+                scene.render(frame++ * 16_000_000L).use { image ->
+                    Bitmap.makeFromImage(image).use { bitmap ->
+                        val rgb = bitmap.getColor(sample % width, sample / width)
+                        for (shift in listOf(0, 8, 16))
+                            check(abs((rgb shr shift and 255) - (expected shr shift and 255)) <= 6)
+                    }
+                }
+            }
+            backdrop.value = Color.Black
             // A translucent tint alone would leave alternating background stripes visible.
             stripes.value = true
             val striped = pixels(false)
@@ -269,6 +286,12 @@ private fun verifyAdvancedShading() {
             if (timed.value) check(plain.indices.all { plain[it] != 0 || frosted[it] == 0 })
         }
         checkFill()
+        val sweep = (0L..4000L step 500L).map { ms ->
+            time.value = ms
+            pixels(false, fill = true).sum()
+        }
+        check(sweep.zipWithNext().all { (before, after) -> after >= before })
+        check(sweep.first() < sweep[4] && sweep[4] < sweep.last())
         timed.value = false
         time.value = 0L
         check(halo() > first)

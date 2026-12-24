@@ -46,7 +46,7 @@ internal class LyricLinePainter(private val measurer: TextMeasurer) : AutoClosea
             } else {
                 val mask = options.copy(glow = false, advancedShading = false, frostedFill = false)
                 for (region in layout.words) with(words) {
-                    paint(layout, region, positionMs, highlight, mask, unsungOpacity = 0f, flight = flight)
+                    paint(layout, region, positionMs, highlight, mask, unsungOpacity = .38f, flight = flight)
                 }
             }
         }
@@ -98,12 +98,13 @@ internal class LyricLinePainter(private val measurer: TextMeasurer) : AutoClosea
             else color
             if ((!layout.line.hasWordTiming && flight == null) || highlight <= .001f) {
                 with(words) { paintBloom(layout, highlight, options, glowColor) }
-                val tint = if (options.frostedFill) 1f - .37f * highlight else 1f
-                drawText(layout.main, color = mainInk, alpha = lineOpacity * tint)
+                val glassMix = if (options.frostedFill) highlight.coerceIn(0f, 1f) else 0f
+                if (glassMix < 1f) drawText(layout.main, color = mainInk, alpha = lineOpacity * (1f - glassMix))
             } else {
                 // Atlas sampling and direct text have slightly different antialiasing.
                 // Blend their last frames instead of changing rasterization at one threshold.
-                val wordOpacity = (highlight / .15f).coerceIn(0f, 1f)
+                val wordOpacity = if (options.frostedFill) highlight.coerceIn(0f, 1f)
+                    else (highlight / .15f).coerceIn(0f, 1f)
                 if (wordOpacity < 1f)
                     drawText(layout.main, color = mainInk, alpha = lineOpacity * (1f - wordOpacity))
                 val unsung = when {

@@ -94,7 +94,7 @@
         },
         {
           "type": "switch", "key": "frosted_fill", "title": "磨砂填充", "default_value": false,
-          "summary": "透过高亮笔画看到柔化的背景色，保留清晰的文字轮廓。可与高级着色的外柔光叠加。"
+          "summary": "歌词沿用模糊后的背景色，深色处提亮，浅色处压暗。可与高级着色的外柔光叠加。"
         },
         {
           "type": "switch", "key": "colored_lyrics", "title": "彩色歌词", "default_value": false,
