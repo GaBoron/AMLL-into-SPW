@@ -597,7 +597,7 @@ internal class AmllRuntime(val pluginId: String, val preferences: AmllPreference
         val audio = if (externalTrack == null) localMediaPath(media.path) else null
         val languages = when {
             options.automaticCantoneseRuby -> audioLanguages
-            audio != null && original.lines.any { it.romanization.isNotBlank() && it.romanizationSyllables.isEmpty() } ->
+            audio != null && classified.lines.any { it.romanization.isNotBlank() && it.romanizationSyllables.isEmpty() } ->
                 languageReader.read(audio)
             else -> emptyList()
         }

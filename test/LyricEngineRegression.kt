@@ -113,13 +113,30 @@ internal fun verifyLyricEngine() {
     check(overridden.document.lines[1].translation == "陷入沉睡的你")
     check(overridden.document.lines[1].romanization.isEmpty())
 
-    // Auto Korean ruby must preserve existing Chinese phonetic ("空耳") romanization.
+    // Enabling auto ruby replaces Chinese phonetic ("空耳") romanization with standard word-by-word readings.
     val koPhonetic = LyricDocument(
         listOf(LyricLine(629, 2485, listOf(LyricWord("멈춘 시간 속", 629, 2485)), romanization = "蒙村  西甘  嗖")),
         LyricDocument.Origin.HOST,
     )
-    val koPhoneticPrepared = LyricEngine.prepare(koPhonetic, false, false, false, true, emptyList())
-    check(koPhoneticPrepared.lines.single().romanization == "蒙村  西甘  嗖")
-    check(koPhoneticPrepared.lines.single().annotations.isEmpty())
+    val koPhoneticReplaced = LyricEngine.prepare(koPhonetic, false, false, false, true, emptyList())
+    check(koPhoneticReplaced.lines.single().romanization.isEmpty())
+    check(koPhoneticReplaced.lines.single().annotations.isNotEmpty())
+    val koPhoneticKept = LyricEngine.prepare(koPhonetic, false, false, false, false, emptyList())
+    check(koPhoneticKept.lines.single().romanization == "蒙村  西甘  嗖")
+    check(koPhoneticKept.lines.single().annotations.isEmpty())
+
+    val yuePhonetic = chinese.copy(lines = listOf(chinese.lines.single().copy(romanization = "内猴")))
+    val yuePhoneticReplaced = LyricEngine.prepare(yuePhonetic, false, false, true, false, listOf("zh-yue-HK"))
+    check(yuePhoneticReplaced.lines.single().romanization.isEmpty())
+    check(yuePhoneticReplaced.displayLines().single().ruby.map { it.text } == listOf("nei5", "hou2"))
+
+    val jaPhonetic = LyricDocument(
+        listOf(LyricLine(0, 2000, listOf(LyricWord("ありがとう", 0, 2000)), romanization = "啊里嘎都")),
+        LyricDocument.Origin.HOST,
+    )
+    val jaPhoneticReplaced = LyricEngine.prepare(jaPhonetic, false, true, false, false, emptyList())
+    check(jaPhoneticReplaced.lines.single().romanization.isEmpty())
+    check(!jaPhoneticReplaced.lines.single().romanizationAbove)
+    check(jaPhoneticReplaced.lines.single().annotations.isNotEmpty())
     println("Lyric engine: TTML, SPL, original text, vocal roles and UTF-16 ruby ranges passed")
 }
