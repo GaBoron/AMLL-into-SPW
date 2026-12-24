@@ -1,6 +1,6 @@
-<svg xmlns="http://www.w3.org/2000/svg" width="88" height="24" viewBox="0 0 88 24" role="img" aria-label="功能索引">
+<svg xmlns="http://www.w3.org/2000/svg" width="71" height="20" viewBox="0 0 71 20" role="img" aria-label="功能索引">
   <title>功能索引</title>
-  <rect width="88" height="24" rx="6" fill="#B45309"/>
-  <path transform="translate(8 5) scale(0.875)" d="M2 2h4v4H2zM10 2h4v4h-4zM2 10h4v4H2zM10 10h4v4h-4z" fill="none" stroke="white" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/>
-  <text x="26" y="17" fill="white" font-family="Microsoft YaHei, PingFang SC, Noto Sans CJK SC, sans-serif" font-size="13" font-weight="600">功能索引</text>
+  <rect width="71" height="20" rx="5" fill="#B45309"/>
+  <path transform="translate(6 4) scale(0.75)" d="M2 2h4v4H2zM10 2h4v4h-4zM2 10h4v4H2zM10 10h4v4h-4z" fill="none" stroke="white" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/>
+  <text x="21" y="14" textLength="44" lengthAdjust="spacingAndGlyphs" fill="white" font-family="Microsoft YaHei, PingFang SC, Noto Sans CJK SC, sans-serif" font-size="11" font-weight="600">功能索引</text>
 </svg>
