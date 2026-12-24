@@ -72,16 +72,16 @@ internal fun lineRubyVisibility(
     line: LyricLine,
     japaneseRubyMode: JapaneseRubyMode,
     romanization: Boolean,
+    hasAuthoredKana: Boolean = false,
 ): RubyVisibility {
     val text = line.text
     val ko = hasHangul(text)
     val kanji = hasHan(text)
     val kana = hasKana(text)
-    return when {
-        !ko && document.isJapanese() && (kanji || kana) -> RubyVisibility(
-            showRoman = romanization && japaneseRubyMode.showRoman,
-            showFurigana = japaneseRubyMode.showFurigana,
-        )
-        else -> RubyVisibility(showRoman = romanization, showFurigana = false)
-    }
+    // Pure-kanji lines without language metadata can still carry authored kana ruby.
+    val isJapaneseLine = !ko && document.isJapanese() && (kanji || kana)
+    return RubyVisibility(
+        showRoman = romanization && (!isJapaneseLine || japaneseRubyMode.showRoman),
+        showFurigana = japaneseRubyMode.showFurigana && (isJapaneseLine || (!ko && hasAuthoredKana)),
+    )
 }
