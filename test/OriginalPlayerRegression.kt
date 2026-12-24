@@ -116,7 +116,7 @@ private fun verifyOriginalPlayerPreference() {
     check(entries[1] == "原生 AMLL") { "Unexpected label for original stage: ${entries[1]}" }
     check(stageItem.get("default_value").asString == PlayerStage.DEFAULT.key)
     check(PlayerStage.entries.map { it.key } == listOf(
-        "default", "vinyl", "tape", "prism", "neon", "poster", "orrery", "comic", "harbor", "sunlit",
+        "default", "vinyl", "tape", "prism", "neon", "poster", "orrery", "comic", "harbor", "sunlit", "vector",
     )) { "PlayerStage ordinals shifted; telemetry style bitmask depends on existing order" }
 
     val stores = mutableMapOf(

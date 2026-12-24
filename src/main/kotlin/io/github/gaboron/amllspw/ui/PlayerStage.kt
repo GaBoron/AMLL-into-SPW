@@ -17,9 +17,10 @@ internal enum class PlayerStage(val key: String, foreground: Color = Color.White
     ORRERY("orrery", Color(0xffe5fff8)),
     COMIC("comic", Color(0xff181429)),
     HARBOR("harbor", Color(0xffdcf6ff), centered = true),
-    SUNLIT("sunlit", Color(0xff212128));
+    SUNLIT("sunlit", Color(0xff212128)),
+    VECTOR("vector", Color(0xffeffbff));
 
-    val spectrumArtwork get() = this == NEON || this == PRISM
+    val spectrumArtwork get() = this == NEON || this == PRISM || this == VECTOR
 
     val controls = ImmersiveInk(
         foreground.toArgb(), foreground.copy(alpha = .76f).toArgb(),
@@ -36,7 +37,11 @@ internal enum class PlayerStage(val key: String, foreground: Color = Color.White
 
 /** Landscape endpoints. All stages share the compact portrait header. */
 internal class StageLayout(style: AmllPlayerStyle, stage: PlayerStage, visible: Float) {
-    val sunlit = if (stage == PlayerStage.SUNLIT && !style.vertical) SunlitLayout(style, visible) else null
+    val dock = if (style.vertical) null else when (stage) {
+        PlayerStage.SUNLIT -> SunlitLayout(style, visible)
+        PlayerStage.VECTOR -> VectorLayout(style, visible)
+        else -> null
+    }
     val cover: Rect
     val controls: Rect
     val lyrics: Rect
@@ -52,12 +57,12 @@ internal class StageLayout(style: AmllPlayerStyle, stage: PlayerStage, visible: 
         val height = style.height
         val standardSize = maxOf(height * .05f, width * .025f, 14f)
         fun Rect.mirror() = Rect(width - right, top, width - left, bottom)
-        if (sunlit != null) {
-            cover = sunlit.disc
+        if (dock != null) {
+            cover = dock.cover
             controls = Rect(0f, 0f, width, height)
-            lyrics = sunlit.lyrics
-            focus = sunlit.focus
-            fontSize = sunlit.lyricSize
+            lyrics = dock.lyrics
+            focus = dock.focus
+            fontSize = dock.lyricSize
         } else if ((stage == PlayerStage.POSTER || stage == PlayerStage.HARBOR) && !style.vertical) {
             val dockHeight = style.controlsHeight.coerceAtMost(style.minimumControlsHeight + 12f)
             val bottom = height - 26f

@@ -2,6 +2,9 @@ package io.github.gaboron.amllspw.verify
 
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.offset
+import androidx.compose.foundation.layout.size
+import androidx.compose.ui.unit.dp
 import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.ui.ExperimentalComposeUiApi
@@ -34,6 +37,7 @@ internal fun verifyPlayerStages() = runBlocking {
     verifyDialogueLayout()
     verifySunlitPressing()
     verifyPrismCover()
+    verifyVectorStage()
     val ordinary = RenderOptions(immersiveCover = true, reducedMotion = true)
     check(ordinary.withStage(PlayerStage.fromPreference("unknown")) === ordinary)
     val song = LyricsPresentation(trackKey = "no-artwork", title = "Test", durationMs = 60000L)
@@ -72,7 +76,7 @@ internal fun verifyPlayerStages() = runBlocking {
             val lyrics = bounds("lyrics")
             val progress = bounds("播放进度")
             val rail = bounds("音量")
-            if (style == PlayerStage.NEON || style == PlayerStage.PRISM) {
+            if (style in setOf(PlayerStage.NEON, PlayerStage.PRISM, PlayerStage.VECTOR)) {
                 check(rail.height == progress.height)
                 click(Offset(rail.left + rail.width * .25f, rail.center.y))
                 check(abs(volume - .25f) < .01f)
@@ -80,6 +84,11 @@ internal fun verifyPlayerStages() = runBlocking {
             check(!jacket.overlaps(lyrics) && !progress.overlaps(lyrics) && !jacket.overlaps(progress))
             when (style) {
                 PlayerStage.TAPE, PlayerStage.COMIC -> check(jacket.left > lyrics.right)
+                PlayerStage.VECTOR -> {
+                    check(jacket.left > lyrics.right && jacket.width > jacket.height * 1.6f)
+                    check(progress.top > jacket.bottom && rail.right < progress.left)
+                    check(bounds("更多").bottom < lyrics.top)
+                }
                 PlayerStage.SUNLIT -> {
                     val title = scene.semanticsOwners.single().getAllSemanticsNodes(mergingEnabled = false)
                         .single { it.config.getOrNull(SemanticsProperties.Text)?.singleOrNull()?.text == song.title }
@@ -173,6 +182,45 @@ private fun verifyDialogueLayout() {
     }
     try {
         scene.render(0L).close()
+    } finally {
+        scene.close()
+    }
+}
+
+@OptIn(ExperimentalComposeUiApi::class)
+private suspend fun verifyVectorStage() {
+    val art = BufferedImage(64, 64, BufferedImage.TYPE_INT_RGB).apply {
+        for (x in 0 until width) for (y in 0 until height) setRGB(x, y, 0xdf1524)
+    }.toComposeImageBitmap()
+    val song = LyricsPresentation(trackKey = "vector", artwork = art)
+    val motion = PlayerSpectrumMotion()
+    val slot = VectorLayout(AmllPlayerStyle(960f, 540f), 1f).cover
+    val scene = ImageComposeScene(width = 960, height = 540, coroutineContext = coroutineContext) {
+        StageArtwork(PlayerStage.VECTOR, song,
+            Modifier.offset(slot.left.dp, slot.top.dp).size(slot.width.dp, slot.height.dp),
+            { PlaybackClock.Sample(0, false, 0, 1f) }, reducedMotion = false, expanded = false,
+            video = null, pending = false, spectrum = motion, toggleLabel = "隐藏歌词", onToggle = {})
+    }
+    fun sample(frame: Int) = scene.render(frame * 16_000_000L).use { image ->
+        Bitmap.makeFromImage(image).use { pixels ->
+            fun red(x: Float, y: Float) = pixels.getColor(
+                (slot.left + x * slot.width).toInt(), (slot.top + y * slot.height).toInt()
+            ) shr 16 and 255
+            check(red(.1f, .1f) < 140 && red(.9f, .9f) < 140)
+            check(red(.1f, .9f) > 160 && red(.9f, .1f) > 160)
+            IntArray(360) { x -> pixels.getColor(x, 534) }
+        }
+    }
+    try {
+        val quiet = sample(0)
+        val tone = spectrumTone(120.0, .06f)
+        repeat(12) {
+            motion.accept(tone)
+            motion.advance(1f / 60f)
+        }
+        val peak = sample(1)
+        check(!peak.contentEquals(quiet))
+        check(sample(2).contentEquals(peak))
     } finally {
         scene.close()
     }

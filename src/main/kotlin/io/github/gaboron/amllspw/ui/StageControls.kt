@@ -28,6 +28,7 @@ internal fun StagePlayKey(stage: PlayerStage, content: @Composable () -> Unit) {
         return
     }
     val modifier = when (stage) {
+        PlayerStage.VECTOR -> Modifier.vectorPlayKey()
         PlayerStage.VINYL -> Modifier.background(amber, CircleShape)
         PlayerStage.SUNLIT -> Modifier.background(sunlitGold, CircleShape)
         PlayerStage.TAPE -> Modifier.background(vermilion, RoundedCornerShape(14))
@@ -75,7 +76,7 @@ internal fun DrawScope.drawStageProgress(stage: PlayerStage, progress: Float, he
             val w = 2.dp.toPx()
             drawRect(Color(0xff282621), Offset(x - w, y - h * .7f), Size(w * 2, h * 1.4f))
         }
-        PlayerStage.PRISM -> {
+        PlayerStage.VECTOR, PlayerStage.PRISM -> {
             drawRect(prismIce, top, Size(x, h))
             drawCircle(prismIce.copy(alpha = .24f), h + 4.dp.toPx(), thumb)
             drawCircle(Color.White, h * .5f + 2.dp.toPx(), thumb)

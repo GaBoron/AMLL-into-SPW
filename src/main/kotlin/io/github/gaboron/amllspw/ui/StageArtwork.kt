@@ -64,6 +64,7 @@ internal fun StageArtwork(stage: PlayerStage, song: LyricsPresentation, slot: Mo
         PlayerStage.VINYL -> VinylBackdrop()
         PlayerStage.SUNLIT -> SunlitBackdrop()
         PlayerStage.TAPE -> TapeBackdrop()
+        PlayerStage.VECTOR -> VectorBackdrop(fft) { position }
         PlayerStage.PRISM -> PrismBackdrop()
         PlayerStage.NEON -> NeonBackdrop(fft) { position }
         PlayerStage.ORRERY -> OrreryBackdrop()
@@ -97,6 +98,10 @@ private fun StageFace(stage: PlayerStage, image: () -> ImageBitmap?, position: (
     spectrum: PlayerSpectrumMotion?) {
     val tape = if (stage == PlayerStage.TAPE) rememberTapeLabel() else null
     Canvas(Modifier.fillMaxSize()) {
+        if (stage == PlayerStage.VECTOR) {
+            drawVectorCover(image())
+            return@Canvas
+        }
         val scale = size.minDimension / 1000f
         if (scale <= 0f) return@Canvas
         withTransform({ scale(scale, scale, Offset.Zero) }) {
@@ -111,7 +116,7 @@ private fun StageFace(stage: PlayerStage, image: () -> ImageBitmap?, position: (
                 PlayerStage.COMIC -> drawComicCover(art, position())
                 PlayerStage.HARBOR -> drawHarborCover(art)
                 PlayerStage.PRISM -> drawPrismLabel(art)
-                PlayerStage.DEFAULT -> Unit
+                PlayerStage.VECTOR, PlayerStage.DEFAULT -> Unit
             }
         }
     }
