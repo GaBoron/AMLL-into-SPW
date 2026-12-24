@@ -21,6 +21,10 @@ use jni::{
 use model::*;
 use serde::{Deserialize, Serialize};
 
+fn default_true() -> bool {
+    true
+}
+
 #[derive(Deserialize)]
 #[serde(tag = "op", rename_all = "camelCase")]
 enum Request {
@@ -40,6 +44,8 @@ enum Request {
     Host {
         rows: Vec<sources::HostRow>,
         cantonese: bool,
+        #[serde(default = "default_true")]
+        split: bool,
     },
     Split {
         lines: Vec<Line>,
@@ -93,7 +99,11 @@ fn process(request: Request) -> Result<Vec<u8>> {
         Request::Local { path } => encode(sources::local(path.as_ref())),
         Request::Languages { path } => encode(sources::languages(path.as_ref())),
         Request::Spl { text, duration } => encode(sources::spl(&text, duration)),
-        Request::Host { rows, cantonese } => encode(sources::host(rows, cantonese)),
+        Request::Host {
+            rows,
+            cantonese,
+            split,
+        } => encode(sources::host(rows, cantonese, split)),
         Request::Split {
             mut lines,
             cantonese,

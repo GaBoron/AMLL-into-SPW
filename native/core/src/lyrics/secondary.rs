@@ -393,6 +393,36 @@ mod tests {
     }
 
     #[test]
+    fn host_can_skip_secondary_split_when_api_roles_take_precedence() {
+        let rows = vec![
+            crate::lyrics::sources::HostRow {
+                start: 629,
+                end: 2485,
+                text: "멈춘 시간 속".into(),
+                secondary: "寻找在停滞的时间里\n蒙村  西甘  嗖".into(),
+                cells: vec![],
+            },
+            crate::lyrics::sources::HostRow {
+                start: 2485,
+                end: 5325,
+                text: "잠든 너를 찾아가".into(),
+                secondary: "陷入沉睡的你\n赞等  挠了  恰加嘎".into(),
+                cells: vec![],
+            },
+            crate::lyrics::sources::HostRow {
+                start: 7246,
+                end: 9521,
+                text: "결국 너의 곁인 걸".into(),
+                secondary: "终会去到你的身边\ngiol谷  挠诶  giot亲  勾".into(),
+                cells: vec![],
+            },
+        ];
+        let raw = crate::lyrics::sources::host(rows, false, false);
+        assert!(raw.lines.iter().all(|l| l.romanization.is_empty()));
+        assert!(raw.lines[0].translation.contains('\n'));
+    }
+
+    #[test]
     fn ignores_ambiguous_or_insufficient_cjk_pairs() {
         let mut bilingual = vec![
             ko_line("멈춘 시간 속", "在停止的时间里\n在停止的時間裡", 1000),

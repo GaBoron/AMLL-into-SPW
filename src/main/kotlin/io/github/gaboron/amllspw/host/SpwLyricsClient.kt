@@ -62,24 +62,29 @@ internal class SpwLyricsClient(
     }
 }
 
+internal data class SpwLyricsLineMatchResult(
+    val document: LyricDocument,
+    val matchedIndices: Set<Int>,
+)
+
 /**
- * Replaces flat host translation text with authoritative translation/romanization roles
- * when SPW Lyrics reports a matching line for the same track.
+ * Applies authoritative translation/romanization roles from SPW Lyrics BEFORE any heuristic
+ * secondary splitting. Matched lines always trust the API, even when romanization is blank.
  */
-internal fun applySpwLyricsLineTypes(document: LyricDocument, snapshot: SpwLyricsSnapshot): LyricDocument {
-    val withRoles = snapshot.lines.filter { it.romanization.isNotBlank() }
-    if (withRoles.isEmpty()) return document
-    val used = BooleanArray(withRoles.size)
+internal fun applySpwLyricsLineTypes(document: LyricDocument, snapshot: SpwLyricsSnapshot): SpwLyricsLineMatchResult {
+    val apiLines = snapshot.lines
+    if (apiLines.isEmpty()) return SpwLyricsLineMatchResult(document, emptySet())
+    val used = BooleanArray(apiLines.size)
+    val matched = mutableSetOf<Int>()
     var changed = false
-    val updated = document.lines.map { line ->
-        if (line.romanization.isNotBlank() || line.translation.isBlank()) return@map line
+    val updated = document.lines.mapIndexed { index, line ->
         val key = normalizedText(line.text)
-        if (key.isEmpty()) return@map line
+        if (key.isEmpty()) return@mapIndexed line
         var bestIndex = -1
         var bestDelta = Long.MAX_VALUE
-        for (i in withRoles.indices) {
+        for (i in apiLines.indices) {
             if (used[i]) continue
-            val candidate = withRoles[i]
+            val candidate = apiLines[i]
             if (normalizedText(candidate.text) != key) continue
             val delta = if (candidate.startMs < 0L) {
                 0L
@@ -94,13 +99,18 @@ internal fun applySpwLyricsLineTypes(document: LyricDocument, snapshot: SpwLyric
                 bestIndex = i
             }
         }
-        if (bestIndex < 0) return@map line
+        if (bestIndex < 0) return@mapIndexed line
         used[bestIndex] = true
-        val match = withRoles[bestIndex]
-        changed = true
-        line.copy(translation = match.translation, romanization = match.romanization)
+        matched += index
+        val match = apiLines[bestIndex]
+        if (line.translation == match.translation && line.romanization == match.romanization) {
+            line
+        } else {
+            changed = true
+            line.copy(translation = match.translation, romanization = match.romanization)
+        }
     }
-    return if (changed) document.copy(lines = updated) else document
+    return SpwLyricsLineMatchResult(if (changed) document.copy(lines = updated) else document, matched)
 }
 
 private fun normalizedText(value: String): String =

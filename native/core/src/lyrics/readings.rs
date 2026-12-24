@@ -97,6 +97,10 @@ pub fn annotate(
         let supplied = &line.romanization;
         let has_supplied = !supplied.trim().is_empty();
         let extra = if ko && (korean || has_supplied) {
+            // Preserve Chinese phonetic ("空耳") transliterations instead of replacing them with generated Latin romaja.
+            if has_supplied && supplied.chars().any(han) {
+                continue;
+            }
             let spans = korean::analyze(&text, true);
             match korean::align(&text, &spans, supplied) {
                 Some(aligned) => aligned,
@@ -148,5 +152,37 @@ pub fn annotate(
                 line.annotations.push(annotation);
             }
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn korean_doc(text: &str, romanization: &str) -> Document {
+        Document::host(vec![Line {
+            start_ms: 0,
+            end_ms: 2000,
+            words: vec![Word::new(text, 0, 2000, false)],
+            romanization: romanization.into(),
+            ..Default::default()
+        }])
+    }
+
+    #[test]
+    fn preserves_chinese_phonetic_romanization_when_korean_auto_ruby_is_enabled() {
+        for roman in ["蒙村  西甘  嗖", "giol谷  挠诶  giot亲  勾"] {
+            let mut doc = korean_doc("멈춘 시간 속", roman);
+            annotate(&mut doc, false, false, false, true, &[]);
+            assert_eq!(doc.lines[0].romanization, roman);
+            assert!(doc.lines[0].annotations.is_empty());
+        }
+    }
+
+    #[test]
+    fn still_generates_korean_romaja_for_unaligned_latin_romanization() {
+        let mut doc = korean_doc("멈춘 시간 속", "not matching latin");
+        annotate(&mut doc, false, false, false, true, &[]);
+        assert!(!doc.lines[0].annotations.is_empty());
     }
 }

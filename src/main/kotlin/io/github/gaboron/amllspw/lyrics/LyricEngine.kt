@@ -24,8 +24,8 @@ internal object LyricEngine {
     fun local(path: String) = document("local", "path" to path)
     fun languages(path: String) = request<Array<String>>("languages", "path" to path).toList()
 
-    fun host(rows: List<HostRow>, cantonese: Boolean) =
-        checkNotNull(document("host", "rows" to rows, "cantonese" to cantonese))
+    fun host(rows: List<HostRow>, cantonese: Boolean, splitSecondary: Boolean = true) =
+        checkNotNull(document("host", "rows" to rows, "cantonese" to cantonese, "split" to splitSecondary))
 
     fun fromSpl(text: String, duration: Long) =
         checkNotNull(document("spl", "text" to text, "duration" to duration))

@@ -1,6 +1,9 @@
 package io.github.gaboron.amllspw.verify
 
 import io.github.gaboron.amllspw.host.HostLyricsAdapter
+import io.github.gaboron.amllspw.host.SpwLyricsLine
+import io.github.gaboron.amllspw.host.SpwLyricsSnapshot
+import io.github.gaboron.amllspw.host.applySpwLyricsLineTypes
 import io.github.gaboron.amllspw.lyrics.*
 
 internal fun verifyLyricEngine() {
@@ -87,5 +90,36 @@ internal fun verifyLyricEngine() {
     val yueInvalid = chinese.copy(lines = listOf(chinese.lines.single().copy(romanization = "invalid line")))
     check(LyricEngine.prepare(yueInvalid, false, false, false, false, listOf("zh-yue-HK"))
         .displayLines().single().ruby.isEmpty())
+
+    // SPW Lyrics API must override pre-populated guesses, including clearing wrong romanization.
+    val guessed = LyricDocument(
+        listOf(
+            LyricLine(629, 2485, listOf(LyricWord("멈춘 시간 속", 629, 2485)), translation = "蒙村  西甘  嗖", romanization = "寻找在停滞的时间里"),
+            LyricLine(2485, 5325, listOf(LyricWord("잠든 너를 찾아가", 2485, 5325)), translation = "陷入沉睡的你", romanization = "误判"),
+        ),
+        LyricDocument.Origin.HOST,
+    )
+    val apiSnapshot = SpwLyricsSnapshot(
+        offsetMs = 0L,
+        lines = listOf(
+            SpwLyricsLine(629, 2485, "멈춘 시간 속", "寻找在停滞的时间里", "蒙村  西甘  嗖"),
+            SpwLyricsLine(2485, 5325, "잠든 너를 찾아가", "陷入沉睡的你", ""),
+        ),
+    )
+    val overridden = applySpwLyricsLineTypes(guessed, apiSnapshot)
+    check(overridden.matchedIndices == setOf(0, 1))
+    check(overridden.document.lines[0].translation == "寻找在停滞的时间里")
+    check(overridden.document.lines[0].romanization == "蒙村  西甘  嗖")
+    check(overridden.document.lines[1].translation == "陷入沉睡的你")
+    check(overridden.document.lines[1].romanization.isEmpty())
+
+    // Auto Korean ruby must preserve existing Chinese phonetic ("空耳") romanization.
+    val koPhonetic = LyricDocument(
+        listOf(LyricLine(629, 2485, listOf(LyricWord("멈춘 시간 속", 629, 2485)), romanization = "蒙村  西甘  嗖")),
+        LyricDocument.Origin.HOST,
+    )
+    val koPhoneticPrepared = LyricEngine.prepare(koPhonetic, false, false, false, true, emptyList())
+    check(koPhoneticPrepared.lines.single().romanization == "蒙村  西甘  嗖")
+    check(koPhoneticPrepared.lines.single().annotations.isEmpty())
     println("Lyric engine: TTML, SPL, original text, vocal roles and UTF-16 ruby ranges passed")
 }

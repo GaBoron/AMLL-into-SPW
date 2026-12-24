@@ -561,22 +561,38 @@ internal class AmllRuntime(val pluginId: String, val preferences: AmllPreference
         val native = if (received?.selected == true) received.document else localDocument ?: received?.document
         val followsHost = externalTrack == null && native == null
         val hostLines = if (followsHost && frame == null) WorkshopApi.playback.getLyricsLines() else null
+        val spwSnapshot = if (hostLines != null) spwLyrics.read(identityFor(media)) else null
         val original = when {
             externalTrack != null -> externalDocument(remoteLyrics, media.duration)
             native != null -> native
             frame != null -> hostLyrics.fromSpl(frame.spl.orEmpty(), media.duration)
-            else -> hostLyrics.convert(checkNotNull(hostLines))
+            else -> hostLyrics.convert(checkNotNull(hostLines), splitSecondary = spwSnapshot == null)
         }
         val current = mutablePresentation.value
         if (followsHost) {
             if (!hostLyricsAvailability.canPublish(original, current.isInstrumental)) return
         } else hostLyricsAvailability.reset()
         // The optional Cantonese classifier can reinterpret a host subtitle even before ruby generation.
-        val hostBase = if (hostLines != null && options.automaticCantoneseRuby &&
-            LyricEngine.isCantonese(audioLanguages)) hostLyrics.convert(hostLines, cantonese = true)
-            else original
-        val classified = if (followsHost && frame == null && hostBase.lines.any { it.translation.isNotBlank() }) {
-            spwLyrics.read(identityFor(media))?.let { applySpwLyricsLineTypes(hostBase, it) } ?: hostBase
+        val hostCantonese = hostLines != null && options.automaticCantoneseRuby && LyricEngine.isCantonese(audioLanguages)
+        val hostBase = if (hostLines != null && hostCantonese) {
+            hostLyrics.convert(hostLines, cantonese = true, splitSecondary = spwSnapshot == null)
+        } else original
+        // Prefer SPW Lyrics' structured line types before running local heuristic splitting.
+        val classified = if (spwSnapshot != null) {
+            val applied = applySpwLyricsLineTypes(hostBase, spwSnapshot)
+            val unmatched = applied.document.lines.indices.filter {
+                it !in applied.matchedIndices &&
+                    applied.document.lines[it].translation.isNotBlank() &&
+                    applied.document.lines[it].romanization.isBlank()
+            }
+            if (unmatched.isEmpty()) {
+                applied.document
+            } else {
+                val splitUnmatched = LyricEngine.split(unmatched.map { applied.document.lines[it] }, hostCantonese)
+                val merged = applied.document.lines.toMutableList()
+                unmatched.forEachIndexed { offset, lineIndex -> merged[lineIndex] = splitUnmatched[offset] }
+                applied.document.copy(lines = merged)
+            }
         } else hostBase
         val audio = if (externalTrack == null) localMediaPath(media.path) else null
         val languages = when {

@@ -122,14 +122,14 @@ pub fn languages(audio: &Path) -> Vec<String> {
 
 #[derive(Deserialize)]
 pub struct HostRow {
-    start: i64,
-    end: i64,
-    text: String,
-    secondary: String,
-    cells: Vec<Word>,
+    pub(super) start: i64,
+    pub(super) end: i64,
+    pub(super) text: String,
+    pub(super) secondary: String,
+    pub(super) cells: Vec<Word>,
 }
 
-pub fn host(mut rows: Vec<HostRow>, cantonese: bool) -> Document {
+pub fn host(mut rows: Vec<HostRow>, cantonese: bool, split_secondary: bool) -> Document {
     let mut timed = false;
     for row in &mut rows {
         row.start = row.start.max(0);
@@ -186,7 +186,9 @@ pub fn host(mut rows: Vec<HostRow>, cantonese: bool) -> Document {
         })
         .collect();
     lines.sort_by_key(|l| l.start_ms);
-    secondary::split(&mut lines, cantonese);
+    if split_secondary {
+        secondary::split(&mut lines, cantonese);
+    }
     Document::host(lines)
 }
 
