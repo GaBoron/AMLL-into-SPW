@@ -38,6 +38,7 @@ internal data class LyricFooterContent(val fields: List<Pair<String, String>> = 
                 LyricSource.EMBEDDED_TTML -> "音频标签内嵌 TTML"
                 LyricSource.TTML_IN_LRC -> "歌曲同名 LRC 文件中的 TTML"
                 LyricSource.PLUGIN_TTML -> "跨插件 TTML（原始互通接口）"
+                LyricSource.SPW_LYRICS -> "SPW Lyrics（当前歌词接口）"
                 LyricSource.HOST -> "SPW 宿主已解析歌词（SPL / LRC）"
                 LyricSource.UNKNOWN -> when (document.origin) {
                     LyricDocument.Origin.TTML -> "原始 TTML"

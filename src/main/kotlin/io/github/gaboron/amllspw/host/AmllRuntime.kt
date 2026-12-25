@@ -103,6 +103,7 @@ internal class AmllRuntime(val pluginId: String, val preferences: AmllPreference
     }
     private val hostLyrics = HostLyricsAdapter()
     private val spwLyrics = SpwLyricsClient()
+    private var spwLyricsVersion: SpwLyricsVersion? = null
     private val hostLyricsAvailability = HostLyricsAvailability()
     private val languageReader = AudioLanguageReader()
     private var audioLanguages: List<String> = emptyList()
@@ -134,7 +135,16 @@ internal class AmllRuntime(val pluginId: String, val preferences: AmllPreference
     private fun pollPlayback() {
         if (closed) return
         runCatching {
-            if (!updateTogether()) external.poll(externalTrack) { updatePlayback(it) }
+            if (!updateTogether()) {
+                external.poll(externalTrack) { updatePlayback(it) }
+                if (externalTrack == null) {
+                    val media = selectedMedia
+                    if (media != null && currentIdentity()?.matches(identityFor(media)) == true) {
+                        val latest = spwLyrics.readVersion(identityFor(media))
+                        if (latest != spwLyricsVersion) refreshDocument(media, hostUpdated = true)
+                    }
+                }
+            }
         }.onFailure { AmllLog.warn("当前歌曲读取失败", it) }
         // The local decoder callbacks do not follow the listener's playout clock.
         if (!closed) worker.schedule(::pollPlayback, if (listener != null) 200L else 1_000L, TimeUnit.MILLISECONDS)
@@ -513,6 +523,7 @@ internal class AmllRuntime(val pluginId: String, val preferences: AmllPreference
         val previous = mutablePresentation.value
         val base = if (next == previous.trackKey) previous else {
             hostLyricsAvailability.reset()
+            spwLyricsVersion = null
             LyricsPresentation(trackKey = next, loading = true)
         }
         publishLyrics(base.copy(
@@ -555,18 +566,30 @@ internal class AmllRuntime(val pluginId: String, val preferences: AmllPreference
             currentIdentity()?.matches(identityFor(media)) != true) return
         val options = preferences.options.value
         val started = System.nanoTime()
-        val received = inbox.current(identityFor(media))
+        val identity = identityFor(media)
+        val received = inbox.current(identity)
         val remoteLyrics = externalTrack?.lyrics
         val frame = togetherFrame
-        val native = if (received?.selected == true) received.document else localDocument ?: received?.document
+        val spwSnapshot = if (externalTrack == null && frame == null) spwLyrics.read(identity) else null
+        spwLyricsVersion = spwSnapshot?.version
+        val spwResult = if (received?.selected != true && spwSnapshot != null) {
+            resolveSpwLyricsDocument(spwSnapshot, media.duration, TtmlReader()::read, hostLyrics::fromSpl)
+        } else null
+        val native = if (received?.selected == true) {
+            received.document
+        } else if (spwResult != null) {
+            spwResult.document
+        } else {
+            localDocument ?: received?.document
+        }
         val followsHost = externalTrack == null && native == null
         val hostLines = if (followsHost && frame == null) WorkshopApi.playback.getLyricsLines() else null
-        val spwSnapshot = if (hostLines != null) spwLyrics.read(identityFor(media)) else null
+        val hasSpwLineTypes = hostLines != null && spwSnapshot != null && spwSnapshot.lines.isNotEmpty()
         val original = when {
             externalTrack != null -> externalDocument(remoteLyrics, media.duration)
             native != null -> native
             frame != null -> hostLyrics.fromSpl(frame.spl.orEmpty(), media.duration)
-            else -> hostLyrics.convert(checkNotNull(hostLines), splitSecondary = spwSnapshot == null)
+            else -> hostLyrics.convert(checkNotNull(hostLines), splitSecondary = !hasSpwLineTypes)
         }
         val current = mutablePresentation.value
         if (followsHost) {
@@ -575,11 +598,11 @@ internal class AmllRuntime(val pluginId: String, val preferences: AmllPreference
         // The optional Cantonese classifier can reinterpret a host subtitle even before ruby generation.
         val hostCantonese = hostLines != null && options.automaticCantoneseRuby && LyricEngine.isCantonese(audioLanguages)
         val hostBase = if (hostLines != null && hostCantonese) {
-            hostLyrics.convert(hostLines, cantonese = true, splitSecondary = spwSnapshot == null)
+            hostLyrics.convert(hostLines, cantonese = true, splitSecondary = !hasSpwLineTypes)
         } else original
         // Prefer SPW Lyrics' structured line types before running local heuristic splitting.
-        val classified = if (spwSnapshot != null) {
-            val applied = applySpwLyricsLineTypes(hostBase, spwSnapshot)
+        val classified = if (hasSpwLineTypes) {
+            val applied = applySpwLyricsLineTypes(hostBase, checkNotNull(spwSnapshot))
             val unmatched = applied.document.lines.indices.filter {
                 it !in applied.matchedIndices &&
                     applied.document.lines[it].translation.isNotBlank() &&
@@ -610,7 +633,10 @@ internal class AmllRuntime(val pluginId: String, val preferences: AmllPreference
             languages,
             furigana = options.japaneseRubyMode.showFurigana,
         )
-        val offset = remoteLyrics?.offsetMs ?: if (native != null && native === received?.document) received.offsetMs else 0
+        val offset = remoteLyrics?.offsetMs
+            ?: if (spwResult != null && native === spwResult.document) spwResult.offsetMs
+            else if (native != null && native === received?.document) received.offsetMs
+            else 0L
         if (!closed && currentIdentity()?.matches(identityFor(media)) == true) {
             val next = current.copy(document = document, authoredDocument = classified, offsetMs = offset,
                 footer = footerInbox.current(playbackIdentityFor(media)),
@@ -651,6 +677,7 @@ internal class AmllRuntime(val pluginId: String, val preferences: AmllPreference
         key = ""; initialized = false; localDocument = null; inbox.close()
         selectedMedia = null
         hostLyricsAvailability.reset()
+        spwLyricsVersion = null
         audioLanguages = emptyList()
         footerInbox.current(null)
         coverInbox.current(null)

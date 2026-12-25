@@ -1,10 +1,21 @@
 package io.github.gaboron.amllspw.verify
 
 import io.github.gaboron.amllspw.host.HostLyricsAdapter
+import io.github.gaboron.amllspw.host.SpwLyricsClient
 import io.github.gaboron.amllspw.host.SpwLyricsLine
 import io.github.gaboron.amllspw.host.SpwLyricsSnapshot
 import io.github.gaboron.amllspw.host.applySpwLyricsLineTypes
+import io.github.gaboron.amllspw.host.resolveSpwLyricsDocument
+import io.github.gaboron.amllspw.interop.TrackIdentity
 import io.github.gaboron.amllspw.lyrics.*
+import javax.management.MBeanServerFactory
+import javax.management.StandardMBean
+import javax.management.openmbean.ArrayType
+import javax.management.openmbean.CompositeData
+import javax.management.openmbean.CompositeDataSupport
+import javax.management.openmbean.CompositeType
+import javax.management.openmbean.OpenType
+import javax.management.openmbean.SimpleType
 
 internal fun verifyLyricEngine() {
     val reader = TtmlReader()
@@ -138,5 +149,138 @@ internal fun verifyLyricEngine() {
     check(jaPhoneticReplaced.lines.single().romanization.isEmpty())
     check(!jaPhoneticReplaced.lines.single().romanizationAbove)
     check(jaPhoneticReplaced.lines.single().annotations.isNotEmpty())
+    verifySpwLyricsApiResolution()
     println("Lyric engine: TTML, SPL, original text, vocal roles and UTF-16 ruby ranges passed")
+}
+
+internal interface TestCurrentLyricsMBean {
+    fun getProtocolVersion(): Int
+    fun getActive(): Boolean
+    fun getSessionId(): String
+    fun getSnapshot(): CompositeData?
+}
+
+private fun verifySpwLyricsApiResolution() {
+    val ttmlXml = """
+        <tt xmlns="http://www.w3.org/ns/ttml"><body><div>
+          <p begin="00:00:01.000" end="00:00:04.000">来自接口的TTML</p>
+        </div></body></tt>
+    """.trimIndent()
+    val ttmlSnapshot = SpwLyricsSnapshot(
+        offsetMs = 250L,
+        lines = listOf(SpwLyricsLine(1_000, 4_000, "来自接口的TTML", "", "")),
+        status = "ready",
+        format = "ttml",
+        ttml = ttmlXml,
+        spl = "[00:01.000]来自接口的TTML[00:04.000]",
+    )
+    val ttmlResolved = checkNotNull(resolveSpwLyricsDocument(ttmlSnapshot, 10_000L, TtmlReader()::read, LyricEngine::fromSpl))
+    check(ttmlResolved.document.source == LyricSource.SPW_LYRICS)
+    check(ttmlResolved.document.origin == LyricDocument.Origin.TTML)
+    check(ttmlResolved.offsetMs == 250L)
+    check(ttmlResolved.document.lines.single().text == "来自接口的TTML")
+
+    val splSnapshot = SpwLyricsSnapshot(
+        offsetMs = -120L,
+        lines = listOf(
+            SpwLyricsLine(1_000, 3_000, "멈춘 시간 속", "寻找在停滞的时间里", "蒙村  西甘  嗖", background = true, agent = "v2"),
+        ),
+        status = "ready",
+        format = "lrc",
+        ttml = "",
+        spl = "[00:01.000]<00:01.000>멈춘 <00:01.800>시간 <00:02.400>속[00:03.000]\n[00:01.000]蒙村  西甘  嗖\n[00:01.000]寻找在停滞的时间里",
+    )
+    val splResolved = checkNotNull(resolveSpwLyricsDocument(splSnapshot, 10_000L, TtmlReader()::read, LyricEngine::fromSpl))
+    check(splResolved.document.source == LyricSource.SPW_LYRICS)
+    check(splResolved.offsetMs == -120L)
+    val splLine = splResolved.document.lines.single()
+    check(splLine.hasWordTiming)
+    check(splLine.translation == "寻找在停滞的时间里")
+    check(splLine.romanization == "蒙村  西甘  嗖")
+    check(splLine.background)
+    check(splLine.agent == "v2")
+
+    val emptyResolved = checkNotNull(
+        resolveSpwLyricsDocument(SpwLyricsSnapshot(0L, emptyList(), status = "empty", format = "empty"), 10_000L, TtmlReader()::read, LyricEngine::fromSpl)
+    )
+    check(emptyResolved.document.lines.isEmpty() && emptyResolved.offsetMs == 0L)
+
+    for (fallbackStatus in listOf("loading", "following_host", "unavailable")) {
+        check(
+            resolveSpwLyricsDocument(
+                SpwLyricsSnapshot(0L, emptyList(), status = fallbackStatus),
+                10_000L,
+                TtmlReader()::read,
+                LyricEngine::fromSpl,
+            ) == null
+        ) { "Status $fallbackStatus should fall back to SPW" }
+    }
+
+    val server = MBeanServerFactory.newMBeanServer()
+    val lineType = CompositeType(
+        "CurrentLyricsLine",
+        "CurrentLyricsLine",
+        arrayOf("startMs", "endMs", "text", "translation", "romanization", "background", "agent"),
+        arrayOf("startMs", "endMs", "text", "translation", "romanization", "background", "agent"),
+        arrayOf<OpenType<*>>(
+            SimpleType.LONG, SimpleType.LONG, SimpleType.STRING, SimpleType.STRING,
+            SimpleType.STRING, SimpleType.BOOLEAN, SimpleType.STRING,
+        ),
+    )
+    val fields = linkedMapOf<String, Any>(
+        "sessionId" to "sess-1",
+        "revision" to 7L,
+        "trackRevision" to 2L,
+        "trackId" to "track-1",
+        "path" to "/music/song.flac",
+        "playbackProvider" to "",
+        "origin" to "plugin",
+        "source" to "QQ",
+        "sourceName" to "QQ 音乐",
+        "format" to "lrc",
+        "ttml" to "",
+        "spl" to splSnapshot.spl,
+        "lines" to arrayOf<CompositeData>(
+            CompositeDataSupport(
+                lineType,
+                mapOf(
+                    "startMs" to 1_000L,
+                    "endMs" to 3_000L,
+                    "text" to "멈춘 시간 속",
+                    "translation" to "寻找在停滞的时间里",
+                    "romanization" to "蒙村  西甘  嗖",
+                    "background" to true,
+                    "agent" to "v2",
+                ),
+            ),
+        ),
+        "offsetMs" to -120L,
+        "status" to "ready",
+        "updating" to false,
+    )
+    val keys = fields.keys.toTypedArray()
+    val types = fields.values.map { value ->
+        when (value) {
+            is String -> SimpleType.STRING
+            is Boolean -> SimpleType.BOOLEAN
+            is Array<*> -> ArrayType<CompositeData>(1, lineType)
+            else -> SimpleType.LONG
+        } as OpenType<*>
+    }.toTypedArray()
+    val snapshotData = CompositeDataSupport(
+        CompositeType("CurrentLyricsSnapshot", "CurrentLyricsSnapshot", keys, keys, types),
+        fields,
+    )
+    val bean = object : TestCurrentLyricsMBean {
+        override fun getProtocolVersion() = 1
+        override fun getActive() = true
+        override fun getSessionId() = "sess-1"
+        override fun getSnapshot() = snapshotData
+    }
+    server.registerMBean(StandardMBean(bean, TestCurrentLyricsMBean::class.java), SpwLyricsClient.NAME)
+    val client = SpwLyricsClient(server)
+    val read = checkNotNull(client.read(TrackIdentity("track-1", "/music/song.flac")))
+    check(read.status == "ready" && read.offsetMs == -120L && read.spl == splSnapshot.spl && read.lines.size == 1)
+    check(client.readVersion(TrackIdentity("track-1", "/music/song.flac")) == read.version)
+    check(client.read(TrackIdentity("other-track", "/music/other.flac")) == null)
 }
