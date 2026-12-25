@@ -18,8 +18,10 @@ internal class NativePlayerSpectrum(loader: ClassLoader = WorkshopApi::class.jav
     private val player = serviceType.getMethod("getPlayer").also { require(it.returnType == playerType) }
     private val itemType = Class.forName("com.xuncorp.pisces.PiscesMediaItem", false, loader)
     private val item = playerType.methods.single { it.parameterCount == 0 && it.returnType == itemType }
-    // This is the path getter used by the host's BassImpl stream factory.
-    private val path = itemType.getMethod("\u052c").also { require(it.returnType == String::class.java) }
+    // PiscesMediaItem constructor order: id, title, artist, album, albumArtist, path.
+    private val path = constructorFieldGetters(itemType, "Ljava/lang/String;")
+        .also { require(it.size == 6) { "PiscesMediaItem 字段数量异常：${it.size}" } }
+        .last()
     private val decoder = lazy {
         runCatching { NativeAudioDecoder(loader) }.onFailure {
             AmllLog.warn("原曲频谱解码不可用", it)

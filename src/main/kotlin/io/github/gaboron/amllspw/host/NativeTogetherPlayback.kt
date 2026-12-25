@@ -32,8 +32,12 @@ internal class NativeTogetherPlayback(private val loader: ClassLoader) {
     private val playing = playback.returnType.getMethod("isPlaying")
     private val buffering = playback.returnType.getMethod("isBuffering")
     private val speed = playback.returnType.getMethod("getSpeed")
-    private val id = media.returnType.getMethod("\u037f").also { require(it.returnType == String::class.java) }
-    private val position = progress.returnType.getMethod("\u037f").also { require(it.returnType == Long::class.javaPrimitiveType) }
+    private val id = constructorFieldGetters(media.returnType, "Ljava/lang/String;")
+        .also { require(it.size == 6) { "PiscesMediaItem 字段数量异常：${it.size}" } }
+        .first()
+    private val position = constructorFieldGetters(progress.returnType, "J")
+        .also { require(it.size == 2) { "PiscesMediaController.Progress 字段数量异常：${it.size}" } }
+        .first()
 
     fun listening() = (role.invoke(owner) as? Enum<*>)?.name == "SteamListener"
 
