@@ -29,7 +29,7 @@ internal fun OriginalMenu(size: Float, settings: OriginalSettings, visibility: P
                     change(OriginalSettings())
                 })
             divider()
-            immersivePlayerItem(enableImmersive)
+            item(text = { PlayerGlassMenuText("沉浸播放页") }, onClick = enableImmersive)
             with(settings) {
                 toggle("显示歌词", !visibility.hidden.value) { visibility.hidden.value = !it }
                 toggle("显示翻译", translation) { change(copy(translation = it)) }

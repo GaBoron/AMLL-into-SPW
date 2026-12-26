@@ -4,8 +4,8 @@ package io.github.gaboron.amllspw.host
 import androidx.compose.runtime.*
 import androidx.compose.ui.platform.LocalClipboard
 import androidx.compose.ui.platform.awtClipboard
+import com.moriafly.salt.ui.Text
 import com.moriafly.salt.ui.popup.PopupMenuScope
-import io.github.gaboron.amllspw.ui.PlayerGlassMenuText
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.flowOf
@@ -13,7 +13,7 @@ import java.awt.datatransfer.Clipboard
 import java.lang.reflect.Method
 
 internal fun PopupMenuScope.immersivePlayerItem(enable: () -> Unit) {
-    item(text = { PlayerGlassMenuText("沉浸播放页") }, onClick = enable)
+    item(text = { Text("沉浸播放页") }, onClick = enable)
 }
 
 /** Supplies the dev24 host's ordinary menu builder with the same live state as its flyout. */
