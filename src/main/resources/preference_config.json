@@ -102,6 +102,50 @@
       ]
     },
     {
+      "title": "重构播放页",
+      "config": "amll.json",
+      "preferences": [
+        {
+          "type": "switch", "key": "rebuild_player_page", "title": "启用重构播放页", "default_value": false,
+          "summary": "参考 AMLL Player 重新排布封面、曲目信息、播放控制和歌词；关闭可恢复原版。入口不可用时保留原版播放页。"
+        },
+        {
+          "type": "switch", "key": "immersive_player", "title": "沉浸播放页", "default_value": false,
+          "summary": "重构播放页仅显示专辑封面和歌词。也可在播放页「…」菜单中开启，单击封面切换歌词，双击封面退出。"
+        },
+        {
+          "type": "switch", "key": "center_cover_without_lyrics", "title": "无歌词时自动居中封面", "default_value": false,
+          "summary": "无歌词或仅有纯音乐提示时，横屏居中显示封面和控件，竖屏显示大封面。有歌词时自动恢复歌词布局。"
+        },
+        {
+          "type": "switch", "key": "animated_cover", "title": "显示动态封面", "default_value": false,
+          "summary": "仅在重构播放页且有现成的封面视频时生效。请在歌曲旁放置同名视频（如 歌曲.cover.mp4），或由其他插件提供文件。插件不会自动生成动态封面。"
+        },
+        {
+          "type": "switch", "key": "immersive_cover", "title": "沉浸式封面", "default_value": false,
+          "summary": "将封面与取自原图的底色和细纹理衔接，延展至全屏。仅在重构播放页中生效。"
+        }
+      ]
+    },
+    {
+      "title": "流动背景",
+      "config": "amll.json",
+      "preferences": [
+        {
+          "type": "switch", "key": "enhanced_flow", "title": "流动增强", "default_value": false,
+          "summary": "常规背景保留更多封面色彩，暂停播放时会放慢流动。"
+        },
+        {
+          "type": "switch", "key": "flow_mouse_disturbance", "title": "鼠标扰动", "default_value": false,
+          "summary": "开启流动增强后，鼠标会卷动附近的背景色。停下后，尾迹向外扩散并逐渐融回背景。"
+        },
+        {
+          "type": "switch", "key": "flow_bass_disturbance", "title": "低频鼓点扰动", "default_value": false,
+          "summary": "开启流动增强后，色带随低频响度轻微起伏，密集强鼓点会减弱振幅。需要曲目提供频谱。"
+        }
+      ]
+    },
+    {
       "title": "动效和性能",
       "config": "amll.json",
       "preferences": [
@@ -148,50 +192,6 @@
         {
           "type": "switch", "key": "glass_blur", "title": "液态玻璃实时模糊与折射", "default_value": true,
           "summary": "为菜单、播放列表等液态玻璃弹层启用实时背景模糊与折射；关闭后改为轻量半透明底色，降低弹层打开时的 GPU 占用。"
-        }
-      ]
-    },
-    {
-      "title": "重构播放页",
-      "config": "amll.json",
-      "preferences": [
-        {
-          "type": "switch", "key": "rebuild_player_page", "title": "启用重构播放页", "default_value": false,
-          "summary": "参考 AMLL Player 重新排布封面、曲目信息、播放控制和歌词；关闭可恢复原版。入口不可用时保留原版播放页。"
-        },
-        {
-          "type": "switch", "key": "immersive_player", "title": "沉浸播放页", "default_value": false,
-          "summary": "重构播放页仅显示专辑封面和歌词。也可在播放页「…」菜单中开启，单击封面切换歌词，双击封面退出。"
-        },
-        {
-          "type": "switch", "key": "center_cover_without_lyrics", "title": "无歌词时自动居中封面", "default_value": false,
-          "summary": "无歌词或仅有纯音乐提示时，横屏居中显示封面和控件，竖屏显示大封面。有歌词时自动恢复歌词布局。"
-        },
-        {
-          "type": "switch", "key": "animated_cover", "title": "显示动态封面", "default_value": false,
-          "summary": "仅在重构播放页且有现成的封面视频时生效。请在歌曲旁放置同名视频（如 歌曲.cover.mp4），或由其他插件提供文件。插件不会自动生成动态封面。"
-        },
-        {
-          "type": "switch", "key": "immersive_cover", "title": "沉浸式封面", "default_value": false,
-          "summary": "将封面与取自原图的底色和细纹理衔接，延展至全屏。仅在重构播放页中生效。"
-        }
-      ]
-    },
-    {
-      "title": "流动背景",
-      "config": "amll.json",
-      "preferences": [
-        {
-          "type": "switch", "key": "enhanced_flow", "title": "流动增强", "default_value": false,
-          "summary": "常规背景保留更多封面色彩，暂停播放时会放慢流动。"
-        },
-        {
-          "type": "switch", "key": "flow_mouse_disturbance", "title": "鼠标扰动", "default_value": false,
-          "summary": "开启流动增强后，鼠标会卷动附近的背景色。停下后，尾迹向外扩散并逐渐融回背景。"
-        },
-        {
-          "type": "switch", "key": "flow_bass_disturbance", "title": "低频鼓点扰动", "default_value": false,
-          "summary": "开启流动增强后，色带随低频响度轻微起伏，密集强鼓点会减弱振幅。需要曲目提供频谱。"
         }
       ]
     },
