@@ -18,7 +18,6 @@ import com.xuncorp.spw.workshop.api.config.ConfigHelper
 import com.xuncorp.spw.workshop.api.config.ConfigManager
 import io.github.gaboron.amllspw.host.AmllPreferences
 import io.github.gaboron.amllspw.host.OriginalMenu
-import io.github.gaboron.amllspw.telemetry.Feature
 import io.github.gaboron.amllspw.lyrics.*
 import io.github.gaboron.amllspw.timeline.PlaybackClock
 import io.github.gaboron.amllspw.timeline.LyricTimeline
@@ -136,9 +135,6 @@ private fun verifyOriginalPlayerPreference() {
     }
     check(entries[1] == "原生 AMLL") { "Unexpected label for original stage: ${entries[1]}" }
     check(stageItem.get("default_value").asString == PlayerStage.DEFAULT.key)
-    check(PlayerStage.entries.map { it.key } == listOf(
-        "default", "vinyl", "tape", "prism", "neon", "poster", "orrery", "comic", "harbor", "sunlit", "vector",
-    )) { "PlayerStage ordinals shifted; telemetry style bitmask depends on existing order" }
 
     val stores = mutableMapOf(
         AmllPreferences.FILE to mutableMapOf<String, Any>(AmllPreferences.PLAYER_STAGE to PlayerStage.ORIGINAL_KEY),
@@ -170,10 +166,6 @@ private fun verifyOriginalPlayerPreference() {
         prefs.onOriginalChange = { changes++ }
         check(prefs.originalPlayer.value)
         check(prefs.options.value.stage == PlayerStage.DEFAULT && !prefs.options.value.rebuildPlayerPage)
-        val effective = prefs.options.value.forSession(OriginalSettings())
-        val enabled = Feature.enabled(effective)
-        check((enabled and (Feature.PAGE or Feature.ORIGINAL)) == (Feature.PAGE or Feature.ORIGINAL))
-        check((enabled and Feature.STAGE) == 0)
 
         // Updating another preference keeps the original-player state and propagates overlay flags.
         store["bad_apple"] = true

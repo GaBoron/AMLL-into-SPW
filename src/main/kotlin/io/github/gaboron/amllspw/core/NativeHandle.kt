@@ -13,12 +13,6 @@ internal class NativeHandle(private val id: Long, release: (Long) -> Unit) : Aut
 
     fun <T> access(action: (Long) -> T): T = try {
         action(id)
-    } catch (failure: IllegalStateException) {
-        io.github.gaboron.amllspw.telemetry.Telemetry.fault(io.github.gaboron.amllspw.telemetry.Fault.jni_fail)
-        throw failure
-    } catch (failure: LinkageError) {
-        io.github.gaboron.amllspw.telemetry.Telemetry.fault(io.github.gaboron.amllspw.telemetry.Fault.jni_fail)
-        throw failure
     } finally {
         Reference.reachabilityFence(this)
     }

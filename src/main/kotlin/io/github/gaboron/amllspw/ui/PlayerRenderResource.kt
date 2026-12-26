@@ -8,8 +8,6 @@ import kotlinx.coroutines.withContext
 internal class PlayerRenderResource<T : Any>(load: () -> T) {
     private val loaded = lazy { runCatching(load).getOrNull() }
 
-    val failed: Boolean get() = loaded.isInitialized() && loaded.value == null
-
     fun preload() { loaded.value }
 
     @Composable

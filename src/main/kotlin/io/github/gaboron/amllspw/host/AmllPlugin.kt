@@ -1,6 +1,5 @@
 package io.github.gaboron.amllspw.host
 
-import io.github.gaboron.amllspw.telemetry.*
 import io.github.gaboron.amllspw.diagnostics.AmllLog
 import com.xuncorp.spw.workshop.api.*
 import com.xuncorp.spw.workshop.api.hook.HookHandle
@@ -26,26 +25,12 @@ class AmllPlugin(context: PluginContext) : SpwPlugin(context) {
     override fun start() {
         if (active != null) return
         val started = System.nanoTime()
-        runCatching {
-            Telemetry.service = TelemetryService(pluginContext.pluginVersion, pluginContext.spwVersion,
-                runCatching { pluginContext.spwChannel.name }.getOrDefault(""))
-            Telemetry.service?.start()
-        }.onFailure { failure ->
-            stopTelemetry()
-            runCatching { AmllLog.warn("匿名遥测初始化失败", failure) }
-        }
-        var failureCode = Fault.core_load_fail
+        io.github.gaboron.amllspw.core.NativeCore.load()
+        AmllLog.start(pluginContext.pluginVersion, pluginContext.spwVersion)
         try {
-            io.github.gaboron.amllspw.core.NativeCore.load()
-            AmllLog.start(pluginContext.pluginVersion, pluginContext.spwVersion)
-            failureCode = Fault.render_init_fail
-            install { failureCode = it }
-            runCatching { Telemetry.service?.installed((System.nanoTime() - started) / 1_000_000) }
+            install()
             AmllLog.info("插件启动完成 elapsedMs=" + (System.nanoTime() - started) / 1_000_000)
         } catch (failure: Throwable) {
-            runCatching { Telemetry.service?.startupFailure(failureCode) }
-            stopTelemetry()
-            if (failureCode == Fault.core_load_fail) throw failure
             AmllLog.error("插件启动失败", failure)
             AmllLog.stop()
             runCatching { WorkshopApi.ui.toast("AMLL 启动失败，${DiagnosticActions.HINT}", WorkshopApi.Ui.ToastType.Error) }
@@ -53,13 +38,12 @@ class AmllPlugin(context: PluginContext) : SpwPlugin(context) {
         }
     }
 
-    private fun install(phase: (Fault) -> Unit) {
+    private fun install() {
         check(cleanupFailure == null) { "上次停用未能完整清理，请重启 SPW 后再启用 AMLL into SPW" }
         require(WorkshopApi.manager.isPermissionGranted(PluginPermission.CLASS_TRANSFORM) &&
             WorkshopApi.manager.isPermissionGranted(PluginPermission.LIBRARY_READ)) { "请授权修改宿主界面和读取曲库后启用 AMLL into SPW" }
         val config = WorkshopApi.manager.createConfigManager()
         AmllPreferences.configureLog(config.getConfig(AmllPreferences.FILE))
-        phase(Fault.lyrics_mount_fail)
         val target = NativeLyricsTarget.discover()
         AmllLog.detail { "已定位原生歌词入口" }
         val created = AmllRuntime(pluginContext.pluginId, AmllPreferences(config))
@@ -70,7 +54,6 @@ class AmllPlugin(context: PluginContext) : SpwPlugin(context) {
                     NativeLyricsContent(created, arguments.modifier, true)
                 }
             }
-            phase(Fault.render_init_fail)
             runCatching {
                 val mix = NativeMixHooks()
                 mixHandle = mix
@@ -102,7 +85,6 @@ class AmllPlugin(context: PluginContext) : SpwPlugin(context) {
                     throw it
                 }
                 reportMountFailure(created, it)
-                Telemetry.service?.hostReady()
             }
             active = created
             current = created
@@ -120,7 +102,6 @@ class AmllPlugin(context: PluginContext) : SpwPlugin(context) {
     override fun stop() {
         // PF4J may call delete() after unload. An inactive instance must not resolve any more plugin classes.
         val old = active ?: return
-        stopTelemetry()
         try {
             release(old)
             AmllLog.info("插件已停用")
@@ -129,14 +110,6 @@ class AmllPlugin(context: PluginContext) : SpwPlugin(context) {
             throw failure
         } finally {
             AmllLog.stop()
-        }
-    }
-
-    private fun stopTelemetry() {
-        runCatching {
-            val service = Telemetry.service
-            Telemetry.service = null
-            service?.close()
         }
     }
 

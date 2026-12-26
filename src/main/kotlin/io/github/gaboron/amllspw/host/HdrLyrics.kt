@@ -65,7 +65,6 @@ internal fun rememberHdrLyrics(enabled: Boolean): HdrLyricLayer? {
     var layer by remember(window) { mutableStateOf<HdrLyricLayer?>(null) }
     LaunchedEffect(window) {
         var target: HdrTarget? = null
-        var failed = false
         var lastMonitor = 0L
         var refreshAt = 0L
 
@@ -82,7 +81,6 @@ internal fun rememberHdrLyrics(enabled: Boolean): HdrLyricLayer? {
             releaseLayer()
             if (next == null) return
             layer = next.openLayer()
-            failed = false
             target = next
             AmllLog.detail { "HDR 歌词已就绪 white=${next.display.whiteNits} peak=${next.display.peakNits}" }
         }
@@ -98,9 +96,6 @@ internal fun rememberHdrLyrics(enabled: Boolean): HdrLyricLayer? {
                     try {
                         refresh(hwnd, monitor)
                     } catch (failure: HdrTargetUnavailable) {
-                        if (!failed) io.github.gaboron.amllspw.telemetry.Telemetry.fault(
-                            io.github.gaboron.amllspw.telemetry.Fault.hdr_init_fail, io.github.gaboron.amllspw.telemetry.Fallback.hdr_canvas)
-                        failed = true
                         // A departing page may still own the visual. Leave SDR in
                         // place and retry at the next display poll.
                         AmllLog.warn("HDR 歌词绑定失败，稍后重试 ${failure.status}", failure)
@@ -112,8 +107,6 @@ internal fun rememberHdrLyrics(enabled: Boolean): HdrLyricLayer? {
         } catch (cancel: CancellationException) {
             throw cancel
         } catch (failure: Throwable) {
-            if (!failed) io.github.gaboron.amllspw.telemetry.Telemetry.fault(
-                io.github.gaboron.amllspw.telemetry.Fault.hdr_init_fail, io.github.gaboron.amllspw.telemetry.Fallback.hdr_canvas)
             AmllLog.warn("无法启用 HDR 歌词，保留普通显示", failure)
         } finally {
             releaseLayer()

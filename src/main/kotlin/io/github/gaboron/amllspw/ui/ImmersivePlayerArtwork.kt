@@ -1,7 +1,5 @@
 package io.github.gaboron.amllspw.ui
 
-import io.github.gaboron.amllspw.telemetry.*
-
 import io.github.gaboron.amllspw.diagnostics.AmllLog
 import androidx.compose.animation.core.animate
 import androidx.compose.animation.core.tween
@@ -375,7 +373,6 @@ private fun rememberPreparedArtwork(input: MixArtwork?, effect: RuntimeEffect,
             } catch (cancelled: CancellationException) {
                 throw cancelled
             } catch (failure: Exception) {
-                Telemetry.fault(Fault.render_init_fail, Fallback.immersive_flow)
                 AmllLog.warn("沉浸式封面生成失败", failure)
                 null
             }
@@ -441,12 +438,9 @@ internal fun ImmersivePlayerBackground(layers: List<ImmersiveArtworkLayer>, anch
             renderer to cache
         }
     }
-    val metrics = visibleMetrics()
-    val probe = rememberProbe(video == null || !layoutSettled)
     // Blend the opaque backgrounds in order. Track fades can reuse the same plates at each opacity.
     Canvas(Modifier.fillMaxSize().onSizeChanged { viewport = it }) {
         if (renderers.isEmpty() || coverage <= 0f) return@Canvas
-        metrics?.use(Feature.IMMERSIVE)
         val opacityBudget = coverage.coerceAtMost(1f)
         val weightScale = opacityBudget / layers.sumOf { it.weight.toDouble() }.toFloat()
         var covered = 1f - opacityBudget
@@ -459,11 +453,6 @@ internal fun ImmersivePlayerBackground(layers: List<ImmersiveArtworkLayer>, anch
                 val opacity = (weight / covered).coerceIn(0f, 1f)
                 val frame = video?.takeIf { cover.moving && it.poster === cover.original }?.frame?.takeIf {
                     it !== cover.original
-                }
-                if (frame != null && index == 0) {
-                    metrics?.use(Feature.VIDEO)
-                    // Decoded video is source-paced. Do not assume a display-rate budget.
-                    if (metrics != null) probe?.draw(Mode.imm,System.nanoTime(),metrics.playing,0)
                 }
                 val plate = if (rasterSize.width.toFloat() == size.width && rasterSize.height.toFloat() == size.height) {
                     cache?.plateFor(canvas.skiaCanvas) { context ->

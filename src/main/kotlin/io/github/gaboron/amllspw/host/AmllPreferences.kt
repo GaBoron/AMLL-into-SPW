@@ -109,10 +109,6 @@ internal class AmllPreferences(private val manager: ConfigManager) : AutoCloseab
             mutableQueueActualOrder.value = config.get(QUEUE_ACTUAL_ORDER, false)
             originalChanged = mutableOriginalPlayer.value != isOriginal
             mutableOriginalPlayer.value = isOriginal
-            val telemetryOptions = if (isOriginal) next.forSession(OriginalSettings()) else next
-            io.github.gaboron.amllspw.telemetry.Telemetry.active?.options(
-                io.github.gaboron.amllspw.telemetry.Feature.enabled(telemetryOptions),
-            )
             previous = mutable.value
             val path = try {
                 fontSettings.read()

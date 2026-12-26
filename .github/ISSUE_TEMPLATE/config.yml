@@ -5,4 +5,4 @@ contact_links:
     about: 查看歌词、注音、播放页、动态效果与使用条件
   - name: 隐私条款
     url: https://github.com/GaBoron/AMLL-into-SPW/blob/main/docs/privacy.md
-    about: 查看插件的数据访问、日志和可选遥测说明
+    about: 查看插件的数据访问与日志说明

@@ -8,9 +8,6 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import com.xuncorp.spw.workshop.api.WorkshopApi
 import io.github.gaboron.amllspw.diagnostics.AmllLog
-import io.github.gaboron.amllspw.telemetry.Fallback
-import io.github.gaboron.amllspw.telemetry.Fault
-import io.github.gaboron.amllspw.telemetry.Telemetry
 
 /** Multiple scaffold compositions share a single activation. Never alter the enable route itself. */
 internal class PlayerActivation {
@@ -35,7 +32,6 @@ internal class PlayerActivation {
 internal fun reportMountFailure(runtime: AmllRuntime, failure: Throwable) {
     AmllLog.warn("播放页重构入口不可用，保留原版页面", failure)
     if (runtime.preferences.options.value.rebuildPlayerPage) {
-        Telemetry.fault(Fault.page_mount_fail, Fallback.page_host)
         runCatching {
             WorkshopApi.ui.toast("播放页面重构未启用，${DiagnosticActions.HINT}", WorkshopApi.Ui.ToastType.Warning)
         }

@@ -141,7 +141,6 @@ internal fun OriginalBackdrop(song: LyricsPresentation, poster: ImageBitmap?, se
     var seconds by remember { mutableFloatStateOf(0f) }
     var flowSeconds by remember { mutableFloatStateOf(0f) }
     var bass by remember { mutableFloatStateOf(0f) }
-    val probe = rememberProbe(settings.staticBackground)
     val fps = settings.effects.frameRate
     VisiblePlayerEffect(settings.staticBackground, scene != null, fps, spectrum) {
         if (settings.staticBackground || scene == null) return@VisiblePlayerEffect
@@ -176,7 +175,6 @@ internal fun OriginalBackdrop(song: LyricsPresentation, poster: ImageBitmap?, se
                     scaleY = scaleX
                 }
             }) {
-                probe?.background(io.github.gaboron.amllspw.telemetry.Mode.orig, fps.toInt())
                 renderer.draw(drawContext.canvas.skiaCanvas, size.width, size.height, seconds,
                     if (settings.staticBackground) 0f else bass, settings.effects, flowSeconds)
             }

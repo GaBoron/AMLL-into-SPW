@@ -36,8 +36,6 @@ import io.github.gaboron.amllspw.poetry.Poem
 @OptIn(ExperimentalTextApi::class)
 internal fun InstrumentalPoetrySurface(poem: Poem, options: RenderOptions, color: Color,
     modifier: Modifier, footer: LyricFooterContent = LyricFooterContent(), horizontalPaddingDp: Float? = null, onNextPoem: () -> Unit) {
-    val metrics = visibleMetrics()
-    androidx.compose.runtime.SideEffect { metrics?.use(io.github.gaboron.amllspw.telemetry.Feature.INSTRUMENTAL) }
     val nextPoem by rememberUpdatedState(onNextPoem)
     val footerSections = footer.sections
     val adaptiveInk = LocalPlayerLyricFraming.current.adaptiveInk

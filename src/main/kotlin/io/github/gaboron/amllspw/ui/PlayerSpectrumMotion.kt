@@ -99,8 +99,7 @@ internal fun rememberPlayerSpectrum(
             }
         }
     }
-    val metrics = visibleMetrics()
-    LaunchedEffect(motion, metrics) {
+    LaunchedEffect(motion) {
         launch { motion.animate() }
         var previous = System.nanoTime()
         while (true) {
@@ -108,7 +107,6 @@ internal fun rememberPlayerSpectrum(
                 runCatching { reader() }.getOrNull()
             }
             val now = System.nanoTime()
-            if (frame != null) metrics?.use(io.github.gaboron.amllspw.telemetry.Feature.SPECTRUM)
             motion.accept(frame, (now - previous) / 1_000_000_000f, detectBass = bassEnabled)
             previous = now
             delay(16)
