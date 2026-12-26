@@ -1,5 +1,6 @@
 package io.github.gaboron.amllspw.host
 
+import io.github.gaboron.spwhooks.HookPointCache
 import io.github.gaboron.spwhooks.lyrics.NativeLyricsTarget
 import io.github.gaboron.spwhooks.compose.NativePlayerTarget
 
@@ -47,7 +48,8 @@ class AmllPlugin(context: PluginContext) : SpwPlugin(context) {
             WorkshopApi.manager.isPermissionGranted(PluginPermission.LIBRARY_READ)) { "请授权修改宿主界面和读取曲库后启用 AMLL into SPW" }
         val config = WorkshopApi.manager.createConfigManager()
         AmllPreferences.configureLog(config.getConfig(AmllPreferences.FILE))
-        val target = NativeLyricsTarget.discover()
+        val hookCache = HookPointCache.forPlugin(pluginContext.pluginId)
+        val target = NativeLyricsTarget.discover(cache = hookCache)
         AmllLog.detail { "已定位原生歌词入口" }
         val created = AmllRuntime(pluginContext.pluginId, AmllPreferences(config))
         try {
@@ -74,9 +76,24 @@ class AmllPlugin(context: PluginContext) : SpwPlugin(context) {
                 AmllLog.warn("宿主混音动画不可用", it)
             }
             runCatching {
-                val player = NativePlayerContent(NativePlayerTarget.discover())
-                playerHandle = player
-                player.install(created)
+                val hostArchive = NativeLyricsTarget.hostArchive(WorkshopApi::class.java)
+                val cachedBefore = hookCache.identityOf(hostArchive.toPath())?.let {
+                    hookCache.read(it, NativePlayerTarget.POINT_ID, NativePlayerTarget.CACHE_CODEC) != null
+                } ?: false
+                try {
+                    val player = NativePlayerContent(NativePlayerTarget.discover(hostArchive, hookCache))
+                    playerHandle = player
+                    player.install(created)
+                } catch (error: Throwable) {
+                    if (!cachedBefore) throw error
+                    val failed = playerHandle
+                    playerHandle = null
+                    failed?.close()
+                    hookCache.invalidate(NativePlayerTarget.POINT_ID)
+                    val player = NativePlayerContent(NativePlayerTarget.discover(hostArchive, hookCache))
+                    playerHandle = player
+                    player.install(created)
+                }
             }.onFailure {
                 val failed = playerHandle
                 playerHandle = null
