@@ -1,27 +1,24 @@
 package io.github.gaboron.amllspw.host
 
+import io.github.gaboron.amllspw.spwhooks.AudioHooks
+import io.github.gaboron.amllspw.spwhooks.SpwHooks
 import io.github.gaboron.amllspw.diagnostics.AmllLog
 import com.xuncorp.spw.workshop.api.WorkshopApi
 import io.github.gaboron.amllspw.interop.PlayerExtensionClient
 import io.github.gaboron.amllspw.spectrum.SpectrumFrame
 import java.io.File
-import java.lang.reflect.Modifier
 
 /** Reads a registered spectrum source or analyzes the original with a decode-only stream. */
 internal class NativePlayerSpectrum(loader: ClassLoader = WorkshopApi::class.java.classLoader,
     private val extensions: PlayerExtensionClient = PlayerExtensionClient()) : AutoCloseable {
-    private val controller = Class.forName("com.xuncorp.voxzen.service.PlaybackController", false, loader)
-    private val serviceType = Class.forName("com.xuncorp.voxzen.service.PlaybackService", false, loader)
+    private val hooks = SpwHooks(loader)
+    private val service = hooks.resolve(SpwHooks.SERVICE_FIELD)
+    private val serviceType = service.type
     private val playerType = Class.forName("com.xuncorp.pisces.PiscesPlayer", false, loader)
-    private val service = controller.declaredFields.single { it.type == serviceType && Modifier.isStatic(it.modifiers) }
-        .also { check(it.trySetAccessible()) }
     private val player = serviceType.getMethod("getPlayer").also { require(it.returnType == playerType) }
-    private val itemType = Class.forName("com.xuncorp.pisces.PiscesMediaItem", false, loader)
+    private val itemType = Class.forName(SpwHooks.MEDIA, false, loader)
     private val item = playerType.methods.single { it.parameterCount == 0 && it.returnType == itemType }
-    // PiscesMediaItem constructor order: id, title, artist, album, albumArtist, path.
-    private val path = constructorFieldGetters(itemType, "Ljava/lang/String;")
-        .also { require(it.size == 6) { "PiscesMediaItem 字段数量异常：${it.size}" } }
-        .last()
+    private val path = hooks.resolve(SpwHooks.MEDIA_PATH)
     private val decoder = lazy {
         runCatching { NativeAudioDecoder(loader) }.onFailure {
             AmllLog.warn("原曲频谱解码不可用", it)
@@ -74,8 +71,7 @@ internal class NativeAudioDecoder(loader: ClassLoader) : AutoCloseable {
     private val companion = libraryType.getField("Companion").get(null)
     private val library = companion.javaClass.methods.single { it.parameterCount == 0 && it.returnType == libraryType }
         .invoke(companion)
-    private val create = bassType.methods.single { it.parameterTypes.contentEquals(arrayOf(
-        String::class.java, Long::class.javaPrimitiveType, Long::class.javaPrimitiveType, Int::class.javaPrimitiveType)) }
+    private val create = SpwHooks(loader).resolve(AudioHooks.FILE_STREAM)
     private val free = libraryType.getMethod("BASS_ChannelFree", Int::class.javaPrimitiveType)
     private val secondsToBytes = libraryType.getMethod("BASS_ChannelSeconds2Bytes", Int::class.javaPrimitiveType, Double::class.javaPrimitiveType)
     private val seek = libraryType.getMethod("BASS_ChannelSetPosition", Int::class.javaPrimitiveType, Long::class.javaPrimitiveType, Int::class.javaPrimitiveType)

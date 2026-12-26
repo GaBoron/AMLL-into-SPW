@@ -1,5 +1,6 @@
 package io.github.gaboron.amllspw.host
 
+import io.github.gaboron.amllspw.spwhooks.SpwHooks
 import com.xuncorp.spw.workshop.api.WorkshopApi
 import io.github.gaboron.amllspw.diagnostics.AmllLog
 import io.github.gaboron.amllspw.spectrum.DynamicVolume
@@ -8,7 +9,8 @@ import java.lang.reflect.ParameterizedType
 
 /** Verified public host contracts; accessed lazily only while the rebuilt page is visible. */
 internal class NativePlayerActions(loader: ClassLoader = WorkshopApi::class.java.classLoader) {
-    private val controllerType = Class.forName("com.xuncorp.voxzen.service.PlaybackController", false, loader)
+    private val hooks = SpwHooks(loader)
+    private val controllerType = hooks.resolve(SpwHooks.PLAYBACK)
     private val configType = Class.forName("com.xuncorp.voxzen.util.AppConfig", false, loader)
     private val controller by lazy { controllerType.getField("INSTANCE").get(null) }
     private val config by lazy { configType.getField("INSTANCE").get(null) }
@@ -17,10 +19,10 @@ internal class NativePlayerActions(loader: ClassLoader = WorkshopApi::class.java
         configType.getMethod("getAutoHideMousePointerOnPlaybackScreen")
     }.getOrNull()
     private val updateVolume = configType.getMethod("updateVolume", Float::class.javaPrimitiveType)
-    private val changeVolume = controllerType.getMethod("changeVolume", Float::class.javaPrimitiveType)
-    private val getSpeed = runCatching { controllerType.getMethod("getPlaybackSpeed") }.getOrNull()
-    private val getQueue = controllerType.getMethod("getPlaybackQueueState")
-    private val changeMode = controllerType.methods.single { it.name == "changePlaybackMode" && it.parameterCount == 1 }
+    private val changeVolume = hooks.resolve(SpwHooks.CHANGE_VOLUME)
+    private val getSpeed = runCatching { hooks.resolve(SpwHooks.SPEED) }.getOrNull()
+    private val getQueue = hooks.resolve(SpwHooks.QUEUE_FLOW)
+    private val changeMode = hooks.resolve(SpwHooks.CHANGE_MODE)
     private val modeType = changeMode.parameterTypes.single()
     private val queueType = (getQueue.genericReturnType as ParameterizedType)
         .actualTypeArguments.single().let { (it as ParameterizedType).rawType as Class<*> }

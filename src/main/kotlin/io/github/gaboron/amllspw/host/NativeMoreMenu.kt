@@ -1,6 +1,7 @@
 @file:OptIn(androidx.compose.ui.ExperimentalComposeUiApi::class, com.moriafly.salt.ui.UnstableSaltUiApi::class)
 package io.github.gaboron.amllspw.host
 
+import io.github.gaboron.amllspw.spwhooks.SpwHooks
 import androidx.compose.runtime.*
 import androidx.compose.ui.platform.LocalClipboard
 import androidx.compose.ui.platform.awtClipboard
@@ -9,7 +10,6 @@ import com.moriafly.salt.ui.popup.PopupMenuScope
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.flowOf
-import java.awt.datatransfer.Clipboard
 import java.lang.reflect.Method
 
 internal fun PopupMenuScope.immersivePlayerItem(enable: () -> Unit) {
@@ -31,7 +31,7 @@ internal class NativeMoreMenu(
     private val trackNavigation = NativeTrackNavigation(builder, target.artistNames?.let(resolve), navigation)
     private val monitor = Class.forName("com.xuncorp.voxzen.service.PlaybackMonitor", false, loader)
     private val currentMedia = monitor.getMethod("getMediaItem")
-    private val controller = Class.forName("com.xuncorp.voxzen.service.PlaybackController", false, loader)
+    private val controller = SpwHooks(loader).resolve(SpwHooks.PLAYBACK)
     private val service = controller.getMethod("getService\$Voxzen_composeApp")
     private val lyricsContent = service.returnType.getMethod("getLyricsContent\$Voxzen_composeApp")
     private val media by lazy { currentMedia.invoke(monitor.getField("INSTANCE").get(null)) as StateFlow<*> }
