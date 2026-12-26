@@ -44,13 +44,14 @@ internal fun verifyPlayerStages() = runBlocking {
     check(ordinary.withStage(PlayerStage.fromPreference("unknown")) === ordinary)
     val song = LyricsPresentation(trackKey = "no-artwork", title = "Test", durationMs = 60000L)
     val expanded = mutableStateOf(true)
+    val motion = mutableStateOf(false)
     val minimal = mutableStateOf(false)
     val selection = mutableStateOf(PlayerStage.VINYL)
     val hidden = mutableStateOf(false)
     var seek = -1L
     var volume = .5f
     val scene = ImageComposeScene(width = 840, height = 530, coroutineContext = coroutineContext) {
-        val options = ordinary.copy(immersivePlayer = minimal.value).withStage(selection.value)
+        val options = ordinary.copy(immersivePlayer = minimal.value, reducedMotion = !motion.value).withStage(selection.value)
         PlayerPage(song, options, Modifier, pageExpanded = expanded.value, lyricsHidden = hidden,
             onExitImmersive = { minimal.value = false },
             readVolume = { volume }, onVolume = { volume = it },
@@ -166,6 +167,29 @@ internal fun verifyPlayerStages() = runBlocking {
         }
         repeat(3) { draw() }
         check(!minimal.value && !hidden.value && !hintVisible())
+        motion.value = true
+        repeat(4) { draw() }
+        fun width() = bounds("隐藏歌词").width
+        val initial = width()
+        fun transition(enabled: Boolean, frames: Int): List<Float> {
+            minimal.value = enabled
+            return List(frames) {
+                draw()
+                width()
+            }
+        }
+        val enter = transition(true, 16)
+        val exit = transition(false, 16)
+        check(enter.last() > initial + 5f && abs(exit.last() - initial) < 1f)
+        check(enter.distinct().size >= 6 && exit.distinct().size >= 6)
+        check(enter.zipWithNext().all { (a, b) -> b >= a })
+        check(exit.zipWithNext().all { (a, b) -> b <= a })
+        val partial = transition(true, 6).last()
+        val reverse = transition(false, 16)
+        check(partial > initial && partial < enter.last())
+        // The frame that applies the new target can still advance the previous tween by one tick.
+        check(reverse.first() in (partial - 1f)..(enter[6] + 1f)) { "enter=$enter reverse=$reverse" }
+        check(reverse.max() < enter.last() && abs(reverse.last() - initial) < 1f) { "reverse=$reverse" }
         check(ordinary.immersiveCover && !ordinary.rebuildPlayerPage)
     } finally {
         scene.close()
