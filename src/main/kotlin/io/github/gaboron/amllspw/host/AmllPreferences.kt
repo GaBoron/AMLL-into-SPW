@@ -64,6 +64,7 @@ internal class AmllPreferences(private val manager: ConfigManager) : AutoCloseab
         saveString(JAPANESE_RUBY_MODE, mode.key, JapaneseRubyMode.DEFAULT.key)
     fun setFooterVisible(visible: Boolean) = saveBoolean("hide_footer", !visible, false)
     fun setRebuildPlayerPage(enabled: Boolean) = saveBoolean("rebuild_player_page", enabled, false)
+    fun setImmersivePlayer(enabled: Boolean) = saveBoolean("immersive_player", enabled, false)
     fun setQueueActualOrder(actual: Boolean) = saveBoolean(QUEUE_ACTUAL_ORDER, actual, false)
     fun setPlayerStage(value: String) = saveString(PLAYER_STAGE, value, PlayerStage.DEFAULT.key)
 
@@ -202,6 +203,7 @@ internal class AmllPreferences(private val manager: ConfigManager) : AutoCloseab
         automaticKoreanRuby = c.get("automatic_korean_ruby", false),
         automaticVocalRoles = c.get("automatic_vocal_roles", false),
         rebuildPlayerPage = c.get("rebuild_player_page", false),
+        immersivePlayer = c.get("immersive_player", false),
         centerCoverWithoutLyrics = c.get("center_cover_without_lyrics", false),
         immersiveCover = c.get("immersive_cover", false),
         animatedCover = c.get("animated_cover", false),

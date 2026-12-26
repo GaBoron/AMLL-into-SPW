@@ -5,11 +5,16 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.platform.LocalClipboard
 import androidx.compose.ui.platform.awtClipboard
 import com.moriafly.salt.ui.popup.PopupMenuScope
+import io.github.gaboron.amllspw.ui.PlayerGlassMenuText
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.flowOf
 import java.awt.datatransfer.Clipboard
 import java.lang.reflect.Method
+
+internal fun PopupMenuScope.immersivePlayerItem(enable: () -> Unit) {
+    item(text = { PlayerGlassMenuText("沉浸播放页") }, onClick = enable)
+}
 
 /** Supplies the dev24 host's ordinary menu builder with the same live state as its flyout. */
 internal class NativeMoreMenu(
@@ -37,7 +42,7 @@ internal class NativeMoreMenu(
     }
 
     @Composable
-    fun Content(allowTrackNavigation: Boolean, dismiss: () -> Unit) {
+    fun Content(allowTrackNavigation: Boolean, enableImmersive: () -> Unit, dismiss: () -> Unit) {
         val navigator = navigation.localNavigator.current
         val clipboard = LocalClipboard.current.awtClipboard
         val item by media.collectAsState()
@@ -49,6 +54,8 @@ internal class NativeMoreMenu(
         val state = playbackState.collectAsState()
         val currentLyrics = if (id == null) null else lyrics.collectAsState().value
         val items: PopupMenuScope.() -> Unit = {
+            immersivePlayerItem(enableImmersive)
+            divider()
             if (allowTrackNavigation && currentTrack != null) trackNavigation.append(this, currentTrack, navigator)
             builder.invoke(null, currentTrack, item, navigator, clipboard, currentLyrics, id, state, this)
         }

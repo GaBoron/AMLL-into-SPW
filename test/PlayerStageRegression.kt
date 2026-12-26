@@ -13,6 +13,8 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.toComposeImageBitmap
 import java.awt.image.BufferedImage
+import androidx.compose.ui.input.pointer.PointerButton
+import androidx.compose.ui.input.pointer.PointerButtons
 import androidx.compose.ui.input.pointer.PointerEventType
 import androidx.compose.ui.input.pointer.PointerType
 import androidx.compose.ui.semantics.*
@@ -41,13 +43,17 @@ internal fun verifyPlayerStages() = runBlocking {
     val ordinary = RenderOptions(immersiveCover = true, reducedMotion = true)
     check(ordinary.withStage(PlayerStage.fromPreference("unknown")) === ordinary)
     val song = LyricsPresentation(trackKey = "no-artwork", title = "Test", durationMs = 60000L)
+    val expanded = mutableStateOf(true)
+    val minimal = mutableStateOf(false)
     val selection = mutableStateOf(PlayerStage.VINYL)
     val hidden = mutableStateOf(false)
     var seek = -1L
     var volume = .5f
     val scene = ImageComposeScene(width = 840, height = 530, coroutineContext = coroutineContext) {
-        val options = ordinary.withStage(selection.value)
-        PlayerPage(song, options, Modifier, lyricsHidden = hidden, readVolume = { volume }, onVolume = { volume = it },
+        val options = ordinary.copy(immersivePlayer = minimal.value).withStage(selection.value)
+        PlayerPage(song, options, Modifier, pageExpanded = expanded.value, lyricsHidden = hidden,
+            onExitImmersive = { minimal.value = false },
+            readVolume = { volume }, onVolume = { volume = it },
             onPlayback = { PlaybackClock.Sample(12000, false, 0, 1f) }, onSeek = { seek = it }, onTransport = {}) {
             Box(Modifier.fillMaxSize().semantics { contentDescription = "lyrics" })
         }
@@ -113,6 +119,53 @@ internal fun verifyPlayerStages() = runBlocking {
             click(bounds("歌曲封面").center)
             check(!hidden.value && bounds("歌曲封面") == jacket)
         }
+        minimal.value = true
+        repeat(3) { draw() }
+        val cover = bounds("歌曲封面")
+        check(abs(cover.center.y - 265f) <= 1f && cover.right < bounds("lyrics").left)
+        check(scene.semanticsOwners.single().getAllSemanticsNodes(mergingEnabled = false).none { node ->
+            node.config.getOrNull(SemanticsProperties.ContentDescription)?.any {
+                it in listOf("更多", "播放进度", "音量", "播放")
+            } == true
+        })
+        fun tap(point: Offset, at: Long) {
+            scene.sendPointerEvent(PointerEventType.Press, point, type = PointerType.Touch, timeMillis = at)
+            scene.sendPointerEvent(PointerEventType.Release, point, type = PointerType.Touch, timeMillis = at + 20)
+        }
+        tap(cover.center, 1000)
+        delay(500)
+        repeat(3) { draw() }
+        check(hidden.value && minimal.value)
+        val center = bounds("歌曲封面").center
+        check(abs(center.x - 420f) <= 1f)
+        repeat(2) { tap(center, 2000L + it * 100) }
+        repeat(3) { draw() }
+        check(!minimal.value && hidden.value)
+        check(bounds("更多").width > 0f)
+        fun hintVisible() = scene.semanticsOwners.single().getAllSemanticsNodes(mergingEnabled = false).any {
+            it.config.getOrNull(SemanticsProperties.Text)?.any { text -> text.text.contains("双击封面") } == true
+        }
+        selection.value = PlayerStage.DEFAULT
+        hidden.value = false
+        minimal.value = true
+        for (open in listOf(true, false, true)) {
+            expanded.value = open
+            repeat(4) {
+                draw()
+                kotlinx.coroutines.yield()
+            }
+            check(hintVisible() == open)
+        }
+        val point = bounds("隐藏歌词").center
+        repeat(2) {
+            val at = 3000L + it * 100
+            scene.sendPointerEvent(PointerEventType.Press, point, type = PointerType.Mouse, timeMillis = at,
+                buttons = PointerButtons(isPrimaryPressed = true), button = PointerButton.Primary)
+            scene.sendPointerEvent(PointerEventType.Release, point, type = PointerType.Mouse, timeMillis = at + 20,
+                buttons = PointerButtons(), button = PointerButton.Primary)
+        }
+        repeat(3) { draw() }
+        check(!minimal.value && !hidden.value && !hintVisible())
         check(ordinary.immersiveCover && !ordinary.rebuildPlayerPage)
     } finally {
         scene.close()

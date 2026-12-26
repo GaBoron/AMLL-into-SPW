@@ -7,7 +7,6 @@ import androidx.compose.animation.core.*
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
@@ -20,7 +19,6 @@ import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.*
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.layout.ContentScale
-import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
@@ -33,7 +31,8 @@ private data class ArtworkFrame(val track: String, val image: ImageBitmap?, val 
 internal fun PlayerArtwork(presentation: LyricsPresentation, modifier: Modifier, viewportHeight: Float, coverSize: Float,
     onPlayback: () -> PlaybackClock.Sample, reducedMotion: Boolean, direction: Int,
     toggleLabel: String, onToggleLyrics: () -> Unit, mix: PlayerMix? = null, mixOverflow: Float = 0f,
-    video: AnimatedPlayerCover? = null, coverPending: Boolean = false, sleeveExpansion: Float = 1f) {
+    video: AnimatedPlayerCover? = null, coverPending: Boolean = false, sleeveExpansion: Float = 1f,
+    onDoubleClick: (() -> Unit)? = null) {
     val read by rememberUpdatedState(onPlayback)
     var paused by remember { mutableStateOf(read().playing == false) }
     VisiblePlayerEffect(Unit) {
@@ -65,8 +64,7 @@ internal fun PlayerArtwork(presentation: LyricsPresentation, modifier: Modifier,
         scaleX = if (mix == null) 1f - .18f * exposure else 1f
         scaleY = scaleX
         transformOrigin = TransformOrigin(0f, .5f)
-    }.clickable(interactionSource = null, indication = null, role = Role.Button, onClickLabel = toggleLabel,
-        onClick = onToggleLyrics)
+    }.coverGestures(toggleLabel, onDoubleClick, onToggleLyrics)
         .semantics { contentDescription = toggleLabel }, contentAlignment = Alignment.Center) {
         // Size the disc from the fitted sleeve width. A landscape sleeve can expose it above and below.
         val aspect = frame?.image.sleeveAspect

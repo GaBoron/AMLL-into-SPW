@@ -136,6 +136,10 @@
           "summary": "参考 AMLL Player 重新排布封面、曲目信息、播放控制和歌词；关闭可恢复原版。入口不可用时保留原版播放页。"
         },
         {
+          "type": "switch", "key": "immersive_player", "title": "沉浸播放页", "default_value": false,
+          "summary": "重构播放页仅显示专辑封面和歌词。也可在播放页「…」菜单中开启，单击封面切换歌词，双击封面退出。"
+        },
+        {
           "type": "switch", "key": "center_cover_without_lyrics", "title": "无歌词时自动居中封面", "default_value": false,
           "summary": "无歌词或仅有纯音乐提示时，横屏居中显示封面和控件，竖屏显示大封面。有歌词时自动恢复歌词布局。"
         },

@@ -23,6 +23,7 @@ internal data class RenderOptions(
     val automaticKoreanRuby: Boolean = false,
     val automaticVocalRoles: Boolean = false,
     val rebuildPlayerPage: Boolean = false,
+    val immersivePlayer: Boolean = false,
     val centerCoverWithoutLyrics: Boolean = false,
     val immersiveCover: Boolean = false,
     val animatedCover: Boolean = false,

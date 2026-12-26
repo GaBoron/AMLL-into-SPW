@@ -10,6 +10,8 @@ import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.animation.togetherWith
 import androidx.compose.animation.core.*
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.basicMarquee
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.text.BasicText
@@ -80,6 +82,7 @@ internal fun PlayerPage(presentation: LyricsPresentation, options: RenderOptions
     coverPreview: CoverPreview = CoverPreview.Unavailable,
     incomingCoverPreview: CoverPreview = CoverPreview.Unavailable,
     lyricsHidden: MutableState<Boolean> = rememberPlayerLyricVisibility(presentation, options).hidden,
+    onExitImmersive: () -> Unit = {},
     onOriginalChange: (OriginalSettings?) -> Unit = {},
     onTogether: (() -> Unit)? = null,
     lyrics: @Composable () -> Unit) {
@@ -123,7 +126,8 @@ internal fun PlayerPage(presentation: LyricsPresentation, options: RenderOptions
                 val surface = if (recordBackdrop) Modifier.playerGlassBackdrop(backdrop) else Modifier
                 OriginalPlayerPage(presentation, options, surface, coverPreview, coverDirection,
                     onPlayback, onSeek, transport, readVolume, onVolume, readMode, onMode, queue, spectrum,
-                    onOriginalChange, pageMenu, onTogether, lyricsHidden)
+                    onOriginalChange, pageMenu, onTogether, lyricsHidden, onExitImmersive)
+                if (pageExpanded && options.immersivePlayer) ImmersivePlayerHint(options.reducedMotion)
                 if (pageExpanded) PlayerGlassPopupHost(glassPopups, backdrop, false)
             }
         }
@@ -150,6 +154,7 @@ internal fun PlayerPage(presentation: LyricsPresentation, options: RenderOptions
         rememberPlayerImmersiveArtwork(presentation, activeMix, options.reducedMotion, video, coverPending)
         else PlayerImmersiveArtwork()
     val immersiveLayers = immersive.layers
+    val minimal = options.immersivePlayer
     val stage = options.stage
     val showsFlow = stage == PlayerStage.DEFAULT && (immersiveLayers.isEmpty() || immersive.reveal?.needsBackground == true)
     val canDisturbFlow = showsFlow && pageExpanded && options.enhancedFlow && !options.reducedMotion
@@ -192,10 +197,10 @@ internal fun PlayerPage(presentation: LyricsPresentation, options: RenderOptions
                 val wide = if (style.vertical && portrait < 1f) style.copy(vertical = false) else style
                 val tall = if (!style.vertical && portrait > 0f) style.copy(vertical = true) else style
                 fun blend(a: Float, b: Float) = lerp(a, b, portrait)
-                val landscape = StageLayout(wide, stage, lyricVisibility)
+                val landscape = StageLayout(wide, stage, lyricVisibility, minimal)
                 val wideCover = landscape.cover
-                val expandedCover = tall.cover(true)
-                val headerCover = tall.cover(false)
+                val expandedCover = if (minimal) tall.immersivePlayerCover(true) else tall.cover(true)
+                val headerCover = if (minimal) tall.immersivePlayerCover(false) else tall.cover(false)
                 val tallCover = lerpRect(expandedCover, headerCover, lyricVisibility)
                 val cover = lerpRect(wideCover, tallCover, portrait)
                 if (video != null) {
@@ -233,6 +238,7 @@ internal fun PlayerPage(presentation: LyricsPresentation, options: RenderOptions
                     blend(wide.lyricContentLeft - wide.em * 2.5f, headerCover.right), lyricVisibility)
                 val toggleLabel = if (hiddenLyrics) "显示歌词" else "隐藏歌词"
                 val toggleLyrics = { hiddenLyrics = !hiddenLyrics }
+                val exit = onExitImmersive.takeIf { minimal }
                 // Sample the artwork in both layouts, keeping controls and lyrics outside the glass.
                 Box(Modifier.fillMaxSize().then(
                     if (recordBackdrop) Modifier.playerGlassBackdrop(backdrop) else Modifier)
@@ -246,20 +252,20 @@ internal fun PlayerPage(presentation: LyricsPresentation, options: RenderOptions
                         fun weight(side: Float) = compactBackdropWeight(side, style.width, style.height)
                         val compactWeight = if (settled) null else blend(weight(wideCover.width),
                             lerp(weight(expandedCover.width), weight(headerCover.width), lyricVisibility))
-                        if (immersive.reveal != null) ImmersivePlayerReveal(immersive.reveal, cover, style.cover(hiddenLyrics),
+                        if (immersive.reveal != null) ImmersivePlayerReveal(immersive.reveal, cover, if (minimal) style.immersivePlayerCover(hiddenLyrics) else style.cover(hiddenLyrics),
                             style, settled, palette, lyricVisibility, compactWeight)
                         else ImmersivePlayerBackground(immersiveLayers, cover, palette.tones, palette.toneMask(lyricVisibility),
                             video = video, layoutSettled = settled, compactWeight = compactWeight)
                     }
                     if (stage != PlayerStage.DEFAULT) {
                         StageArtwork(stage, presentation, coverSlot, readPlayback, options.reducedMotion, pageExpanded,
-                            video, coverPending, spectrum, toggleLabel, toggleLyrics)
+                            video, coverPending, spectrum, toggleLabel, toggleLyrics, exit)
                     } else if (immersiveLayers.isEmpty()) ImmersiveControlInk(ink) {
                         PlayerArtwork(presentation, coverSlot, viewportHeight = style.height, coverSize = cover.width,
                             onPlayback = readPlayback, reducedMotion = options.reducedMotion, direction = coverDirection,
                             toggleLabel = toggleLabel, onToggleLyrics = toggleLyrics, mix = activeMix.takeUnless { options.immersiveCover },
                             mixOverflow = (mixRight - cover.right).coerceAtLeast(0f), video = video, coverPending = coverPending,
-                            sleeveExpansion = 1f - compact)
+                            sleeveExpansion = if (minimal) 0f else 1f - compact, onDoubleClick = exit)
                     }
                 }
                 val menuSize = blend(wide.menuSize, tall.menuSize)
@@ -267,7 +273,7 @@ internal fun PlayerPage(presentation: LyricsPresentation, options: RenderOptions
                     if (pageMenu != null) pageMenu(menuSize)
                     else PlayerMediaButton("更多", "icon_more", menuSize, menuSize * .72f, onClick = onMore)
                 }
-                if (immersiveLayers.isNotEmpty()) ImmersiveCoverButton(coverSlot, toggleLabel, toggleLyrics)
+                if (immersiveLayers.isNotEmpty()) ImmersiveCoverButton(coverSlot, toggleLabel, exit, toggleLyrics)
                 Box(Modifier.fillMaxSize().badAppleInk()) {
                     // Fade between the spread-out controls and the portrait stack at the breakpoint.
                     val dock = landscape.dock?.takeIf { portrait < .5f }
@@ -276,7 +282,7 @@ internal fun PlayerPage(presentation: LyricsPresentation, options: RenderOptions
                         dock != null -> 1f - 2f * portrait
                         else -> (2f * portrait - 1f) * (1f - lyricVisibility / .72f).coerceAtLeast(0f)
                     }
-                    if (controlsAlpha > 0f) {
+                    if (!minimal && controlsAlpha > 0f) {
                         val bounds = when {
                             dock != null -> landscape.controls
                             landscape.dock != null -> tall.controls(tallCover)
@@ -298,7 +304,7 @@ internal fun PlayerPage(presentation: LyricsPresentation, options: RenderOptions
                     val headerWidth = style.width - tall.edge - left
                     val titleRoom = (headerWidth - 3f * menuSize - 16f) / 32f
                     val headerAlpha = ((compact - .5f) * 2f).coerceAtLeast(0f) * titleRoom.coerceIn(0f, 1f)
-                    if (headerAlpha > 0f) {
+                    if (!minimal && headerAlpha > 0f) {
                         Box(Modifier.offset(left.dp, tall.smallHeaderTop.dp)
                             .width(headerWidth.dp).height(tall.smallCover.dp).zIndex(1f)
                             .graphicsLayer { alpha = headerAlpha }, contentAlignment = Alignment.CenterStart) {
@@ -312,8 +318,8 @@ internal fun PlayerPage(presentation: LyricsPresentation, options: RenderOptions
                     }
                     if (lyricVisibility > .001f) {
                         val area = landscape.lyrics
-                        val top = blend(area.top, tall.lyricTop)
-                        val height = (blend(area.bottom, tall.lyricBottom) - top).coerceAtLeast(1f)
+                        val top = blend(area.top, if (minimal) headerCover.bottom + tall.headerGap else tall.lyricTop)
+                        val height = (blend(area.bottom, if (minimal) tall.height else tall.lyricBottom) - top).coerceAtLeast(1f)
                         val position = blend(landscape.focus, .1f)
                         val lyricAlpha = blend(landscape.dock?.lyricAlpha ?: lyricVisibility, lyricVisibility)
                         val fontSize = blend(landscape.fontSize, maxOf(style.height * .05f, style.width * .025f, 14f)).toInt()
@@ -332,7 +338,7 @@ internal fun PlayerPage(presentation: LyricsPresentation, options: RenderOptions
                                 }) { lyrics() }
                         }
                     }
-                    if (cornerControls != null) {
+                    if (!minimal && cornerControls != null) {
                         Box(Modifier.align(Alignment.BottomEnd).padding(end = blend(wide.cornerInset, tall.cornerInset).dp,
                             bottom = blend(wide.cornerBottom, tall.cornerBottom).dp).zIndex(2f)) {
                             ImmersiveControlInk(ink) { cornerControls(blend(wide.cornerSize, tall.cornerSize)) }
@@ -340,9 +346,28 @@ internal fun PlayerPage(presentation: LyricsPresentation, options: RenderOptions
                     }
                 }
             }
+            if (pageExpanded && minimal) ImmersivePlayerHint(options.reducedMotion)
             if (pageExpanded) PlayerGlassPopupHost(glassPopups, backdrop, options.reducedMotion)
         }
     }
+}
+
+@Composable
+private fun BoxScope.ImmersivePlayerHint(reducedMotion: Boolean) {
+    val opacity = remember { Animatable(0f) }
+    LaunchedEffect(Unit) {
+        if (reducedMotion) opacity.snapTo(1f) else opacity.animateTo(1f, tween(180))
+        kotlinx.coroutines.delay(2600)
+        if (reducedMotion) opacity.snapTo(0f) else opacity.animateTo(0f, tween(240))
+    }
+    if (opacity.value == 0f) return
+    val shape = RoundedCornerShape(24.dp)
+    BasicText("双击封面退出沉浸播放页",
+        Modifier.align(Alignment.BottomCenter).padding(24.dp)
+            .graphicsLayer { alpha = opacity.value }
+            .background(Color(0xCC1B1B1F), shape).border(1.dp, Color.White.copy(alpha = .14f), shape)
+            .padding(horizontal = 22.dp, vertical = 12.dp),
+        style = TextStyle(color = Color.White, fontSize = 16.sp, fontWeight = FontWeight.Medium))
 }
 
 @Composable

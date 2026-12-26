@@ -4,7 +4,7 @@ import io.github.gaboron.amllspw.diagnostics.AmllLog
 import androidx.compose.animation.core.animate
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
-import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.Composable
@@ -474,9 +474,13 @@ internal fun ImmersivePlayerBackground(layers: List<ImmersiveArtworkLayer>, anch
     }
 }
 
+internal fun Modifier.coverGestures(label: String, onDoubleClick: (() -> Unit)?, onClick: () -> Unit) =
+    combinedClickable(interactionSource = null, indication = null, role = Role.Button,
+        onClickLabel = label, onDoubleClick = onDoubleClick, onClick = onClick)
+
 @Composable
-internal fun ImmersiveCoverButton(modifier: Modifier, toggleLabel: String, onToggleLyrics: () -> Unit) {
-    Box(modifier.clickable(interactionSource = null, indication = null, role = Role.Button, onClickLabel = toggleLabel,
-        onClick = onToggleLyrics)
+internal fun ImmersiveCoverButton(modifier: Modifier, toggleLabel: String, onDoubleClick: (() -> Unit)? = null,
+    onToggleLyrics: () -> Unit) {
+    Box(modifier.coverGestures(toggleLabel, onDoubleClick, onToggleLyrics)
         .semantics { contentDescription = "歌曲封面" })
 }

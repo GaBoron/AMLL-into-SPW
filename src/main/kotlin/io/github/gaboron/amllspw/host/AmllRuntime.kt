@@ -64,10 +64,18 @@ internal class AmllRuntime(val pluginId: String, val preferences: AmllPreference
             if (playerAvailable && preferences.originalPlayer.value) original.value = settings
             return
         }
+        savePlayerSetting { preferences.setPlayerStage(PlayerStage.DEFAULT.key) }
+    }
+
+    fun setImmersivePlayer(enabled: Boolean) {
+        if (isActive) savePlayerSetting { preferences.setImmersivePlayer(enabled) }
+    }
+
+    private fun savePlayerSetting(save: () -> Unit) {
         try {
-            preferences.setPlayerStage(PlayerStage.DEFAULT.key)
+            save()
         } catch (failure: Exception) {
-            AmllLog.warn("退出原生 AMLL 设置保存失败", failure)
+            AmllLog.warn("播放页设置保存失败", failure)
             runCatching {
                 WorkshopApi.ui.toast("设置保存失败，${DiagnosticActions.HINT}", WorkshopApi.Ui.ToastType.Warning)
             }

@@ -27,7 +27,7 @@ import io.github.gaboron.amllspw.timeline.PlaybackClock
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 
-internal class OriginalLayout(val style: AmllPlayerStyle, settings: OriginalSettings, video: Boolean) {
+internal class OriginalLayout(val style: AmllPlayerStyle, settings: OriginalSettings, video: Boolean, minimal: Boolean = false) {
     private val w = style.width
     private val h = style.height
     private val tall = style.vertical
@@ -35,7 +35,7 @@ internal class OriginalLayout(val style: AmllPlayerStyle, settings: OriginalSett
     private val small = minOf(if (w <= 480) 72f else 96f, w * .25f)
     private val top = minOf(80f, h * .16f)
     private val edge = if (w <= 480) 32f else 48f
-    val immersive = tall && when (settings.cover) {
+    val immersive = !minimal && tall && when (settings.cover) {
         OriginalCover.AUTO -> video
         OriginalCover.NORMAL -> false
         OriginalCover.IMMERSIVE -> true
@@ -51,9 +51,10 @@ internal class OriginalLayout(val style: AmllPlayerStyle, settings: OriginalSett
     val controlsTop = controlsBottom - controlsHeight
     private val large = minOf(w - edge * 2, controlsTop - top - 12f).coerceAtLeast(1f)
     private val column = (w - 2 * style.gap) * .45f
-    val header = if (tall) Rect(inset, top, inset + small, top + small) else
+    val header = if (minimal) style.immersivePlayerCover(false) else if (tall) Rect(inset, top, inset + small, top + small) else
         style.cover(false).let { it.translate((column - it.width) / 2 - it.left, 0f) }
     val full = when {
+        minimal -> style.immersivePlayerCover(true)
         !tall -> style.cover(true)
         immersive -> Rect(0f, 0f, w, minOf(w, controlsTop + h * .15f))
         else -> Rect((w - large) / 2, (top + controlsTop - large) / 2,
@@ -78,7 +79,7 @@ internal fun OriginalPlayerPage(song: LyricsPresentation, options: RenderOptions
     transport: (String) -> Unit, readVolume: () -> Float?, changeVolume: (Float) -> Unit,
     readMode: () -> String?, changeMode: (String) -> Unit, queue: @Composable (Float, Float) -> Unit,
     spectrum: PlayerSpectrumMotion, change: (OriginalSettings?) -> Unit, menu: (@Composable (Float) -> Unit)?,
-    onTogether: (() -> Unit)?, lyricsHidden: MutableState<Boolean>) {
+    onTogether: (() -> Unit)?, lyricsHidden: MutableState<Boolean>, onExitImmersive: () -> Unit) {
     // Keep the same popup state as the button moves between the two portrait layouts.
     val currentMenu by rememberUpdatedState(menu)
     val more = remember { movableContentOf<Float> { side -> currentMenu?.invoke(side) } }
@@ -92,7 +93,8 @@ internal fun OriginalPlayerPage(song: LyricsPresentation, options: RenderOptions
     BoxWithConstraints(modifier.fillMaxSize().clipToBounds().background(Color(0xff111111))) {
         val style = AmllPlayerStyle(maxWidth.value, maxHeight.value, original = true,
             pinnedVolume = settings.showVolume && options.dynamicVolume && !song.externalPlayback)
-        val layout = OriginalLayout(style, settings, video != null)
+        val minimal = options.immersivePlayer
+        val layout = OriginalLayout(style, settings, video != null, minimal)
         val cover = lerp(layout.full, layout.header, showing)
         val density = LocalDensity.current
         if (video != null) {
@@ -105,12 +107,14 @@ internal fun OriginalPlayerPage(song: LyricsPresentation, options: RenderOptions
         OriginalBackdrop(song, video?.poster, settings, spectrum)
         OriginalArtwork(song, video, direction, layout.immersive && hidden,
             maxOf(cover.width * .02f, style.height * .007f), Modifier.frame(cover), playback, transport)
+        if (minimal) ImmersiveCoverButton(Modifier.frame(cover), if (hidden) "显示歌词" else "隐藏歌词",
+            onExitImmersive) { hidden = !hidden }
         if (layout.immersive && showing < 1f) Box(Modifier.frame(cover).graphicsLayer { alpha = 1f - showing }
             .background(Brush.verticalGradient(0f to Color.Transparent, .7f to Color.Transparent, 1f to Color(0xff111111))))
         Box(Modifier.fillMaxSize().badAppleInk()) {
             val controlsAlpha = if (style.vertical) 1f - showing else 1f
             val menuInHeader = style.vertical && showing >= .5f
-            if (controlsAlpha > 0f) {
+            if (!minimal && controlsAlpha > 0f) {
                 PlayerControls(song, style, options, Modifier.frame(layout.controls(cover))
                     .graphicsLayer { alpha = controlsAlpha }, playback, seek, transport, readVolume,
                     changeVolume, readMode, changeMode, spectrum = spectrum, quality = quality,
@@ -118,7 +122,7 @@ internal fun OriginalPlayerPage(song: LyricsPresentation, options: RenderOptions
                     OriginalInfo(song, settings, style.infoSize, style.menuSize, more.takeUnless { menuInHeader })
                 }
             }
-            if (menuInHeader) {
+            if (!minimal && menuInHeader) {
                 val left = cover.right + 16f
                 Box(Modifier.offset(left.dp, layout.header.top.dp)
                     .size((style.width - left - layout.header.left).coerceAtLeast(1f).dp, layout.header.height.dp)
@@ -130,7 +134,7 @@ internal fun OriginalPlayerPage(song: LyricsPresentation, options: RenderOptions
                 OriginalLyricColumn(song, options, layout, Modifier.frame(layout.lyrics)
                     .graphicsLayer { alpha = lyricAlpha }, playback, seek)
             }
-            if (settings.showButtons) OriginalBottomControls(style, hidden, Modifier.offset(y = layout.buttonTop.dp),
+            if (!minimal && settings.showButtons) OriginalBottomControls(style, hidden, Modifier.offset(y = layout.buttonTop.dp),
                 queue, onTogether) { hidden = !hidden }
         }
     }

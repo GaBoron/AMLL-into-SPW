@@ -35,9 +35,20 @@ internal enum class PlayerStage(val key: String, foreground: Color = Color.White
     }
 }
 
-/** Landscape endpoints. All stages share the compact portrait header. */
-internal class StageLayout(style: AmllPlayerStyle, stage: PlayerStage, visible: Float) {
-    val dock = if (style.vertical) null else when (stage) {
+internal fun AmllPlayerStyle.immersivePlayerCover(hidden: Boolean): Rect {
+    val centered = hidden || vertical
+    val side = when {
+        hidden -> minOf(width, height) * .72f
+        vertical -> minOf(width * .64f, height * .32f)
+        else -> minOf(width * .36f, height * .72f)
+    }
+    val left = width * (if (centered) .5f else .225f) - side / 2
+    val top = if (vertical && !hidden) height * .07f else (height - side) / 2
+    return Rect(left, top, left + side, top + side)
+}
+
+internal class StageLayout(style: AmllPlayerStyle, stage: PlayerStage, visible: Float, immersivePlayer: Boolean = false) {
+    val dock = if (style.vertical || immersivePlayer) null else when (stage) {
         PlayerStage.SUNLIT -> SunlitLayout(style, visible)
         PlayerStage.VECTOR -> VectorLayout(style, visible)
         else -> null
@@ -57,7 +68,13 @@ internal class StageLayout(style: AmllPlayerStyle, stage: PlayerStage, visible: 
         val height = style.height
         val standardSize = maxOf(height * .05f, width * .025f, 14f)
         fun Rect.mirror() = Rect(width - right, top, width - left, bottom)
-        if (dock != null) {
+        if (immersivePlayer) {
+            cover = lerp(style.immersivePlayerCover(true), style.immersivePlayerCover(false), visible)
+            controls = Rect.Zero
+            lyrics = Rect(column.left, height * .06f, column.right, height * .94f)
+            focus = .5f
+            fontSize = standardSize
+        } else if (dock != null) {
             cover = dock.cover
             controls = Rect(0f, 0f, width, height)
             lyrics = dock.lyrics

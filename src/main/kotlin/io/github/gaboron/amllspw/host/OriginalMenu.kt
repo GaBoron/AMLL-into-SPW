@@ -18,7 +18,7 @@ private fun PopupMenuScope.toggle(label: String, value: Boolean, update: (Boolea
 /** Use the player's More button, menu rows and submenu stack, including drag selection and return gestures. */
 @Composable
 internal fun OriginalMenu(size: Float, settings: OriginalSettings, visibility: PlayerLyricVisibility,
-    change: (OriginalSettings?) -> Unit) {
+    enableImmersive: () -> Unit = {}, change: (OriginalSettings?) -> Unit) {
     NativePlayerPopup("原生 AMLL 菜单", "icon_more", size, size * .72f, enabled = true,
         reducedMotion = false, width = 300.dp, hasSubmenus = true) { popup ->
         NativeGlassMenu(dismiss = popup::dismiss, builder = {
@@ -29,6 +29,7 @@ internal fun OriginalMenu(size: Float, settings: OriginalSettings, visibility: P
                     change(OriginalSettings())
                 })
             divider()
+            immersivePlayerItem(enableImmersive)
             with(settings) {
                 toggle("显示歌词", !visibility.hidden.value) { visibility.hidden.value = !it }
                 toggle("显示翻译", translation) { change(copy(translation = it)) }

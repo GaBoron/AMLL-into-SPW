@@ -4,7 +4,6 @@ import androidx.compose.animation.Crossfade
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.Image
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.*
@@ -17,7 +16,6 @@ import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.withTransform
 import androidx.compose.ui.layout.ContentScale
-import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.IntOffset
@@ -51,7 +49,7 @@ private fun rememberStagePosition(track: String, active: Boolean, playback: () -
 internal fun StageArtwork(stage: PlayerStage, song: LyricsPresentation, slot: Modifier,
     playback: () -> PlaybackClock.Sample, reducedMotion: Boolean, expanded: Boolean,
     video: AnimatedPlayerCover?, pending: Boolean, spectrum: PlayerSpectrumMotion,
-    toggleLabel: String, onToggle: () -> Unit) {
+    toggleLabel: String, onToggle: () -> Unit, onDoubleClick: (() -> Unit)? = null) {
     val position by rememberStagePosition(song.trackKey, expanded && !reducedMotion, playback)
     val poster = video?.takeUnless { it.inSleeve && song.artwork != null }?.poster ?: song.artwork
     val incoming = StageCover(song.trackKey, poster, video)
@@ -83,8 +81,7 @@ internal fun StageArtwork(stage: PlayerStage, song: LyricsPresentation, slot: Mo
         PlayerStage.PRISM -> slot.prismRing(fft) { position }
         else -> slot
     }
-    Box(face.clickable(interactionSource = null, indication = null, role = Role.Button,
-        onClickLabel = toggleLabel, onClick = onToggle).semantics { contentDescription = toggleLabel }) {
+    Box(face.coverGestures(toggleLabel, onDoubleClick, onToggle).semantics { contentDescription = toggleLabel }) {
         val artwork = Modifier.fillMaxSize().semantics { contentDescription = "歌曲封面" }
         Crossfade(cover, artwork,
             animationSpec = fade) { frame ->

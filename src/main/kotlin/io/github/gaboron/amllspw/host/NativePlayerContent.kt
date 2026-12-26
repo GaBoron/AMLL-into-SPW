@@ -1,4 +1,4 @@
-@file:OptIn(androidx.compose.runtime.InternalComposeApi::class)
+@file:OptIn(androidx.compose.runtime.InternalComposeApi::class, com.moriafly.salt.ui.UnstableSaltUiApi::class)
 package io.github.gaboron.amllspw.host
 
 import io.github.gaboron.amllspw.diagnostics.AmllLog
@@ -460,6 +460,7 @@ internal class NativePlayerContent(val target: NativePlayerTarget,
         lyricVisibility: PlayerLyricVisibility,
         onBackgroundDarkChanged: (Boolean) -> Unit) {
         PlayerPage(presentation, options, Modifier,
+            onExitImmersive = { runtime.setImmersivePlayer(false) },
             onOriginalChange = runtime::showOriginal,
             onTogether = if (options.original?.showButtons == true && expanded) rememberTogetherAction() else null,
             pageExpanded = expanded,
@@ -505,14 +506,16 @@ internal class NativePlayerContent(val target: NativePlayerTarget,
                 else runtime.localPlayerAction(presentation.trackKey) { actions?.mode(mode) }
             },
             pageMenu = { size ->
+                val enableImmersive = { runtime.setImmersivePlayer(true) }
                 val menu = moreMenu
-                if (options.original != null) OriginalMenu(size, options.original, lyricVisibility, runtime::showOriginal)
-                else if (menu != null) key(presentation.trackKey) {
+                if (options.original != null) OriginalMenu(size, options.original, lyricVisibility, enableImmersive, runtime::showOriginal)
+                else key(presentation.trackKey) {
                     NativePlayerPopup("更多", "icon_more", size, size * .72f, presentation.trackKey.isNotBlank(),
                         options.reducedMotion, width = 280.dp, hasSubmenus = true) { state ->
-                        menu.Content(!presentation.externalPlayback, state::dismiss)
+                        if (menu != null) menu.Content(!presentation.externalPlayback, enableImmersive, state::dismiss)
+                        else NativeGlassMenu({ immersivePlayerItem(enableImmersive) }, state::dismiss)
                     }
-                } else PlayerMediaButton("更多", "icon_more", size, size * .72f, enabled = false) {}
+                }
             },
             queue = { side, iconSize ->
                 val localQueue = queue

@@ -91,4 +91,4 @@ internal data class OriginalSettings(
 }
 
 internal fun RenderOptions.forSession(original: OriginalSettings?): RenderOptions =
-    original?.renderOptions()?.copy(dynamicVolume = dynamicVolume)?.withBadApple(badApple) ?: this
+    original?.renderOptions()?.copy(dynamicVolume = dynamicVolume, immersivePlayer = immersivePlayer)?.withBadApple(badApple) ?: this
