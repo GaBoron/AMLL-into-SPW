@@ -1,5 +1,8 @@
 package io.github.gaboron.amllspw.host
 
+import io.github.gaboron.spwhooks.lyrics.NativeLyricsTarget
+import io.github.gaboron.spwhooks.compose.NativePlayerTarget
+
 import io.github.gaboron.amllspw.diagnostics.AmllLog
 import com.xuncorp.spw.workshop.api.*
 import com.xuncorp.spw.workshop.api.hook.HookHandle

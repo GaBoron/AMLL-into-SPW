@@ -1,40 +1,14 @@
 package io.github.gaboron.amllspw.host
 
-import io.github.gaboron.amllspw.spwhooks.SpwHooks
+import io.github.gaboron.spwhooks.playback.PlayerControls
+
 import com.xuncorp.spw.workshop.api.WorkshopApi
 import io.github.gaboron.amllspw.diagnostics.AmllLog
 import io.github.gaboron.amllspw.spectrum.DynamicVolume
 import kotlinx.coroutines.flow.StateFlow
-import java.lang.reflect.ParameterizedType
 
 /** Verified public host contracts; accessed lazily only while the rebuilt page is visible. */
-internal class NativePlayerActions(loader: ClassLoader = WorkshopApi::class.java.classLoader) {
-    private val hooks = SpwHooks(loader)
-    private val controllerType = hooks.resolve(SpwHooks.PLAYBACK)
-    private val configType = Class.forName("com.xuncorp.voxzen.util.AppConfig", false, loader)
-    private val controller by lazy { controllerType.getField("INSTANCE").get(null) }
-    private val config by lazy { configType.getField("INSTANCE").get(null) }
-    private val getVolume = configType.getMethod("getVolume")
-    private val getAutoHidePointer = runCatching {
-        configType.getMethod("getAutoHideMousePointerOnPlaybackScreen")
-    }.getOrNull()
-    private val updateVolume = configType.getMethod("updateVolume", Float::class.javaPrimitiveType)
-    private val changeVolume = hooks.resolve(SpwHooks.CHANGE_VOLUME)
-    private val getSpeed = runCatching { hooks.resolve(SpwHooks.SPEED) }.getOrNull()
-    private val getQueue = hooks.resolve(SpwHooks.QUEUE_FLOW)
-    private val changeMode = hooks.resolve(SpwHooks.CHANGE_MODE)
-    private val modeType = changeMode.parameterTypes.single()
-    private val queueType = (getQueue.genericReturnType as ParameterizedType)
-        .actualTypeArguments.single().let { (it as ParameterizedType).rawType as Class<*> }
-    private val playerState = controllerType.getMethod("getPlayerState")
-    private val modeGetter = queueType.methods
-        .single { it.parameterCount == 0 && it.returnType == modeType }
-    init {
-        require(modeType.enumConstants.map { (it as Enum<*>).name }.toSet() == setOf("CircleEnd", "Circle", "RepeatOne", "Random")) {
-            "宿主播放模式已改变"
-        }
-    }
-
+internal class NativePlayerActions(loader: ClassLoader = WorkshopApi::class.java.classLoader) : PlayerControls(loader) {
     val dynamicVolume = DynamicVolume(::volume, { changeVolume.invoke(controller, it) },
         openAudio = { trackKey -> NativePluginAudio.open(loader, trackKey) { getSpeed?.invoke(controller) as? Float ?: 1f } },
         detectBeats = { track, position -> NativePluginAudio.detectBeats(loader, track, position) }) {

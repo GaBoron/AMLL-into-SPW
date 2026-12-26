@@ -1,50 +1,13 @@
 package io.github.gaboron.amllspw.host
 
+import io.github.gaboron.spwhooks.playback.TogetherBindings
+
 import com.xuncorp.spw.workshop.api.PlaybackExtensionPoint.MediaItem
 import io.github.gaboron.amllspw.interop.TrackIdentity
 import io.github.gaboron.amllspw.timeline.PlaybackClock
 
 /** SPW 1.20 presents a remote item independently of the Pisces decoder and local library. */
-internal class NativeTogetherPlayback(private val loader: ClassLoader) {
-    private fun service(name: String) = Class.forName("com.xuncorp.voxzen.service.$name", false, loader)
-
-    private val ownership = service("realtime.PlaybackOwnership")
-    private val owner = ownership.getField("INSTANCE").get(null)
-    private val role = ownership.getMethod("getCurrentRole")
-    private val live = service("realtime.DesktopLivePlayback")
-    private val companion = live.getField("Companion").get(null)
-    private val session = companion.javaClass.getMethod("getCurrent")
-    private val trackFor = live.getMethod("trackFor", String::class.java)
-    private val track = trackFor.returnType
-    private val title = track.getMethod("getTitle")
-    private val artist = track.getMethod("getArtist")
-    private val album = track.getMethod("getAlbum")
-    private val albumArtist = track.getMethod("getAlbumArtist")
-    private val duration = track.getMethod("getDuration")
-    private val lyrics = track.getMethod("getLyrics")
-    private val cover = track.getMethod("getCover")
-
-    private val monitor = service("PlaybackMonitor")
-    private val instance = monitor.getField("INSTANCE").get(null)
-    private val playback = monitor.getMethod("getCurrentRemotePlayback\$Voxzen_composeApp")
-    private val media = playback.returnType.getMethod("getMediaItem")
-    private val progress = playback.returnType.getMethod("getProgress")
-    private val playing = playback.returnType.getMethod("isPlaying")
-    private val buffering = playback.returnType.getMethod("isBuffering")
-    private val speed = playback.returnType.getMethod("getSpeed")
-    private val id = constructorFieldGetters(media.returnType, "Ljava/lang/String;")
-        .also { require(it.size == 6) { "PiscesMediaItem 字段数量异常：${it.size}" } }
-        .first()
-    private val position = constructorFieldGetters(progress.returnType, "J")
-        .also { require(it.size == 2) { "PiscesMediaController.Progress 字段数量异常：${it.size}" } }
-        .first()
-
-    fun listening() = (role.invoke(owner) as? Enum<*>)?.name == "SteamListener"
-
-    private fun mediaId(state: Any): String? = media.invoke(state)?.let { id.invoke(it) as String }
-
-    private fun currentId(): String? = playback.invoke(instance)?.let(::mediaId)
-
+internal class NativeTogetherPlayback(loader: ClassLoader) : TogetherBindings(loader) {
     fun identity(): TrackIdentity? = currentId()?.let { TrackIdentity(it, "") }
 
     /** Use the session-scoped media ID, not the sender's library ID or the queue cursor. */

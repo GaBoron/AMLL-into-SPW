@@ -14,7 +14,7 @@ internal fun verifyPluginPackage(archive: String) {
     val classes = URI.create("jar:${Path.of(archive).toUri()}!/classes/").toURL()
     verifyDeleteAfterUnload(classes)
     URLClassLoader(arrayOf(classes), ClassLoader.getPlatformClassLoader()).use { loader ->
-        val target = "io/github/gaboron/amllspw/host/NativeLyricsTarget"
+        val target = "io/github/gaboron/spwhooks/lyrics/NativeLyricsTarget"
         val bytes = checkNotNull(loader.getResourceAsStream("$target.class")).use { it.readBytes() }
         val reader = loader.loadClass("org.objectweb.asm.ClassReader")
         val parsed = reader.getConstructor(ByteArray::class.java).newInstance(bytes)

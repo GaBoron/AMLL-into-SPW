@@ -1,6 +1,10 @@
 @file:OptIn(androidx.compose.runtime.InternalComposeApi::class, com.moriafly.salt.ui.UnstableSaltUiApi::class)
 package io.github.gaboron.amllspw.host
 
+import io.github.gaboron.spwhooks.Members
+import io.github.gaboron.spwhooks.compose.NativePlayerTarget
+import io.github.gaboron.spwhooks.navigation.NativeNavigation
+
 import io.github.gaboron.amllspw.diagnostics.AmllLog
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
@@ -48,7 +52,6 @@ import io.github.gaboron.amllspw.ui.immersivePlayerShader
 import io.github.gaboron.amllspw.ui.immersiveRevealShader
 import io.github.gaboron.amllspw.ui.playerWindowWarmup
 import io.github.gaboron.amllspw.ui.preloadPlayerIcons
-import java.lang.invoke.MethodType
 import java.lang.reflect.Method
 import java.lang.StackWalker
 import kotlinx.coroutines.CancellationException
@@ -109,11 +112,9 @@ internal fun NativeFullscreenIcon(painter: Painter, description: String?, modifi
 @OptIn(UnstableSpwWorkshopApi::class, UnstableSaltUiApi::class)
 internal class NativePlayerContent(val target: NativePlayerTarget,
     private val loader: ClassLoader = WorkshopApi::class.java.classLoader) : AutoCloseable {
-    private fun method(member: NativePlayerTarget.Member): Method {
-        val type = MethodType.fromMethodDescriptorString(member.descriptor, loader)
-        return Class.forName(member.owner.replace('/', '.'), false, loader)
-            .getDeclaredMethod(member.name, *type.parameterArray()).also { check(it.trySetAccessible()) }
-    }
+    private fun method(member: NativePlayerTarget.Member) =
+        Members.method(loader, member.owner, member.name, member.descriptor)
+
     private val original = method(target.page)
     private val theme = method(target.theme)
     private val queue = runCatching { NativePlayerQueue(loader) }.onFailure { error ->

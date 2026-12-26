@@ -1,7 +1,8 @@
 package io.github.gaboron.amllspw.host
 
-import io.github.gaboron.amllspw.spwhooks.AudioHooks
-import io.github.gaboron.amllspw.spwhooks.SpwHooks
+import io.github.gaboron.spwhooks.audio.CurrentSource
+import io.github.gaboron.spwhooks.audio.DecoderBindings
+
 import io.github.gaboron.amllspw.diagnostics.AmllLog
 import com.xuncorp.spw.workshop.api.WorkshopApi
 import io.github.gaboron.amllspw.interop.PlayerExtensionClient
@@ -10,15 +11,7 @@ import java.io.File
 
 /** Reads a registered spectrum source or analyzes the original with a decode-only stream. */
 internal class NativePlayerSpectrum(loader: ClassLoader = WorkshopApi::class.java.classLoader,
-    private val extensions: PlayerExtensionClient = PlayerExtensionClient()) : AutoCloseable {
-    private val hooks = SpwHooks(loader)
-    private val service = hooks.resolve(SpwHooks.SERVICE_FIELD)
-    private val serviceType = service.type
-    private val playerType = Class.forName("com.xuncorp.pisces.PiscesPlayer", false, loader)
-    private val player = serviceType.getMethod("getPlayer").also { require(it.returnType == playerType) }
-    private val itemType = Class.forName(SpwHooks.MEDIA, false, loader)
-    private val item = playerType.methods.single { it.parameterCount == 0 && it.returnType == itemType }
-    private val path = hooks.resolve(SpwHooks.MEDIA_PATH)
+    private val extensions: PlayerExtensionClient = PlayerExtensionClient()) : CurrentSource(loader), AutoCloseable {
     private val decoder = lazy {
         runCatching { NativeAudioDecoder(loader) }.onFailure {
             AmllLog.warn("原曲频谱解码不可用", it)
@@ -65,27 +58,7 @@ internal class NativePlayerSpectrum(loader: ClassLoader = WorkshopApi::class.jav
 }
 
 /** Reuses the host's loaded BASS codecs without altering its playback channel, DSP or settings. */
-internal class NativeAudioDecoder(loader: ClassLoader) : AutoCloseable {
-    private val bassType = Class.forName("com.moriafly.bass.BASS", false, loader)
-    private val libraryType = Class.forName("com.moriafly.bass.BASSLibrary", false, loader)
-    private val companion = libraryType.getField("Companion").get(null)
-    private val library = companion.javaClass.methods.single { it.parameterCount == 0 && it.returnType == libraryType }
-        .invoke(companion)
-    private val create = SpwHooks(loader).resolve(AudioHooks.FILE_STREAM)
-    private val free = libraryType.getMethod("BASS_ChannelFree", Int::class.javaPrimitiveType)
-    private val secondsToBytes = libraryType.getMethod("BASS_ChannelSeconds2Bytes", Int::class.javaPrimitiveType, Double::class.javaPrimitiveType)
-    private val seek = libraryType.getMethod("BASS_ChannelSetPosition", Int::class.javaPrimitiveType, Long::class.javaPrimitiveType, Int::class.javaPrimitiveType)
-    private val pointerType = Class.forName("com.sun.jna.Pointer", false, loader)
-    private val data = libraryType.getMethod("BASS_ChannelGetData", Int::class.javaPrimitiveType, pointerType, Int::class.javaPrimitiveType)
-    private val infoType = Class.forName("${bassType.name}\$BASS_CHANNELINFO", false, loader)
-    private val info = libraryType.getMethod("BASS_ChannelGetInfo", Int::class.javaPrimitiveType, infoType)
-    private val frequency = infoType.getField("freq")
-    private val channelCount = infoType.getField("chans")
-    private val memoryType = Class.forName("com.sun.jna.Memory", false, loader)
-    private val storage = lazy { memoryType.getConstructor(Long::class.javaPrimitiveType).newInstance(16384L * 4) }
-    private val floats = memoryType.getMethod("getFloatArray", Long::class.javaPrimitiveType, Int::class.javaPrimitiveType)
-    private val copyFloats = memoryType.getMethod("read", Long::class.javaPrimitiveType, FloatArray::class.java,
-        Int::class.javaPrimitiveType, Int::class.javaPrimitiveType)
+internal class NativeAudioDecoder(loader: ClassLoader) : DecoderBindings(loader), AutoCloseable {
     private val unicode = if (System.getProperty("os.name").startsWith("Windows")) Int.MIN_VALUE else 0
     private var channel = 0
     var sampleRate = 0
@@ -106,7 +79,7 @@ internal class NativeAudioDecoder(loader: ClassLoader) : AutoCloseable {
             if (!File(path).isFile) return false
             channel = create.invoke(null, path, 0L, 0L, unicode or 0x200100) as Int // DECODE | FLOAT
             if (channel == 0) return false
-            val format = infoType.getConstructor().newInstance()
+            val format = infoConstructor.newInstance()
             if (info.invoke(library, channel, format) != true) {
                 releaseChannel()
                 return false
@@ -176,6 +149,6 @@ internal class NativeAudioDecoder(loader: ClassLoader) : AutoCloseable {
 
     override fun close() {
         release()
-        if (storage.isInitialized()) memoryType.getMethod("close").invoke(storage.value)
+        if (storage.isInitialized()) closeMemory.invoke(storage.value)
     }
 }

@@ -2,6 +2,8 @@
     androidx.compose.ui.ExperimentalComposeUiApi::class)
 package io.github.gaboron.amllspw.host
 
+import io.github.gaboron.spwhooks.navigation.NativeNavigation
+
 import io.github.gaboron.amllspw.diagnostics.AmllLog
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
@@ -75,7 +77,7 @@ internal fun LyricsContextMenu(runtime: AmllRuntime, presentation: LyricsPresent
                 LyricMenuItem("插件设置", separatorBefore = true) {
                     runCatching {
                         val host = navigation.getOrThrow()
-                        val route = host.route("ModConfigContent", String::class.java).newInstance(runtime.pluginId)
+                        val route = host.pluginSettings.newInstance(runtime.pluginId)
                         host.open(checkNotNull(navigator), route)
                     }.onFailure { failure ->
                         val cause = failure.cause ?: failure

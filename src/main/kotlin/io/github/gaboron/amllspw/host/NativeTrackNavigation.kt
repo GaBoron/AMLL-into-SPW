@@ -1,6 +1,9 @@
 @file:OptIn(com.moriafly.salt.ui.UnstableSaltUiApi::class)
 package io.github.gaboron.amllspw.host
 
+import io.github.gaboron.spwhooks.navigation.NativeNavigation
+import io.github.gaboron.spwhooks.navigation.TrackFields
+
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.layout.size
 import androidx.compose.runtime.Composable
@@ -22,16 +25,14 @@ internal class NativeTrackNavigation(
     private val artistNames: Method?,
     private val navigation: NativeNavigation,
 ) {
-    private val track = builder.parameterTypes.first()
-    private val artistRoute = navigation.route("ArtistContent", String::class.java)
-    private val albumRoute = navigation.route("AlbumContent", String::class.java, String::class.java)
-    private val album = track.getMethod("getAlbum")
-    private val albumArtist = track.getMethod("getAlbumArtist")
+    private val fields = TrackFields(builder)
+    private val artistRoute = navigation.artist
+    private val albumRoute = navigation.album
 
     fun append(menu: PopupMenuScope, current: Any, controller: Any) {
         val artists = (artistNames?.invoke(null, current) as? List<*>).orEmpty()
             .filterIsInstance<String>().filter(String::isNotBlank).distinct()
-        val albumTitle = album.invoke(current) as String
+        val albumTitle = fields.album.invoke(current) as String
         if (artists.size == 1) {
             menu.item(text = { Text("转到歌手页") }, leadingIcon = { TrackDestinationIcon(album = false) },
                 onClick = { navigation.open(controller, artistRoute.newInstance(artists.single())) })
@@ -41,7 +42,7 @@ internal class NativeTrackNavigation(
             }
         }
         if (albumTitle.isNotBlank()) {
-            val performer = albumArtist.invoke(current) as String
+            val performer = fields.albumArtist.invoke(current) as String
             menu.item(text = { Text("转到专辑页") }, leadingIcon = { TrackDestinationIcon(album = true) },
                 onClick = { navigation.open(controller, albumRoute.newInstance(albumTitle, performer)) })
         }
