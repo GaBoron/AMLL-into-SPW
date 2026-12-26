@@ -6,7 +6,7 @@
   将 Apple Music 风格的动态歌词融入 <a href="https://github.com/Moriafly/SPW">Salt Player for Windows</a> 原生播放界面。
 </p>
 
-<p align="center"><a href="https://gaboron.github.io/AMLL-into-SPW/"><img src="docs/badges/website.svg" alt="官方网站"></a> <a href="https://github.com/GaBoron/AMLL-into-SPW/releases/latest"><img src="docs/badges/release.svg" alt="最新版本"></a> <img src="docs/badges/spw-120.svg" alt="SPW 1.20.0"> <img src="docs/badges/dev24.svg" alt="Workshop API dev24"> <a href="docs/功能说明.md"><img src="docs/badges/features.svg" alt="功能索引"></a> <a href="examples/README.md"><img src="docs/badges/sample.svg" alt="示例代码"></a> <a href="https://github.com/GaBoron/AMLL-into-SPW/issues"><img src="docs/badges/issues.svg" alt="问题反馈"></a> <a href="https://afdian.com/a/gaboron"><img src="docs/badges/sponsor.svg" alt="赞助支持"></a> <a href="LICENSE"><img src="docs/badges/agpl.svg" alt="AGPL-3.0-only"></a></p>
+<p align="center"><a href="https://gaboron.github.io/AMLL-into-SPW/"><img src="docs/badges/website.svg" alt="项目网站"></a> <a href="https://github.com/GaBoron/AMLL-into-SPW/releases/tag/v1.4.1"><img src="docs/badges/release.svg" alt="v1.4.1"></a> <a href="#安装与使用"><img src="docs/badges/spw-120.svg" alt="SPW 1.20.0"></a> <img src="docs/badges/windows-linux.svg" alt="Windows / Linux"> <a href="docs/功能说明.md"><img src="docs/badges/features.svg" alt="功能说明"></a> <a href="examples/README.md"><img src="docs/badges/sample.svg" alt="API 示例"></a> <a href="https://github.com/GaBoron/AMLL-into-SPW/issues"><img src="docs/badges/issues.svg" alt="问题反馈"></a> <a href="https://afdian.com/a/gaboron"><img src="docs/badges/sponsor.svg" alt="赞助支持"></a> <a href="LICENSE"><img src="docs/badges/agpl.svg" alt="AGPL-3.0-only"></a></p>
 
 进入 SPW 播放界面即可使用，歌词和播放控制都留在原来的页面中。
 
