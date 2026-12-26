@@ -36,6 +36,8 @@
 
 ## 插件分发
 
+[SPW Hook Helper](https://github.com/GaBoron/SPW-Hook-Helper) 用于适配 SPW 宿主内部接口，Copyright © 2026 GaBoron，采用 [GPL-3.0-only](https://github.com/GaBoron/SPW-Hook-Helper/blob/main/LICENSE)。插件内嵌该库，无需单独安装。完整许可与署名见包内 `classes/io/github/gaboron/spwhooks/` 下的 `LICENSE` 和 `NOTICE`。
+
 ### 运行库
 
 ASM 位于 `classes/org/objectweb/asm/`，Gson 位于 `classes/com/google/gson/`。下表其余 JVM 运行库以独立 JAR 分发在 `lib/`。
