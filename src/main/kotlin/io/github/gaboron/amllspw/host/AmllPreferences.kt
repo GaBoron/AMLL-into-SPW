@@ -105,7 +105,10 @@ internal class AmllPreferences(private val manager: ConfigManager) : AutoCloseab
             configureLog(config)
             AmllLog.debug {
                 "配置刷新 rebuild=${next.rebuildPlayerPage} immersive=${next.immersiveCover} animated=${next.animatedCover} " +
-                    "reducedMotion=${next.reducedMotion} blur=${next.blur} spring=${next.spring}"
+                    "lowPerformance=${next.reducedMotion} blur=${next.blur} spring=${next.spring} " +
+                    "lyricTransition=${next.lyricTransitionMotion} bgMotion=${next.backgroundMotion} " +
+                    "coverMotion=${next.coverMotion} uiMotion=${next.playerUiMotion} " +
+                    "popupMotion=${next.popupMotion} glassBlur=${next.glassBlur}"
             }
             mutableQueueActualOrder.value = config.get(QUEUE_ACTUAL_ORDER, false)
             originalChanged = mutableOriginalPlayer.value != isOriginal
@@ -198,6 +201,12 @@ internal class AmllPreferences(private val manager: ConfigManager) : AutoCloseab
         romanizationFirst = c.get("romanization_first", false),
         translationLanguage = c.get("translation_language", TranslationSelection.DEFAULT_LANGUAGE),
         romanization = romanization, reducedMotion = c.get("reduced_motion", false),
+        lyricTransitionMotion = c.get("lyric_transition_motion", true),
+        backgroundMotion = c.get("background_motion", true),
+        coverMotion = c.get("cover_motion", true),
+        playerUiMotion = c.get("player_ui_motion", true),
+        popupMotion = c.get("popup_motion", true),
+        glassBlur = c.get("glass_blur", true),
         japaneseRubyMode = japaneseRubyMode,
         automaticCantoneseRuby = c.get("automatic_cantonese_ruby", false),
         automaticKoreanRuby = c.get("automatic_korean_ruby", false),

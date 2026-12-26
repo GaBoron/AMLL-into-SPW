@@ -111,14 +111,14 @@ internal fun NativeLyricsSurface(presentation: LyricsPresentation, options: Rend
         options.japaneseRubyMode, original, camera, options.stage) {
         LyricMeasurementSpec(layoutWidth, requestedFontSize, camera)
     }
-    LaunchedEffect(cache, geometry, contentKey, footerContent, options.reducedMotion) {
+    LaunchedEffect(cache, geometry, contentKey, footerContent, options.effectiveLyricTransitionMotion) {
         if (canvasWidth <= 0) return@LaunchedEffect
         val previous = cache.layout
         val reusable = previous?.takeIf { it.geometry === geometry }
         if (previous != null && reusable == null) delay(48) // Coalesce consecutive resize events.
-        val transition = if (previous == null || options.reducedMotion) LyricContentTransition(options)
+        val transition = if (previous == null || !options.effectiveLyricTransitionMotion) LyricContentTransition(options)
             else previous.transition
-        val keys = if (previous == null || options.reducedMotion) listOf(contentKey)
+        val keys = if (previous == null || !options.effectiveLyricTransitionMotion) listOf(contentKey)
             else transition.requiredKeys(previous.key, contentKey)
         val prepared = withContext(lyricLayoutWorker) {
             val layoutMeasurer by lazy {
@@ -224,25 +224,26 @@ internal fun NativeLyricsSurface(presentation: LyricsPresentation, options: Rend
         val motions = viewport.update(groups, frame.focus, position, dt, nanos, seek,
             interval?.beforeGroup, interludeSlotHeight(fontSize * density.density, size.height), playing,
             options.hidePassed && playing != false && !viewport.isManual(nanos) && !scroll.isScrollInProgress,
-            (!original && !options.spring) || options.reducedMotion,
+            (!original && !options.effectiveSpring) || options.reducedMotion,
             clock.playbackRate,
             footerHeight = (layout.footer?.height ?: 0f) * contentTransition.footerExpansion,
             endOfLyrics = presentation.document.lines.isNotEmpty() && position >= presentation.document.durationMs,
-            footerBlurEnabled = options.blur && !options.reducedMotion && pointer.position == null,
-            alignPosition = alignPosition, alignAnchor = alignAnchor, frame = frame, spring = options.spring)
+            footerBlurEnabled = options.effectiveBlur && pointer.position == null,
+            alignPosition = alignPosition, alignAnchor = alignAnchor, frame = frame, spring = options.effectiveSpring)
         val manual = viewport.isManual(nanos) || scroll.isScrollInProgress
-        orbit?.update(size, alignPosition, dt, playing != false, manual, options.reducedMotion)
+        // Easter egg (3D orbit lyrics) takes priority over low-performance mode and motion toggles.
+        orbit?.update(size, alignPosition, dt, playing != false, manual, reduced = false)
         frames.observe(playback, dt, manual || pointer.position != null, options, size, alignPosition, alignAnchor)
         cache.backgroundTime += dt * if (position != cache.backgroundPosition) 1f else 0f
         cache.backgroundPosition = position
-        if (options.background) drawFluidBackground(presentation.palette, if (options.reducedMotion) 0f else cache.backgroundTime)
+        if (options.background) drawFluidBackground(presentation.palette, if (!options.effectiveBackgroundMotion) 0f else cache.backgroundTime)
         val empty = layout.emptyLabel
         if (groups.isEmpty() && !presentation.loading && empty != null) {
             drawText(empty, color = lyricColor.copy(alpha = if (adaptiveInk) 1f else .6f),
                 topLeft = Offset((size.width - empty.size.width) / 2, size.height * .35f))
         }
         val hits = mutableListOf<ViewportMotion.Hit>()
-        val clearBlur = manual || !options.blur || options.reducedMotion || (original && pointer.position != null)
+        val clearBlur = manual || !options.effectiveBlur || (original && pointer.position != null)
         val blurFocus = if (viewport.footer.focused) groups.size else frame.focus
         painter.beginFrame(options.rainbowLyrics, if (playing == false) 0f else dt)
         val latestActive = frame.highlightedGroups?.lastOrNull() ?: blurFocus
@@ -273,7 +274,7 @@ internal fun NativeLyricsSurface(presentation: LyricsPresentation, options: Rend
                     }
                     val paintY = rowY + if (row.line.background) motion.backgroundSlide.value.coerceIn(-80f, 0f) / 100 * backgroundHeight else 0f
                     val bounds = Rect(margin - 10, paintY, size.width - margin + 10, paintY + rowHeight)
-                    val emphasis = if (orbit == null || options.reducedMotion) 0f else voice.highlight.value * orbit.strength
+                    val emphasis = if (orbit == null) 0f else voice.highlight.value * orbit.strength
                     val flight = if (emphasis > .001f) row.orbitLetters?.frame(row, position, emphasis) else null
                     val raised = flight?.raised?.translate(Offset(margin + row.inset, paintY + row.rubyHeight))
                     val projection = orbit?.project(bounds, row.emPx, voice.highlight.value, raised)
@@ -303,7 +304,7 @@ internal fun NativeLyricsSurface(presentation: LyricsPresentation, options: Rend
                     }
                     val dial = options.stage == PlayerStage.ORRERY && orbit == null
                     val dialOffset = if (dial) (bounds.center.y / size.height - alignPosition).coerceIn(-.5f, .5f) else 0f
-                    val scale = if (!options.scale || options.reducedMotion) 1f else
+                    val scale = if (!options.effectiveScale) 1f else
                         motion.scale.value * voice.scale.value * motion.overflowScale *
                             (1f - .82f * dialOffset * dialOffset)
                     val pivotX = when {
@@ -360,7 +361,7 @@ internal fun NativeLyricsSurface(presentation: LyricsPresentation, options: Rend
             viewport.interludeY?.let { y ->
                 val duet = interval?.beforeGroup?.let { groups.getOrNull(it)?.rows?.firstOrNull()?.line?.duet } == true
                 val x = if (duet) size.width - margin - interludeWidth(fontSize * density.density) else margin
-                paintInterlude(interlude.snapshot, y, x, fontSize * density.density, hits.map { it.bounds }, options.reducedMotion, lyricColor)
+                paintInterlude(interlude.snapshot, y, x, fontSize * density.density, hits.map { it.bounds }, !options.effectiveLyricTransitionMotion, lyricColor)
             }
         }
         hdr?.present(origin, size, options)
@@ -424,7 +425,8 @@ private class LyricFrames {
         } else {
             // Allow stagger, springs, footer and hover fades to finish on the animation clock.
             quietSeconds += dt
-            parked = quietSeconds >= (if (options.reducedMotion) .5f else 2.5f)
+            val fastSettle = !options.effectiveSpring && !options.effectiveLyricTransitionMotion
+            parked = quietSeconds >= (if (fastSettle) .5f else 2.5f)
         }
         sample = next
         style = options

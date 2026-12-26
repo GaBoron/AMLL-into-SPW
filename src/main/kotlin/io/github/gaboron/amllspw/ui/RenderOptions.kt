@@ -31,6 +31,12 @@ internal data class RenderOptions(
     val flowMouseDisturbance: Boolean = false,
     val flowBassDisturbance: Boolean = false,
     val reducedMotion: Boolean = false,
+    val lyricTransitionMotion: Boolean = true,
+    val backgroundMotion: Boolean = true,
+    val coverMotion: Boolean = true,
+    val playerUiMotion: Boolean = true,
+    val popupMotion: Boolean = true,
+    val glassBlur: Boolean = true,
     val coloredLyrics: Boolean = false,
     val dynamicVolume: Boolean = false,
     val stage: PlayerStage = PlayerStage.DEFAULT,
@@ -43,6 +49,18 @@ internal data class RenderOptions(
 ) {
     val usesColoredInk: Boolean get() = coloredLyrics || rainbowLyrics
     val requestsHdr: Boolean get() = hdrLyrics || brightHdrLyrics
+
+    // Low-performance mode (reducedMotion) acts as a unified master override over per-part motion and glass effects.
+    val effectiveBlur: Boolean get() = !reducedMotion && blur
+    val effectiveScale: Boolean get() = !reducedMotion && scale
+    val effectiveGlow: Boolean get() = !reducedMotion && glow
+    val effectiveSpring: Boolean get() = !reducedMotion && spring
+    val effectiveLyricTransitionMotion: Boolean get() = !reducedMotion && lyricTransitionMotion
+    val effectiveBackgroundMotion: Boolean get() = !reducedMotion && backgroundMotion
+    val effectiveCoverMotion: Boolean get() = !reducedMotion && coverMotion
+    val effectivePlayerUiMotion: Boolean get() = !reducedMotion && playerUiMotion
+    val effectivePopupMotion: Boolean get() = !reducedMotion && popupMotion
+    val effectiveGlassBlur: Boolean get() = !reducedMotion && glassBlur
 
     // Apply to the effective page only. Keep the stored layout, colors and HDR choices intact.
     fun withStage(style: PlayerStage) = if (style == PlayerStage.DEFAULT) this else copy(

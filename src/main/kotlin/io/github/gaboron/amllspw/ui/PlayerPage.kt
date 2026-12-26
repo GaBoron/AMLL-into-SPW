@@ -113,10 +113,14 @@ internal fun PlayerPage(presentation: LyricsPresentation, options: RenderOptions
     LaunchedEffect(presentation.trackKey) { if (skipIntent === usedIntent) skipIntent = null }
     val original = options.original
     val minimal = options.immersivePlayer
+    val uiReducedMotion = !options.effectivePlayerUiMotion
+    val bgReducedMotion = !options.effectiveBackgroundMotion
+    val coverReducedMotion = !options.effectiveCoverMotion
+    val popupReducedMotion = !options.effectivePopupMotion
     val immersion by animateFloatAsState(if (minimal) 1f else 0f,
-        if (options.reducedMotion || !pageExpanded) snap() else tween(480, easing = FastOutSlowInEasing))
+        if (uiReducedMotion || !pageExpanded) snap() else tween(480, easing = FastOutSlowInEasing))
     val chromeAlpha = (1f - immersion * 2f).coerceAtLeast(0f)
-    val recordBackdrop = !options.badApple && pageExpanded && glassPopups.active
+    val recordBackdrop = !options.badApple && options.effectiveGlassBlur && pageExpanded && glassPopups.active
     val pinnedVolume = options.dynamicVolume && !presentation.externalPlayback
     val volume = dynamicVolume.takeIf { pinnedVolume && presentation.trackKey.isNotBlank() }
     if (original != null) {
@@ -125,21 +129,22 @@ internal fun PlayerPage(presentation: LyricsPresentation, options: RenderOptions
             original.controls == OriginalControls.SPECTRUM || !original.staticBackground &&
                 original.background in listOf(OriginalBackground.MESH, OriginalBackground.TITANIUM),
             volume, presentation.trackKey, onPlayback)
-        CompositionLocalProvider(LocalPlayerGlassPopups provides glassPopups, LocalBadApple provides options.badApple) {
+        CompositionLocalProvider(LocalPlayerGlassPopups provides glassPopups, LocalBadApple provides options.badApple,
+            LocalPlayerGlassBlur provides options.effectiveGlassBlur) {
             Box(modifier.fillMaxSize().badAppleOutput()) {
                 val surface = if (recordBackdrop) Modifier.playerGlassBackdrop(backdrop) else Modifier
                 OriginalPlayerPage(presentation, options, surface, coverPreview, coverDirection,
                     onPlayback, onSeek, transport, readVolume, onVolume, readMode, onMode, queue, spectrum,
                     onOriginalChange, pageMenu, onTogether, lyricsHidden, onExitImmersive, immersion, chromeAlpha)
-                if (pageExpanded && options.immersivePlayer) ImmersivePlayerHint(options.reducedMotion)
+                if (pageExpanded && options.immersivePlayer) ImmersivePlayerHint(uiReducedMotion)
                 if (pageExpanded) PlayerGlassPopupHost(glassPopups, backdrop, false)
             }
         }
         return
     }
     val lyricVisibility by animateFloatAsState(if (hiddenLyrics) 0f else 1f,
-        if (options.reducedMotion) snap() else tween(560, easing = FastOutSlowInEasing))
-    val nativeMix = mix?.takeIf { !options.reducedMotion && it.contains(presentation.trackKey) }
+        if (uiReducedMotion) snap() else tween(560, easing = FastOutSlowInEasing))
+    val nativeMix = mix?.takeIf { !coverReducedMotion && it.contains(presentation.trackKey) }
     val selectedCover = when {
         !options.animatedCover -> CoverPreview.Unavailable
         coverPreview == CoverPreview.Loading && incomingCoverPreview is CoverPreview.Ready &&
@@ -151,20 +156,20 @@ internal fun PlayerPage(presentation: LyricsPresentation, options: RenderOptions
         rememberCoverMix(nativeMix, presentation.trackKey, selectedCover, incomingCoverPreview) else nativeMix
     val coverPending = selectedCover == CoverPreview.Loading
     val video = rememberAnimatedPlayerCover((selectedCover as? CoverPreview.Ready)?.cover,
-        options.reducedMotion || activeMix != null)
+        coverReducedMotion || activeMix != null)
     // A sleeve changes only the pixels inside the cover. Use its poster as a theme only if art is absent.
     val themeVideo = video?.takeUnless { it.inSleeve && (presentation.artwork != null || presentation.artworkLoading) }
     val immersive = if (options.immersiveCover)
-        rememberPlayerImmersiveArtwork(presentation, activeMix, options.reducedMotion, video, coverPending)
+        rememberPlayerImmersiveArtwork(presentation, activeMix, coverReducedMotion, video, coverPending)
         else PlayerImmersiveArtwork()
     val immersiveLayers = immersive.layers
     val stage = options.stage
     val showsFlow = stage == PlayerStage.DEFAULT && (immersiveLayers.isEmpty() || immersive.reveal?.needsBackground == true)
-    val canDisturbFlow = showsFlow && pageExpanded && options.enhancedFlow && !options.reducedMotion
+    val canDisturbFlow = showsFlow && pageExpanded && options.enhancedFlow && !bgReducedMotion
     val flowPointer = if (canDisturbFlow && options.flowMouseDisturbance) remember { ArtworkFlowFluid() } else null
     val flowBass = canDisturbFlow && options.flowBassDisturbance
     val spectrum = rememberPlayerSpectrum(readSpectrum, onSpectrumActive, onSpectrumIdle,
-        pageExpanded = pageExpanded, detectBass = flowBass || stage.spectrumArtwork && !options.reducedMotion,
+        pageExpanded = pageExpanded, detectBass = flowBass || stage.spectrumArtwork,
         dynamicVolume = volume,
         trackKey = presentation.trackKey, playback = onPlayback)
     val flowInput = if (flowPointer == null) Modifier else Modifier.trackArtworkFlowPointer(flowPointer)
@@ -176,6 +181,7 @@ internal fun PlayerPage(presentation: LyricsPresentation, options: RenderOptions
         else Modifier.trackPlayerPointer(pointer).pointerHoverIcon(pointerIcon ?: PointerIcon.Default,
             overrideDescendants = pointerIcon != null)
     CompositionLocalProvider(LocalPlayerGlassPopups provides glassPopups, LocalBadApple provides options.badApple,
+        LocalPlayerGlassBlur provides options.effectiveGlassBlur,
         LocalPlayerIdlePointerIcon provides pointerIcon) {
         Box(modifier.fillMaxSize().badAppleOutput().then(pointerModifier).then(flowInput)) {
             BoxWithConstraints(Modifier.fillMaxSize().clipToBounds()) {
@@ -196,7 +202,7 @@ internal fun PlayerPage(presentation: LyricsPresentation, options: RenderOptions
                 // Animate only the breakpoint. Both endpoints still follow live window resizing.
                 val target = if (style.vertical) 1f else 0f
                 val portrait by animateFloatAsState(target,
-                    if (options.reducedMotion) snap() else tween(420, easing = FastOutSlowInEasing))
+                    if (uiReducedMotion) snap() else tween(420, easing = FastOutSlowInEasing))
                 val wide = if (style.vertical && portrait < 1f) style.copy(vertical = false) else style
                 val tall = if (!style.vertical && portrait > 0f) style.copy(vertical = true) else style
                 fun blend(a: Float, b: Float) = lerp(a, b, portrait)
@@ -249,7 +255,7 @@ internal fun PlayerPage(presentation: LyricsPresentation, options: RenderOptions
                     if (recordBackdrop) Modifier.playerGlassBackdrop(backdrop) else Modifier)
                     .background(Color.Black)) {
                     if (showsFlow)
-                        PlayerBackground(presentation, options.reducedMotion, options.enhancedFlow, flowPointer,
+                        PlayerBackground(presentation, bgReducedMotion, options.enhancedFlow, flowPointer,
                             spectrum.takeIf { flowBass }, themeVideo?.poster, coverPending, readPlayback)
                     if (palette != null) {
                         // Interpolate the endpoint weights with the same eased progress as the
@@ -263,11 +269,11 @@ internal fun PlayerPage(presentation: LyricsPresentation, options: RenderOptions
                             video = video, layoutSettled = settled, compactWeight = compactWeight)
                     }
                     if (stage != PlayerStage.DEFAULT) {
-                        StageArtwork(stage, presentation, coverSlot, readPlayback, options.reducedMotion, pageExpanded,
+                        StageArtwork(stage, presentation, coverSlot, readPlayback, reducedMotion = false, pageExpanded,
                             video, coverPending, spectrum, toggleLabel, toggleLyrics, exit)
                     } else if (immersiveLayers.isEmpty()) ImmersiveControlInk(ink) {
                         PlayerArtwork(presentation, coverSlot, viewportHeight = style.height, coverSize = cover.width,
-                            onPlayback = readPlayback, reducedMotion = options.reducedMotion, direction = coverDirection,
+                            onPlayback = readPlayback, reducedMotion = coverReducedMotion, direction = coverDirection,
                             toggleLabel = toggleLabel, onToggleLyrics = toggleLyrics, mix = activeMix.takeUnless { options.immersiveCover },
                             mixOverflow = (mixRight - cover.right).coerceAtLeast(0f), video = video, coverPending = coverPending,
                             sleeveExpansion = (1f - immersion) * (1f - compact), onDoubleClick = exit)
@@ -301,7 +307,7 @@ internal fun PlayerPage(presentation: LyricsPresentation, options: RenderOptions
                                     .graphicsLayer { alpha = controlsAlpha },
                                 readPlayback, onSeek, transport, readVolume, onVolume, readMode, onMode,
                                 queue = queue, spectrum = spectrum, portrait = portrait, dock = dock,
-                                info = { PlayerTrackInfo(presentation, infoSize, options.reducedMotion, coverDirection,
+                                info = { PlayerTrackInfo(presentation, infoSize, uiReducedMotion, coverDirection,
                                     subtleArtist = dock != null, menu = menu) })
                         }
                     }
@@ -314,8 +320,8 @@ internal fun PlayerPage(presentation: LyricsPresentation, options: RenderOptions
                             .width(headerWidth.dp).height(tall.smallCover.dp).zIndex(1f)
                             .graphicsLayer { alpha = headerAlpha }, contentAlignment = Alignment.CenterStart) {
                             ImmersiveControlInk(ink) {
-                                PlayerTrackInfo(presentation, tall.smallInfoSize, options.reducedMotion, coverDirection) {
-                                    PlayerHeaderTransport(presentation, menuSize, options.reducedMotion, readPlayback, transport)
+                                PlayerTrackInfo(presentation, tall.smallInfoSize, uiReducedMotion, coverDirection) {
+                                    PlayerHeaderTransport(presentation, menuSize, uiReducedMotion, readPlayback, transport)
                                     menu()
                                 }
                             }
@@ -356,8 +362,8 @@ internal fun PlayerPage(presentation: LyricsPresentation, options: RenderOptions
                     }
                 }
             }
-            if (pageExpanded && minimal) ImmersivePlayerHint(options.reducedMotion)
-            if (pageExpanded) PlayerGlassPopupHost(glassPopups, backdrop, options.reducedMotion)
+            if (pageExpanded && minimal) ImmersivePlayerHint(uiReducedMotion)
+            if (pageExpanded) PlayerGlassPopupHost(glassPopups, backdrop, popupReducedMotion)
         }
     }
 }

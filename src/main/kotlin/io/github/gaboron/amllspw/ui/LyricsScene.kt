@@ -28,7 +28,7 @@ internal fun LyricsScene(presentation: LyricsPresentation, options: RenderOption
         if (!presentation.loading) lastReady = presentation.takeIf { it.trackKey.isNotEmpty() }
     }
     var holdExpired by remember(presentation.trackKey) { mutableStateOf(false) }
-    val hold = mixHandoff && presentation.loading && !options.reducedMotion
+    val hold = mixHandoff && presentation.loading && options.effectiveLyricTransitionMotion
     LaunchedEffect(presentation.trackKey, hold) {
         if (hold) {
             delay(280)
@@ -38,7 +38,7 @@ internal fun LyricsScene(presentation: LyricsPresentation, options: RenderOption
     val displayed = if (hold && !holdExpired) lastReady ?: presentation else presentation
     val transition = updateTransition(displayed, label = "lyrics scene")
     val duration = when {
-        options.reducedMotion -> 0
+        !options.effectiveLyricTransitionMotion -> 0
         mixHandoff -> 260
         else -> 320
     }

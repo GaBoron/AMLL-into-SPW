@@ -18,6 +18,7 @@ object RegressionChecks {
     fun main(args: Array<String>) {
         verifyPluginPackage(args.single())
         verifyDiagnostics()
+        verifyMotionPreferences()
         verifyExternalSources()
         verifyOriginalPlayer()
         verifySpectrumEnvelope()

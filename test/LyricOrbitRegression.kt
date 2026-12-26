@@ -139,8 +139,9 @@ private fun verifyOrbitSurface() {
         repeat(7) { frame() }
         options.value = options.value.copy(reducedMotion = true)
         playing = true
-        val still = frame()
-        repeat(5) { check(still == frame()) { "Reduced motion did not freeze the camera" } }
+        val initial = frame()
+        val moved = (0 until 12).any { frame() != initial }
+        check(moved) { "3D orbit Easter egg should take priority over low-performance mode" }
         playing = false
         options.value = options.value.copy(orbitLyrics = false, reducedMotion = false)
         awaitInk { it == flat }

@@ -54,7 +54,7 @@ internal fun InstrumentalPoetrySurface(poem: Poem, options: RenderOptions, color
             InstrumentalHeading(options, color, headingSize, (headingSize * .42f).coerceIn(12f, 18f))
             Spacer(Modifier.height(24.dp))
             Crossfade(poem, Modifier.weight(1f).fillMaxWidth(),
-                animationSpec = tween(if (options.reducedMotion) 0 else 280), label = "poem") { current ->
+                animationSpec = tween(if (!options.effectiveLyricTransitionMotion) 0 else 280), label = "poem") { current ->
                 Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
                     val scroll = rememberScrollState()
                     Column(Modifier.widthIn(max = 520.dp).fillMaxWidth().verticalScroll(scroll)

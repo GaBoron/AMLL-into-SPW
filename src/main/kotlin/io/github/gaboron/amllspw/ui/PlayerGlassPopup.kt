@@ -112,6 +112,7 @@ internal class PlayerGlassPopups {
 internal val LocalPlayerGlassPopups = staticCompositionLocalOf<PlayerGlassPopups?> { null }
 internal val LocalPlayerGlassDark = staticCompositionLocalOf { true }
 internal val LocalPlayerGlassBackdrop = staticCompositionLocalOf<Backdrop?> { null }
+internal val LocalPlayerGlassBlur = staticCompositionLocalOf { true }
 
 internal fun Modifier.playerGlassAnchor(entry: PlayerGlassPopupEntry): Modifier = onGloballyPositioned {
     val bounds = it.boundsInWindow(clipBounds = false)
@@ -274,6 +275,21 @@ internal fun Modifier.playerGlassSurface(backdrop: Backdrop, dark: Boolean, shap
         val outline = shape().createOutline(size, layoutDirection, this)
         drawOutline(outline, Color.Black)
         drawOutline(outline, Color.White, style = Stroke(1.5.dp.toPx()))
+    }
+    if (!LocalPlayerGlassBlur.current) return graphicsLayer {
+        layer()
+        if (clipResult()) {
+            this.shape = shape()
+            clip = true
+        }
+    }.drawBehind {
+        val outline = shape().createOutline(size, layoutDirection, this)
+        drawOutline(outline,
+            if (dark) Color(0xff1e1e23).copy(alpha = .92f)
+            else Color(0xfff7f7fa).copy(alpha = .92f))
+        drawOutline(outline,
+            (if (dark) Color.White else Color.Black).copy(alpha = .14f * opacity()),
+            style = Stroke(1.dp.toPx()))
     }
     return drawBackdrop(backdrop = backdrop, shape = shape, effects = {
         blur(frost().dp.toPx())

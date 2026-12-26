@@ -102,15 +102,15 @@
       ]
     },
     {
-      "title": "动态效果",
+      "title": "动效和性能",
       "config": "amll.json",
       "preferences": [
         {
-          "type": "switch", "key": "reduced_motion", "title": "减少动态效果", "default_value": false,
-          "summary": "关闭模糊、发光、缩放和弹簧动画，保留歌词高亮。"
+          "type": "switch", "key": "reduced_motion", "title": "低性能模式", "default_value": false,
+          "summary": "统一关闭下方各项动效、模糊、发光、流动背景、动态封面播放和液态玻璃实时模糊，降低 CPU 与 GPU 占用，仅保留歌词高亮与静态界面。彩蛋功能优先级高于本组设置。"
         },
         {
-          "type": "switch", "key": "blur", "title": "模糊非活动歌词", "default_value": true,
+          "type": "switch", "key": "blur", "title": "非活动歌词模糊", "default_value": true,
           "summary": "模糊未唱到或已唱过的歌词；手动浏览时保持清晰。"
         },
         {
@@ -124,6 +124,30 @@
         {
           "type": "switch", "key": "spring", "title": "弹簧滚动与错落动画", "default_value": true,
           "summary": "控制歌词滚动、错落移动，以及翻译、音译和底栏展开／收起的弹簧效果。"
+        },
+        {
+          "type": "switch", "key": "lyric_transition_motion", "title": "歌词切换与间奏动效", "default_value": true,
+          "summary": "控制切歌与开关翻译／音译时的歌词淡入淡出、间奏呼吸动画和纯音乐诗词过渡。"
+        },
+        {
+          "type": "switch", "key": "background_motion", "title": "背景流动动效", "default_value": true,
+          "summary": "控制流动背景的持续流动、切歌色彩渐变，以及流动增强中的鼠标与低频鼓点扰动；关闭后背景静态显示。"
+        },
+        {
+          "type": "switch", "key": "cover_motion", "title": "封面与混音动效", "default_value": true,
+          "summary": "控制常规封面切歌滑动、暂停露出黑胶、混音切歌、沉浸式封面过渡和动态封面播放（关闭时仅显示首帧）。"
+        },
+        {
+          "type": "switch", "key": "player_ui_motion", "title": "播放页与控件动效", "default_value": true,
+          "summary": "控制播放页展开／收起、横竖屏与沉浸布局过渡，以及进度条、音量条、时间滚轮、切歌按钮和曲目信息的过渡动画。"
+        },
+        {
+          "type": "switch", "key": "popup_motion", "title": "弹层与列表动效", "default_value": true,
+          "summary": "控制更多菜单、播放列表、歌词菜单及扩展面板的弹出形变、按压反馈、子菜单和列表切换动画。"
+        },
+        {
+          "type": "switch", "key": "glass_blur", "title": "液态玻璃实时模糊与折射", "default_value": true,
+          "summary": "为菜单、播放列表等液态玻璃弹层启用实时背景模糊与折射；关闭后改为轻量半透明底色，降低弹层打开时的 GPU 占用。"
         }
       ]
     },
@@ -180,7 +204,7 @@
           "entries": ["默认（恢复原设置）", "原生 AMLL", "暮金唱片 · 黑胶唱机", "橘色磁带 · 双轴卡座", "霓虹引力 · 环形频谱", "银幕特写 · 全屏海报", "星轨仪 · 天文钟", "声场漫画 · 角色对话", "雨港夜航 · 玻璃雨幕", "晴光彩胶 · 浅色唱片", "冰蓝棱镜 · 碎晶频谱", "斜光脉冲 · 三角频谱"],
           "entry_values": ["default", "original", "vinyl", "tape", "neon", "poster", "orrery", "comic", "harbor", "sunlit", "prism", "vector"],
           "default_value": "default",
-          "summary": "原生 AMLL 使用上游风格的整页播放器；其余样式有专属封面、背景和歌词效果。选择后自动启用重构播放页，Bad Apple 可叠加。"
+          "summary": "原生 AMLL 使用上游风格的整页播放器；其余样式有专属封面、背景和歌词效果。选择后自动启用重构播放页，并优先于「低性能模式」与动效开关，Bad Apple 可叠加。"
         },
         {
           "type": "switch", "key": "dynamic_loudness", "title": "动态调节响度", "default_value": false,
@@ -192,11 +216,11 @@
         },
         {
           "type": "switch", "key": "rainbow_lyrics", "title": "彩虹歌词", "default_value": false,
-          "summary": "播放时，彩虹沿歌词、翻译和注音流动。优先于「彩色歌词」和「减少动态效果」，关闭后恢复原配色。"
+          "summary": "播放时，彩虹沿歌词、翻译和注音流动。优先于「彩色歌词」和「低性能模式」，关闭后恢复原配色。"
         },
         {
           "type": "switch", "key": "orbit_lyrics", "title": "3D 歌词", "default_value": false,
-          "summary": "歌词沿螺旋向你转来，唱到的字翻转放大，在身后留下巨幅轮廓。手动滚动时视角收平，开启「减少动态效果」时保留静态透视。"
+          "summary": "歌词沿螺旋向你转来，唱到的字翻转放大，在身后留下巨幅轮廓。手动滚动时视角收平；优先于「低性能模式」与动效开关。"
         },
         {
           "type": "switch", "key": "bright_hdr_lyrics", "title": "超亮 HDR 歌词", "default_value": false,

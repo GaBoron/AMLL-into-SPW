@@ -75,7 +75,7 @@ internal class LyricLinePainter(private val measurer: TextMeasurer) : AutoClosea
             if (options.badApple && highlight > 0f)
                 paintSungSweep(layout, positionMs, Color.White.copy(alpha = highlight.coerceAtMost(1f)), underline = true)
             val mainInk = if (highlight > 0f && stageInk)
-                paintStageLyric(options.stage, layout, positionMs, highlight, color, options.reducedMotion)
+                paintStageLyric(options.stage, layout, positionMs, highlight, color, still = false)
             else color
             if ((!layout.line.hasWordTiming && flight == null) || highlight <= .001f) {
                 with(words) { paintBloom(layout, highlight, options, glowColor) }

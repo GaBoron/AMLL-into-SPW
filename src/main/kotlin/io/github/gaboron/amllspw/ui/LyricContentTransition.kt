@@ -136,8 +136,8 @@ private class ContentVisibility(visible: Boolean) {
             returning = false
             spring.configure(LYRIC_CONTENT_SPRING_STIFFNESS, criticalDamping * LYRIC_CONTENT_SPRING_DAMPING_RATIO)
         }
-        fade.update(visible, dt, options.reducedMotion)
-        if (options.reducedMotion || !options.spring) {
+        fade.update(visible, dt, !options.effectiveLyricTransitionMotion)
+        if (!options.effectiveSpring) {
             returning = false
             spring.configure(LYRIC_CONTENT_SPRING_STIFFNESS, criticalDamping * LYRIC_CONTENT_SPRING_DAMPING_RATIO)
             spring.snap(fade.value)
@@ -166,7 +166,7 @@ internal fun LyricContentVisibility(visible: Boolean, options: RenderOptions, co
     val currentOptions by rememberUpdatedState(options)
     var expansion by remember { mutableFloatStateOf(motion.expansion) }
     var opacity by remember { mutableFloatStateOf(motion.opacity) }
-    LaunchedEffect(visible, options.spring, options.reducedMotion) {
+    LaunchedEffect(visible, options.effectiveSpring, options.effectiveLyricTransitionMotion) {
         motion.update(visible, 0f, currentOptions)
         expansion = motion.expansion
         opacity = motion.opacity

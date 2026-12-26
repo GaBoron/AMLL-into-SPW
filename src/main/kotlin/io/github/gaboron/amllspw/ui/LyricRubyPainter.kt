@@ -28,7 +28,7 @@ internal class LyricRubyPainter : AutoCloseable {
         updateTint(tint)
         for (run in layout.rubyRuns) {
             val progress = if (layout.line.hasWordTiming) run.motion.progress(timeMs) else 1f
-            val lift = if (options.scale && !options.reducedMotion)
+            val lift = if (options.effectiveScale)
                 run.motion.floatLift(timeMs) * layout.emPx * highlight else 0f
             translate(top = -lift) {
                 val texture = atlas.get(run.text, layout.emPx * .5f, this)

@@ -381,13 +381,13 @@ internal class NativePlayerContent(val target: NativePlayerTarget,
             // A visible mini player can preload the poster for the next expansion.
             val cover = rememberCoverPreview(presentation.trackKey,
                 presentation.animatedCover.takeIf { options.animatedCover }, expanded, visible)
-            val incoming = rememberMixCover(mix?.takeIf { session == null && options.animatedCover && !options.reducedMotion }, visible)
+            val incoming = rememberMixCover(mix?.takeIf { session == null && options.animatedCover && options.effectiveCoverMotion }, visible)
             val mounted = windowPlayer?.takeIf { it.sheet === state }
             val ordinaryVisibility = rememberPlayerLyricVisibility(presentation, ordinary)
             val lyricVisibility = if (session == null) ordinaryVisibility else
                 rememberPlayerLyricVisibility(presentation, options)
             // The window fade would blend the finished binary page back into the host UI.
-            WindowPlayerPage(expanded, options.reducedMotion || options.badApple, window.containerSize, mounted != null,
+            WindowPlayerPage(expanded, !options.effectivePlayerUiMotion || options.badApple, window.containerSize, mounted != null,
                 onMount = { windowPlayer = MountedPlayer(state, window) },
                 onUnmount = { if (windowPlayer?.sheet === state) windowPlayer = null },
                 windowVisible = visible,
@@ -511,7 +511,7 @@ internal class NativePlayerContent(val target: NativePlayerTarget,
                 if (options.original != null) OriginalMenu(size, options.original, lyricVisibility, enableImmersive, runtime::showOriginal)
                 else key(presentation.trackKey) {
                     NativePlayerPopup("更多", "icon_more", size, size * .72f, presentation.trackKey.isNotBlank(),
-                        options.reducedMotion, width = 280.dp, hasSubmenus = true) { state ->
+                        !options.effectivePopupMotion, width = 280.dp, hasSubmenus = true) { state ->
                         if (menu != null) menu.Content(!presentation.externalPlayback, enableImmersive, state::dismiss)
                         else NativeGlassMenu({ immersivePlayerItem(enableImmersive) }, state::dismiss)
                     }
@@ -520,13 +520,13 @@ internal class NativePlayerContent(val target: NativePlayerTarget,
             queue = { side, iconSize ->
                 val localQueue = queue
                 if (presentation.externalPlayback) NativePlayerPopup("播放列表", "queue", side, iconSize,
-                    runtime.hasExternalQueue(presentation.trackKey), options.reducedMotion,
+                    runtime.hasExternalQueue(presentation.trackKey), !options.effectivePopupMotion,
                     width = 480.dp, pinOpeningGlyph = true) {
-                    ExternalQueueContent(runtime, presentation.trackKey, options.reducedMotion)
+                    ExternalQueueContent(runtime, presentation.trackKey, !options.effectivePopupMotion)
                 }
                 else if (localQueue != null) NativePlayerPopup("播放列表", "queue", side, iconSize,
-                    !presentation.externalPlayback, options.reducedMotion, width = 480.dp, pinOpeningGlyph = true) {
-                    NativeQueueContent(localQueue, runtime, options.reducedMotion)
+                    !presentation.externalPlayback, !options.effectivePopupMotion, width = 480.dp, pinOpeningGlyph = true) {
+                    NativeQueueContent(localQueue, runtime, !options.effectivePopupMotion)
                 }
                 else PlayerMediaButton("播放列表", "queue", side, iconSize, enabled = false) {}
             },
@@ -534,7 +534,7 @@ internal class NativePlayerContent(val target: NativePlayerTarget,
                 val localTrack = presentation.trackKey.takeIf { !presentation.externalPlayback }.orEmpty()
                 val context = PlayerExtensionClient.Context(localTrack.substringBeforeLast('|', ""),
                     localTrack.substringAfterLast('|', ""))
-                PlayerExtensionButtons(extensions, size, context, options.reducedMotion)
+                PlayerExtensionButtons(extensions, size, context, !options.effectivePopupMotion)
             },
             lyrics = { NativeLyricsContent(runtime, Modifier.fillMaxSize(), true, options) })
     }

@@ -35,9 +35,10 @@ internal class WordHighlightPainter : AutoCloseable {
         unsungColor: Color = color) {
         val imagePaint = sung.tinted(color)
         val basePaint = if (unsungColor == color) imagePaint else unsung.tinted(unsungColor)
-        val drawGlow = options.glow && !options.reducedMotion && highlight > .001f
+        val drawGlow = options.effectiveGlow && highlight > .001f
         if (drawGlow || options.advancedShading) glowMask.tinted(glowColor)
-        val frame = layout.animation.frame(timeMs, includeTransforms = !options.reducedMotion)
+        val needsTransforms = options.effectiveScale || drawGlow
+        val frame = layout.animation.frame(timeMs, includeTransforms = needsTransforms)
         val progress = frame.progress(region.wordIndex)
         val texture = atlas.get(layout, this)
         // Even short emphasized notes must retain a stronger peak than their resting halo.
@@ -47,10 +48,10 @@ internal class WordHighlightPainter : AutoCloseable {
         }
         for (glyph in region.glyphs) {
             val rect = glyph.bounds
-            val animation = if (options.reducedMotion) WordAnimation.Transform() else
-                frame.transform(region.wordIndex, glyph.character)
-            val lift = if (options.scale) animation.liftEm * layout.emPx * highlight else 0f
-            val scale = if (options.scale) 1f + (animation.scale - 1f) * highlight else 1f
+            val animation = if (needsTransforms) frame.transform(region.wordIndex, glyph.character) else
+                WordAnimation.Transform()
+            val lift = if (options.effectiveScale) animation.liftEm * layout.emPx * highlight else 0f
+            val scale = if (options.effectiveScale) 1f + (animation.scale - 1f) * highlight else 1f
             val part = region.rects.getOrNull(glyph.part) ?: continue
             val edge = progress * region.totalWidth - region.partOffsets[glyph.part]
             val edgeX = if (region.rightToLeft) part.right - edge else part.left + edge
@@ -65,7 +66,7 @@ internal class WordHighlightPainter : AutoCloseable {
                 val projected = flight?.get(glyph)
                 if (projected != null) transform(projected)
                 else {
-                    translate(if (options.scale) animation.shiftXEm * layout.emPx * highlight else 0f, -lift)
+                    translate(if (options.effectiveScale) animation.shiftXEm * layout.emPx * highlight else 0f, -lift)
                     scale(scale, scale, Offset(rect.center.x, rect.bottom))
                 }
             }) {
@@ -125,7 +126,7 @@ internal class WordHighlightPainter : AutoCloseable {
 
     fun DrawScope.paintBloom(layout: LineLayout, highlight: Float, options: RenderOptions, color: Color) {
         val shading = options.advancedShading
-        val bloom = options.usesColoredInk && options.glow && !options.reducedMotion
+        val bloom = options.usesColoredInk && options.effectiveGlow
         if ((!shading && !bloom) || highlight <= .001f) return
         glowMask.tinted(color)
         val texture = atlas.get(layout, this)
