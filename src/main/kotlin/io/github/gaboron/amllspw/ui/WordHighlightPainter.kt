@@ -37,6 +37,9 @@ internal class WordHighlightPainter : AutoCloseable {
         val basePaint = if (unsungColor == color) imagePaint else unsung.tinted(unsungColor)
         val drawGlow = options.effectiveGlow && highlight > .001f
         if (drawGlow || options.advancedShading) glowMask.tinted(glowColor)
+        // Glass draws its own waiting and sung ink in the backdrop mask.
+        // Only the optional halo needs this second pass.
+        if (options.frostedFill && !drawGlow && !options.advancedShading) return
         val needsTransforms = options.effectiveScale || drawGlow
         val frame = layout.animation.frame(timeMs, includeTransforms = needsTransforms)
         val progress = frame.progress(region.wordIndex)
@@ -99,8 +102,11 @@ internal class WordHighlightPainter : AutoCloseable {
                             options.usesColoredInk, options.advancedShading)
                     }
                 }
-                basePaint.alpha = (unsungOpacity * opacity * 255).roundToInt()
-                native.drawImageRect(texture.image, source, target, SamplingMode.LINEAR, basePaint, true)
+                if (options.frostedFill) return@withTransform
+                if (unsungOpacity > 0f) {
+                    basePaint.alpha = (unsungOpacity * opacity * 255).roundToInt()
+                    native.drawImageRect(texture.image, source, target, SamplingMode.LINEAR, basePaint, true)
+                }
                 if (progress > 0 && highlight > 0) {
                     imagePaint.alpha = (highlight * opacity * 255).roundToInt()
                     val fullyLit = if (region.rightToLeft) edgeX + fadeWidth / 2 <= rect.left else edgeX - fadeWidth / 2 >= rect.right
