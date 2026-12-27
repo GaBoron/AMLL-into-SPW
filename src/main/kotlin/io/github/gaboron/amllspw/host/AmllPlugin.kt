@@ -1,6 +1,8 @@
 package io.github.gaboron.amllspw.host
 
 import io.github.gaboron.spwhooks.HookPointCache
+import io.github.gaboron.spwhooks.HostArchiveScan
+import io.github.gaboron.spwhooks.audio.MixTargets
 import io.github.gaboron.spwhooks.lyrics.NativeLyricsTarget
 import io.github.gaboron.spwhooks.compose.NativePlayerTarget
 
@@ -49,7 +51,17 @@ class AmllPlugin(context: PluginContext) : SpwPlugin(context) {
         val config = WorkshopApi.manager.createConfigManager()
         AmllPreferences.configureLog(config.getConfig(AmllPreferences.FILE))
         val hookCache = HookPointCache.forPlugin(pluginContext.pluginId)
-        val target = NativeLyricsTarget.discover(cache = hookCache)
+        val loader = WorkshopApi::class.java.classLoader
+        val hostArchive = NativeLyricsTarget.hostArchive(WorkshopApi::class.java)
+        val mixArchive = runCatching { MixTargets.archive(loader) }.getOrNull()
+        val scan = HostArchiveScan.create(hostArchive, hookCache)
+        val lyricsKey = scan.add(NativeLyricsTarget.scanTarget())
+        val playerKey = scan.add(NativePlayerTarget.scanTarget())
+        val mixKey = if (mixArchive != null && HostArchiveScan.sameArchive(hostArchive, mixArchive)) {
+            scan.add(MixTargets.scanTarget(loader))
+        } else null
+        val scanResults = scan.execute()
+        val target = scanResults.getOrThrow(lyricsKey)
         AmllLog.detail { "已定位原生歌词入口" }
         val created = AmllRuntime(pluginContext.pluginId, AmllPreferences(config))
         try {
@@ -60,9 +72,27 @@ class AmllPlugin(context: PluginContext) : SpwPlugin(context) {
                 }
             }
             runCatching {
-                val mix = NativeMixHooks()
-                mixHandle = mix
-                mix.install(created)
+                val mixCachedBefore = mixKey?.let { scanResults.wasCached(it) } ?: false
+                val mixHost = mixArchive ?: MixTargets.archive(loader)
+                try {
+                    val resolvedMix = if (mixKey != null) {
+                        scanResults.getOrThrow(mixKey)
+                    } else {
+                        MixTargets.resolve(mixHost, loader, hookCache)
+                    }
+                    val mix = NativeMixHooks.fromResolved(resolvedMix)
+                    mixHandle = mix
+                    mix.install(created)
+                } catch (error: Throwable) {
+                    if (!mixCachedBefore) throw error
+                    val failed = mixHandle
+                    mixHandle = null
+                    failed?.close()
+                    hookCache.invalidate(MixTargets.POINT_ID)
+                    val mix = NativeMixHooks.fromResolved(MixTargets.resolve(mixHost, loader, hookCache))
+                    mixHandle = mix
+                    mix.install(created)
+                }
                 AmllLog.detail { "混音监听已挂载" }
             }.onFailure {
                 val failed = mixHandle
@@ -76,12 +106,9 @@ class AmllPlugin(context: PluginContext) : SpwPlugin(context) {
                 AmllLog.warn("宿主混音动画不可用", it)
             }
             runCatching {
-                val hostArchive = NativeLyricsTarget.hostArchive(WorkshopApi::class.java)
-                val cachedBefore = hookCache.identityOf(hostArchive.toPath())?.let {
-                    hookCache.read(it, NativePlayerTarget.POINT_ID, NativePlayerTarget.CACHE_CODEC) != null
-                } ?: false
+                val cachedBefore = scanResults.wasCached(playerKey)
                 try {
-                    val player = NativePlayerContent(NativePlayerTarget.discover(hostArchive, hookCache))
+                    val player = NativePlayerContent(scanResults.getOrThrow(playerKey))
                     playerHandle = player
                     player.install(created)
                 } catch (error: Throwable) {

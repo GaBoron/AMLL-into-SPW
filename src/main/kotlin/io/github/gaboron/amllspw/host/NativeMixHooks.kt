@@ -11,13 +11,20 @@ import java.lang.reflect.Method
 
 /** Pisces uses separate mixer callbacks for starting, presenting and completing an overlap. */
 @OptIn(UnstableSpwWorkshopApi::class)
-internal class NativeMixHooks(
-    loader: ClassLoader = WorkshopApi::class.java.classLoader,
-    host: File = MixTargets.archive(loader),
+internal class NativeMixHooks private constructor(
+    resolved: MixTargets.ResolvedMix,
 ) : AutoCloseable {
+    constructor(
+        loader: ClassLoader = WorkshopApi::class.java.classLoader,
+        host: File = MixTargets.archive(loader),
+    ) : this(MixTargets.resolve(host, loader))
+
+    companion object {
+        fun fromResolved(resolved: MixTargets.ResolvedMix): NativeMixHooks = NativeMixHooks(resolved)
+    }
+
     private val handles = mutableListOf<AutoCloseable>()
 
-    private val resolved = MixTargets.resolve(host, loader)
     private val controller = resolved.controller
     private val preparedOutgoing = resolved.preparedOutgoing
     private val preparedIncoming = resolved.preparedIncoming
