@@ -5,9 +5,11 @@ import io.github.gaboron.amllspw.host.SpwLyricsClient
 import io.github.gaboron.amllspw.host.SpwLyricsLine
 import io.github.gaboron.amllspw.host.SpwLyricsSnapshot
 import io.github.gaboron.amllspw.host.applySpwLyricsLineTypes
+import io.github.gaboron.amllspw.host.resolveLyricsLoading
 import io.github.gaboron.amllspw.host.resolveSpwLyricsDocument
 import io.github.gaboron.amllspw.interop.TrackIdentity
 import io.github.gaboron.amllspw.lyrics.*
+import io.github.gaboron.amllspw.ui.LyricsPresentation
 import javax.management.MBeanServerFactory
 import javax.management.StandardMBean
 import javax.management.openmbean.ArrayType
@@ -200,10 +202,61 @@ private fun verifySpwLyricsApiResolution() {
     check(splLine.background)
     check(splLine.agent == "v2")
 
+    val emptyCompleted = SpwLyricsSnapshot(0L, emptyList(), status = "empty", updating = false, format = "empty")
+    val emptyUpdating = emptyCompleted.copy(updating = true)
     val emptyResolved = checkNotNull(
-        resolveSpwLyricsDocument(SpwLyricsSnapshot(0L, emptyList(), status = "empty", format = "empty"), 10_000L, TtmlReader()::read, LyricEngine::fromSpl)
+        resolveSpwLyricsDocument(emptyCompleted, 10_000L, TtmlReader()::read, LyricEngine::fromSpl)
     )
     check(emptyResolved.document.lines.isEmpty() && emptyResolved.offsetMs == 0L)
+    check(emptyCompleted.version != emptyUpdating.version)
+
+    val completedLoading = resolveLyricsLoading(
+        followsHost = false,
+        document = emptyResolved.document,
+        currentLoading = true,
+        hostUpdated = false,
+        spwSnapshot = emptyCompleted,
+        fromSpwLyrics = true,
+    )
+    check(!completedLoading) { "Completed SPW Lyrics empty state must clear loading without a host callback" }
+    check(
+        LyricsPresentation(trackKey = "track-1|/music/song.flac", document = emptyResolved.document, loading = completedLoading)
+            .isInstrumental
+    )
+    check(
+        resolveLyricsLoading(
+            followsHost = false,
+            document = emptyResolved.document,
+            currentLoading = true,
+            hostUpdated = true,
+            spwSnapshot = emptyUpdating,
+            fromSpwLyrics = true,
+        )
+    ) { "In-progress SPW Lyrics empty state should remain loading until updating finishes" }
+    check(
+        resolveLyricsLoading(
+            followsHost = false,
+            document = LyricDocument.EMPTY,
+            currentLoading = true,
+            hostUpdated = false,
+        )
+    )
+    check(
+        !resolveLyricsLoading(
+            followsHost = false,
+            document = LyricDocument.EMPTY,
+            currentLoading = true,
+            hostUpdated = true,
+        )
+    )
+    check(
+        !resolveLyricsLoading(
+            followsHost = true,
+            document = LyricDocument.EMPTY,
+            currentLoading = true,
+            hostUpdated = false,
+        )
+    )
 
     for (fallbackStatus in listOf("loading", "following_host", "unavailable")) {
         check(

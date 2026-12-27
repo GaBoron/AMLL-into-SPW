@@ -641,14 +641,26 @@ internal class AmllRuntime(val pluginId: String, val preferences: AmllPreference
             languages,
             furigana = options.japaneseRubyMode.showFurigana,
         )
+        val fromSpwLyrics = spwResult != null && native === spwResult.document
         val offset = remoteLyrics?.offsetMs
-            ?: if (spwResult != null && native === spwResult.document) spwResult.offsetMs
+            ?: if (fromSpwLyrics) spwResult.offsetMs
             else if (native != null && native === received?.document) received.offsetMs
             else 0L
         if (!closed && currentIdentity()?.matches(identityFor(media)) == true) {
-            val next = current.copy(document = document, authoredDocument = classified, offsetMs = offset,
+            val next = current.copy(
+                document = document,
+                authoredDocument = classified,
+                offsetMs = offset,
                 footer = footerInbox.current(playbackIdentityFor(media)),
-                loading = !followsHost && document.lines.isEmpty() && current.loading && !hostUpdated)
+                loading = resolveLyricsLoading(
+                    followsHost = followsHost,
+                    document = document,
+                    currentLoading = current.loading,
+                    hostUpdated = hostUpdated,
+                    spwSnapshot = spwSnapshot,
+                    fromSpwLyrics = fromSpwLyrics,
+                ),
+            )
             AmllLog.detail { "更新歌词 source=${document.source} lines=${document.lines.size} loading=${next.loading}" }
             AmllLog.debug { "歌词处理 offsetMs=$offset hostUpdated=$hostUpdated elapsedMs=${(System.nanoTime() - started) / 1_000_000}" }
             publishLyrics(next.copy(poem = if (next.isInstrumental) poems.forTrack(key) else null))
@@ -722,4 +734,22 @@ internal class AmllRuntime(val pluginId: String, val preferences: AmllPreference
             externalArtwork, covers, poems,
             AutoCloseable { inbox.close() }, footerInbox, coverInbox, preferences)
     }
+}
+
+/**
+ * Determines whether lyrics should remain in the loading state after refreshing a document.
+ * An explicit completed `empty` snapshot from SPW Lyrics (`updating == false`) clears loading
+ * immediately even when no subsequent host callback arrives, allowing instrumental mode and poems.
+ */
+internal fun resolveLyricsLoading(
+    followsHost: Boolean,
+    document: LyricDocument,
+    currentLoading: Boolean,
+    hostUpdated: Boolean,
+    spwSnapshot: SpwLyricsSnapshot? = null,
+    fromSpwLyrics: Boolean = false,
+): Boolean {
+    if (document.lines.isNotEmpty() || !currentLoading || followsHost) return false
+    if (fromSpwLyrics) return spwSnapshot?.updating == true
+    return !hostUpdated
 }

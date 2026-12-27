@@ -27,6 +27,7 @@ internal data class SpwLyricsVersion(
     val trackRevision: Long,
     val revision: Long,
     val status: String,
+    val updating: Boolean = false,
 )
 
 internal data class SpwLyricsSnapshot(
@@ -44,7 +45,7 @@ internal data class SpwLyricsSnapshot(
     val ttml: String = "",
     val spl: String = "",
 ) {
-    val version: SpwLyricsVersion get() = SpwLyricsVersion(sessionId, trackRevision, revision, status)
+    val version: SpwLyricsVersion get() = SpwLyricsVersion(sessionId, trackRevision, revision, status, updating)
 }
 
 internal data class SpwLyricsResult(
@@ -97,6 +98,7 @@ internal class SpwLyricsClient(
             trackRevision = data.number("trackRevision"),
             revision = data.number("revision"),
             status = data.text("status"),
+            updating = data.flag("updating"),
         )
     }.onFailure {
         AmllLog.debug { "SPW Lyrics 版本读取失败 type=${it.javaClass.simpleName}" }
