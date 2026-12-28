@@ -1,4 +1,4 @@
-<p align="center"><img src="site/assets/logo.svg" width="128" height="128" alt=""></p>
+<p align="center"><img src="site/assets/logo.svg" width="128" height="128" alt="AMLL into SPW"></p>
 
 <h1 align="center">AMLL into SPW</h1>
 
@@ -8,66 +8,61 @@
 
 <p align="center"><a href="https://gaboron.github.io/AMLL-into-SPW/"><img src="docs/badges/website.svg" alt="项目网站"></a> <a href="https://github.com/GaBoron/AMLL-into-SPW/releases/tag/v1.4.1"><img src="docs/badges/release.svg" alt="v1.4.1"></a> <a href="#安装与使用"><img src="docs/badges/spw-120.svg" alt="SPW 1.20.0"></a> <img src="docs/badges/windows-linux.svg" alt="Windows / Linux"> <a href="docs/功能说明.md"><img src="docs/badges/features.svg" alt="功能说明"></a> <a href="examples/README.md"><img src="docs/badges/sample.svg" alt="API 示例"></a> <a href="https://github.com/GaBoron/AMLL-into-SPW/issues"><img src="docs/badges/issues.svg" alt="问题反馈"></a> <a href="https://afdian.com/a/gaboron"><img src="docs/badges/sponsor.svg" alt="赞助支持"></a> <a href="LICENSE"><img src="docs/badges/agpl.svg" alt="AGPL-3.0-only"></a></p>
 
-进入 SPW 播放界面即可使用，歌词和播放控制都留在原来的页面中。
+AMLL into SPW 是 Salt Player for Windows（SPW）的歌词与播放页插件。可直接替换原生播放页的歌词区域，也可启用整页重构，使用 AMLL 风格的封面、歌词与播放控件。它不负责联网搜词；搭配 [SPW Lyrics](https://github.com/GaBoron/SPW-Lyrics) 可取得结构化歌词和有效偏移。
 
 ## 效果预览
 
 | 逐字动态歌词 | 沉浸式封面与混音切歌 |
-| --- | --- |
+| :--- | :--- |
 | [![播放页中的歌词随时间逐字亮起并滚动](site/assets/readme/hero.gif)](site/assets/demos/hero.mp4) | [![混音时背景先变化，下一首的封面与歌词配色随后接入](site/assets/readme/immersive.gif)](site/assets/demos/immersive.mp4) |
 
 ## 功能亮点
 
 | 功能 | 说明 |
-| --- | --- |
-| 动态歌词 | 逐字渐变高亮、浮动、长音发光、平滑滚动和过渡效果 |
-| 多声部 | 左右对唱、同时演唱、自动展开的背景人声 |
-| 翻译与注音 | 翻译和音译／注音可独立开关，支持日语、韩语逐字罗马注音和粤语逐字粤拼 |
-| 交互浏览 | 点击歌词跳转；鼠标与键盘浏览后自动恢复跟随 |
-| 外观与性能 | 选择本机字体、调整字重与字号、使用封面颜色，或启用低性能模式与细分动效开关 |
-| 重构播放页 | 可选的 AMLL Player 风格整页排版，支持沉浸式封面和自适应歌词区 |
-| 纯音乐模式 | 离线展示诗词 |
-| 底栏信息 | 显示元数据、歌词来源与其他插件提供的信息 |
+| :--- | :--- |
+| 动态歌词 | 逐字高亮、浮动、长音发光、弹簧滚动、间奏动效和对唱、背景人声 |
+| 翻译与注音 | 独立的翻译、音译开关；日语罗马音和振假名、粤拼、韩语注音 |
+| 歌词交互 | 点击跳转、手动浏览、A/B 歌词循环、复制文字和分享图片 |
+| 外观与性能 | 本机字体、封面配色、高级着色、Windows HDR 歌词与细分动效开关 |
+| 重构播放页 | 横竖屏自适应布局、沉浸播放页、动态封面、流动背景、播放控制与队列 |
+| 原生 AMLL 与彩蛋 | 原生 AMLL 风格及多种独立播放样式、彩虹歌词等实验视觉效果 |
+| 纯音乐与底栏 | 离线诗词、歌词来源及其他插件提供的补充信息 |
+| 插件互通 | TTML、底栏信息、动态封面、播放页面板与频谱扩展 |
 
-预览中的左右分栏和沉浸式封面可在「重构播放页」设置中开启。逐字高亮需要歌词包含逐字时间轴。
-
-操作方式、歌词来源优先级及自动注音的适用范围，见 [功能说明](docs/功能说明.md)。
+逐字高亮需要原歌词包含逐字时间轴。详见 [功能与设置](docs/功能说明.md)。
 
 ## 安装与使用
 
-**要求：SPW 1.20.0 / Workshop API 0.1.0-dev24**
+1. 从 [GitHub Releases](https://github.com/GaBoron/AMLL-into-SPW/releases/latest) 下载 `.spmod`，在 SPW 插件管理中导入。
+2. 授予「修改宿主类 / 界面」和「读取曲库」权限，启用插件。
+3. 打开 SPW 播放页即可查看歌词。若想使用整页 AMLL 风格，在插件设置中打开「重构播放页」。
 
-1. 从 [GitHub Releases](https://github.com/GaBoron/AMLL-into-SPW/releases/latest) 下载 `.spmod`，通过 SPW 的插件安装功能导入。
-2. 授予“修改宿主类 / 界面”和“读取曲库”权限后启用插件。
-3. 进入 SPW 播放界面即可查看歌词，并可在插件设置中调整显示效果。
+正式发行包的基础要求为 SPW 1.20.0 / Workshop API 0.1.0-dev24，包含 Windows x64、Linux x64 的 Rust 核心。宿主升级与源码分支的兼容性说明见 [安装、更新与兼容性](docs/installation.md)。
 
-停用插件后会恢复 SPW 原有歌词界面，并关闭相关接口、清理外部信息。
+## 文档
 
-正式版插件包内含 Windows x64 和 Linux x64 的 Rust 核心，两个平台使用同一个安装包，无需安装 Rust。
-
-从源码构建需要 JDK 25、稳定版 Rust（含 Cargo）和本机 C/C++ 构建工具。Windows 使用 MSVC 工具链。运行 `./gradlew plugin`（Windows 使用 `gradlew.bat plugin`）生成当前平台的 `build/libs/*.spmod`。运行 `./gradlew regressionTest` 可执行 Rust 测试和 JVM 离屏回归。
-
-在 Windows x64 上构建双平台包时，先安装 Zig，运行 `rustup target add x86_64-unknown-linux-gnu` 和 `cargo install cargo-zigbuild --locked`，再运行 `gradlew.bat plugin -PbundleLinuxX64`。使用发行版源码压缩包时，另需按[第三方声明](THIRD_PARTY_NOTICES.md)放回两个平台的 FFmpeg 文件。
-
-### 隐私说明
-
-[隐私条款](docs/privacy.md)说明播放与歌词、插件互通、外部封面请求、剪贴板和诊断日志如何处理信息。
+| 主题 | 文档 |
+| :--- | :--- |
+| 使用 | [安装、更新与兼容性](docs/installation.md) · [功能与设置](docs/功能说明.md) |
+| 支持 | [故障排查](docs/troubleshooting.md) · [隐私条款](docs/privacy.md) |
+| 开发 | [开发指南](docs/development.md) · [文档中心](docs/README.md) · [API 接入示例](examples/README.md) |
 
 ## 与其他插件互通
 
-第一次接入？从[Java 示例与运行指南](examples/README.md)开始，先在终端试用面板和频谱，再选择需要的接口。
+公开协议采用同一 JVM 内的 JMX 接口，插件间无需共享 AMLL 的内部实现。TTML v1、底栏信息 v1、播放页宿主检测 v2、面板及频谱 v1 自 v1.0.0 起为稳定公开协议。
 
-从 v1.0.0 起，下列文档定义的协议属于稳定公开接口，包括 TTML 接入 v1、底部信息栏 v1、重构播放页宿主检测 v2，以及面板和频谱扩展 v1。
+- [原始 TTML 接口](docs/TTML互通.md)：提交原始歌词、声部、翻译和注音。
+- [底部信息栏接口](docs/底部信息栏接口.md)：提供歌词来源、作者或其他 key/value 信息。
+- [动态封面接口](docs/动态封面接口.md)：提供当前歌曲的本地封面视频。
+- [重构播放页扩展接口](docs/播放页扩展接口.md)：检测播放页、注册面板和频谱数据。
 
-- **[原始 TTML 接口](docs/TTML互通.md)**：可接收完整歌词及声部、翻译、注音等信息；其他歌词插件也能接入。
-- **[底部信息栏接口](docs/底部信息栏接口.md)**：其他插件可提供歌曲匹配、作者等 key/value 信息，无需提交 TTML。
-- **[动态封面接口](docs/动态封面接口.md)** 供插件为当前歌曲提供本地封面视频。
-- **[重构播放页扩展接口](docs/播放页扩展接口.md)** 供插件提供右下角入口、通用面板和频谱数据。
+首次接入建议从 [Java 示例与运行指南](examples/README.md) 开始。
 
 ## 相关项目与许可
 
 - [Salt Player for Windows](https://github.com/Moriafly/SPW)：目标播放器。
 - [SPW Workshop API](https://github.com/Moriafly/spw-workshop-api)：插件与原生界面接入接口。
+- [SPW Hook Helper](https://github.com/GaBoron/SPW-Hook-Helper)：宿主内部点位解析与兼容层。
 - [Apple Music-like Lyrics](https://github.com/amll-dev/applemusic-like-lyrics)：歌词效果与交互设计参考。
 
 本项目是独立社区项目，主要代码采用 **AGPL-3.0-only**。上游实现、随包依赖与演示素材的许可见 [第三方声明](THIRD_PARTY_NOTICES.md)。

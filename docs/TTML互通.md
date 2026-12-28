@@ -1,6 +1,6 @@
 # TTML 接入指南
 
-[项目首页](../README.md) · [示例](../examples/README.md) · [第一次发送](#第一次发送歌词) · [协议](#协议-1) · [生命周期](#输出与生命周期)
+[项目首页](../README.md) · [文档中心](README.md) · [示例](../examples/README.md) · [第一次发送](#第一次发送歌词) · [协议](#协议-1) · [生命周期](#输出与生命周期)
 
 AMLL into SPW 向歌词插件提供进程内 TTML 接口。发送端可提交原始 XML，保留演唱者、背景人声、翻译、音译和注音。
 
@@ -14,14 +14,14 @@ AMLL into SPW 向歌词插件提供进程内 TTML 接口。发送端可提交原
 
 | 你的操作 | 调用 | 预期结果 |
 | --- | --- | --- |
-| 额外找到一份原始歌词 | `submit` | 本地没有优先级更高的 TTML 时使用它 |
-| 用户明确选择了一份 TTML | `select` 传 XML | 覆盖本地自动发现的版本 |
+| 额外找到一份原始歌词 | `submit` | 没有更高优先级的歌词来源时使用它 |
+| 用户明确选择了一份 TTML | `select` 传 XML | 覆盖自动发现的歌词版本 |
 | 用户改用普通歌词 | `select` 传空字符串 | 继续跟随宿主，即使本地有 TTML |
-| 用户撤回选择 | `clear` | 恢复本地发现和普通歌词回退 |
+| 用户撤回选择 | `clear` | 恢复正常歌词来源优先级 |
 
 ### 试着提交一行
 
-在[准备好接收器示例](../examples/README.md#接入自己的插件)后，将下面片段放在插件的后台任务里。`id` 和 `path` 来自同一首正在播放的歌曲。先选没有同名或内嵌 TTML 的歌曲测试。
+在[准备好接收器示例](../examples/README.md#接入自己的插件)后，将下面片段放在插件的后台任务里。`id` 和 `path` 来自同一首正在播放的歌曲。先选没有更高优先级歌词来源的歌曲测试。
 
 ```java
 String xml = """
@@ -45,7 +45,7 @@ TtmlExample.clear(id, path);             // 用户撤回外部选择
 ```
 
 > [!TIP]
-> 提交成功但仍显示本地歌词时，先看下方的优先级。只有负责宿主歌词选择的插件才应使用 `selectLyrics`。
+> 提交成功但仍显示其他来源的歌词时，先看下方的优先级。只有负责宿主歌词选择的插件才应使用 `selectLyrics`。
 
 ## 协议 1
 
@@ -56,8 +56,8 @@ ObjectName：`io.github.gaboron.amllspw:type=TtmlReceiver,version=1`
 | `ProtocolVersion` | 只读 `int`，当前为 `1` |
 | `Active` | 只读 `boolean`，接收器是否启用 |
 | `submitTtml(String trackId, String audioPath, String ttml, long offsetMs)` | 返回 `boolean`，只接受当前歌曲的有效原始 TTML |
-| `selectLyrics(String trackId, String audioPath, String ttml, long offsetMs)` | 返回 `boolean`，声明宿主当前采用的歌词来源；TTML 优先于本地发现，空字符串表示跟随宿主解析的歌词 |
-| `clearTtml(String trackId, String audioPath)` | 返回 `boolean`，撤回当前歌曲的外部 TTML，回退到本地 TTML 或宿主歌词 |
+| `selectLyrics(String trackId, String audioPath, String ttml, long offsetMs)` | 返回 `boolean`，声明宿主当前采用的歌词来源；TTML 优先于自动发现的歌词，空字符串表示跟随宿主解析的歌词 |
+| `clearTtml(String trackId, String audioPath)` | 返回 `boolean`，撤回当前歌曲的外部 TTML，恢复正常歌词来源优先级 |
 
 `trackId` 使用 Workshop API 的 `MediaItem.id`，未提供时允许空字符串。`audioPath` 使用 `MediaItem.path`，文件路径规范化后比较，网络和自定义 URI 按原值比较，两端 ID 均非空时也必须匹配。Windows 文件路径不区分大小写。宿主仅提供稳定 ID 时允许两端路径均为空。私有播放器的会话和曲目身份接入见[通用外部播放 API](https://github.com/GaBoron/SPW-Lyrics/blob/main/docs/external-playback-api.md)。
 
@@ -65,9 +65,9 @@ ObjectName：`io.github.gaboron.amllspw:type=TtmlReceiver,version=1`
 
 `submitTtml` 会读取当前歌曲并解析 XML，必须在后台线程调用。返回 `true` 表示原始 TTML 已被接受。返回 `false` 或发生 JMX 调用异常时，应继续既有的 SPL/普通歌词流程。接收器会拒收换歌后的迟到结果、无效 XML、空时间轴和超限输入。重复提交同一首歌是允许的。
 
-`submitTtml` 的优先级为：**同名 `.ttml` → 音频标签中的 TTML → 同名 `.lrc` 中的 TTML → 本接口的 TTML → SPW 已解析的 SPL/LRC**。`offsetMs` 只应用于本接口提供的 TTML。
+普通 `submitTtml` 的优先级低于显式选择、SPW Lyrics 的可用当前曲目快照及本地 TTML，高于 SPW 已解析的 SPL/LRC。完整顺序见[歌词来源与优先级](功能说明.md#歌词来源与优先级)。`offsetMs` 只应用于本接口提供的 TTML。
 
-控制宿主歌词来源的插件应使用 `selectLyrics` 同步同一选择。它覆盖本地 TTML 发现；`ttml` 为有效 XML 时显示该原文，为空字符串时跟随宿主 SPL/LRC（包括清空后的空歌词），偏移为 0。撤回时调用 `clearTtml`。该操作是协议 1 的可选扩展，发送端通过 MBeanInfo 检测。
+控制宿主歌词来源的插件应使用 `selectLyrics` 同步同一选择。它覆盖 SPW Lyrics 快照及本地 TTML 自动发现；`ttml` 为有效 XML 时显示该原文，为空字符串时跟随宿主 SPL/LRC（包括清空后的空歌词），偏移为 0。撤回时调用 `clearTtml`。该操作是协议 1 的可选扩展，发送端通过 MBeanInfo 检测。
 
 ## 通用调用模板
 
@@ -120,4 +120,4 @@ public final class TtmlClient {
 2. 提交前后核对歌曲 ID、路径和选择版本，忽略切歌或撤回后的异步结果。同一首歌的新旧结果也应按版本区分。提交、撤回和重试通过同一队列串行执行，避免旧任务清除新选择。
 3. 传递未改写的 XML 和独立单曲偏移；偏移改变时重新提交。即使接收成功，也可以继续向宿主输出普通歌词时间轴，供其他歌词界面、插件停用后的回退等场景使用。
 4. 接收器后启用或重新注册时，重新提交当前选择；暂停时也允许提交。可监听 `MBeanServerDelegate` 的注册/注销通知并更新实例代号，或定期重新检测。仅缓存“存在”这一布尔值会漏掉两次检测之间的停用再启用。
-5. 用户撤回外部选择、切换到普通歌词或发送端停用时，调用 `clear`。接收器停用、卸载或权限撤销后继续普通歌词输出，清理监听器和后台任务；再次可用后重新协商。
+5. 用户明确切换到普通歌词时，调用 `select` 并传入空字符串；撤回外部选择或发送端停用时，调用 `clear`。接收器停用、卸载或权限撤销后继续普通歌词输出，清理监听器和后台任务；再次可用后重新协商。
