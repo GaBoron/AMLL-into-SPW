@@ -14,7 +14,6 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlin.math.abs
-import kotlin.math.exp
 import kotlin.math.sign
 
 internal class PlayerQueueOverscroll(
@@ -62,8 +61,7 @@ internal class PlayerQueueOverscroll(
 
     private fun stretch(pixels: Float) {
         if (pixels == 0f) return
-        // Equal increments consume a decreasing share of the remaining stretch.
-        offset += sign(pixels) * (limit - abs(offset)) * (1f - exp(-abs(pixels) * .7f / limit))
+        offset = stretchEdge(offset, pixels, limit)
         if (!touchHeld) returnToEdge(100L)
     }
 
