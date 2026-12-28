@@ -139,7 +139,6 @@ internal fun NativeLyricsSurface(presentation: LyricsPresentation, options: Rend
             PreparedLyricLayout(geometry, transition, contentKey, variants, footerContent, footer, empty)
         }
         ensureActive()
-        if (reusable == null) painter.clearTextCache()
         cache.layout = prepared
         frames.wake()
     }
@@ -200,6 +199,11 @@ internal fun NativeLyricsSurface(presentation: LyricsPresentation, options: Rend
             viewport.hits = emptyList()
             if (options.background) drawFluidBackground(presentation.palette, 0f)
             return@Canvas
+        }
+        // Native image caches belong to the draw pass, not the asynchronous layout worker.
+        if (cache.paintedGeometry !== layout.geometry) {
+            painter.clearTextCache()
+            cache.paintedGeometry = layout.geometry
         }
         val fontSize = layout.geometry.fontSize
         // Switch camera and alignment together once the worker has finished centering the lines.
@@ -394,6 +398,7 @@ private class PreparedLyricLayout(
 
 private class LayoutCache {
     var layout by mutableStateOf<PreparedLyricLayout?>(null)
+    var paintedGeometry: LyricMeasurementSpec? = null
     var lastFrame = 0L
     var backgroundTime = 0f
     var backgroundPosition = 0L
