@@ -15,8 +15,8 @@ internal class LyricLinePainter(private val measurer: TextMeasurer) : AutoClosea
     private val ruby = LyricRubyPainter()
     private var rainbow: RainbowLyrics? = null
 
-    fun beginFrame(rainbowLyrics: Boolean, dt: Float) {
-        textBlur.beginFrame()
+    fun beginFrame(rainbowLyrics: Boolean, dt: Float, levels: LyricBlurLevels) {
+        textBlur.beginFrame(levels)
         if (rainbowLyrics) {
             val effect = rainbow ?: RainbowLyrics().also { rainbow = it }
             effect.advance(dt)

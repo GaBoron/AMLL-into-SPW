@@ -2,9 +2,7 @@ package io.github.gaboron.amllspw.ui
 
 import org.jetbrains.skia.BlendMode
 import org.jetbrains.skia.Canvas
-import org.jetbrains.skia.ColorAlphaType
 import org.jetbrains.skia.ColorFilter
-import org.jetbrains.skia.ColorType
 import org.jetbrains.skia.Image
 import org.jetbrains.skia.ImageFilter
 import org.jetbrains.skia.ImageInfo
@@ -25,7 +23,9 @@ internal class LyricBlurComposite(
         val scale: Int get() = LyricGaussianBlur.sampleScale(radius)
         val sampledWidth: Int get() = (width + scale - 1) / scale
         val sampledHeight: Int get() = (height + scale - 1) / scale
+        // The kernel returns F16. Only the finished, tinted idle row is stored as N32.
         val bytes: Int get() = sampledWidth * sampledHeight * 8
+        val textureBytes: Int get() = sampledWidth * sampledHeight * 4
     }
     private data class Ready(val request: Request, val image: Image)
     private val gate = Any()
@@ -43,7 +43,7 @@ internal class LyricBlurComposite(
     fun getOrPrepare(request: Request, prefetch: Boolean = false): Image? {
         drain()
         cache[request]?.let { return it }
-        if (request.bytes > BUDGET / 4) return null
+        if (request.textureBytes > BUDGET / 4) return null
         synchronized(gate) {
             if (closed || running == request || request in visible) return null
             if (prefetch) {
@@ -81,8 +81,8 @@ internal class LyricBlurComposite(
             synchronized(gate) {
                 running = null
                 if (image != null) {
-                    if (!closed && generation == stamp && alive(request) && queuedBytes + request.bytes <= BUDGET) {
-                        queuedBytes += request.bytes
+                    if (!closed && generation == stamp && alive(request) && queuedBytes + request.textureBytes <= BUDGET) {
+                        queuedBytes += request.textureBytes
                         ready.add(Ready(request, image))
                     } else image.close()
                 }
@@ -93,14 +93,14 @@ internal class LyricBlurComposite(
     private fun drain() {
         while (true) {
             val item = ready.poll() ?: break
-            synchronized(gate) { queuedBytes -= item.request.bytes }
+            synchronized(gate) { queuedBytes -= item.request.textureBytes }
             if (!alive(item.request) || cache.containsKey(item.request)) { item.image.close(); continue }
             cache[item.request] = item.image
-            cachedBytes += item.request.bytes
+            cachedBytes += item.request.textureBytes
             val entries = cache.entries.iterator()
             while (cachedBytes > BUDGET && entries.hasNext()) {
                 val old = entries.next()
-                cachedBytes -= old.key.bytes
+                cachedBytes -= old.key.textureBytes
                 old.value.close()
                 entries.remove()
             }
@@ -116,7 +116,7 @@ internal class LyricBlurComposite(
         while (entries.hasNext()) {
             val entry = entries.next()
             if (entry.key.owner === owner) {
-                cachedBytes -= entry.key.bytes
+                cachedBytes -= entry.key.textureBytes
                 entry.value.close()
                 entries.remove()
             }
@@ -145,7 +145,7 @@ internal class LyricBlurComposite(
 }
 
 internal fun composeLyricBlur(request: LyricBlurComposite.Request, mask: Image): Image {
-    val info = ImageInfo(request.sampledWidth, request.sampledHeight, ColorType.RGBA_F16, ColorAlphaType.PREMUL)
+    val info = ImageInfo.makeN32Premul(request.sampledWidth, request.sampledHeight)
     return Surface.makeRaster(info).use { surface ->
         val bounds = SkiaRect.makeWH(request.sampledWidth.toFloat(), request.sampledHeight.toFloat())
         Paint().use { shadow ->

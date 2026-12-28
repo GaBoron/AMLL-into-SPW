@@ -1,5 +1,6 @@
 package io.github.gaboron.amllspw.ui
 
+internal const val MAX_LYRIC_BLUR_DEPTH = 6
 internal const val MAX_LYRIC_BLUR_RADIUS = 12f
 
 /** Finite, reversible blur transitions shared by focus, hover, browsing and settings changes. */
@@ -29,11 +30,11 @@ internal class LyricBlurMotion {
         elapsed += dt.coerceAtLeast(0f)
         val progress = (elapsed / if (target < origin) .22f else .28f).coerceIn(0f, 1f)
         val eased = progress * progress * (3f - 2f * progress)
-        radius = origin + (target - origin) * eased
+        radius = if (progress >= 1f) target else origin + (target - origin) * eased
     }
 }
 
 internal fun lyricBlurRadius(distance: Int): Float {
-    val depth = distance.coerceIn(0, 6).toFloat()
+    val depth = distance.coerceIn(0, MAX_LYRIC_BLUR_DEPTH).toFloat()
     return (depth * 1.1f + depth * depth * .2f).coerceAtMost(MAX_LYRIC_BLUR_RADIUS)
 }

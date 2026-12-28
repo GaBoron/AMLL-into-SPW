@@ -100,6 +100,13 @@ internal fun NativeLyricsSurface(presentation: LyricsPresentation, options: Rend
     val darkInk = options.rainbowLyrics && adaptiveInk && lyricColor.luminance() < .5f
     var canvasSize by remember { mutableStateOf(IntSize.Zero) }
     val canvasWidth = canvasSize.width.toFloat()
+    val originalStep = if (original) (if (canvasWidth <= 1024 * density.density) .8f else 1f) * density.density else null
+    val blurScale = when {
+        options.stage == PlayerStage.SUNLIT -> .28f
+        camera != null || options.stage == PlayerStage.HARBOR -> .45f
+        else -> 1f
+    }
+    val blurLevels = remember(originalStep, blurScale) { LyricBlurLevels(originalStep, blurScale) }
     val layoutWidth = lyricLayoutWidth(canvasWidth, horizontalPaddingDp?.let { it * density.density })
     val requestedFontSize = options.typography.fontSize(canvasWidth / density.density)
     val contentKey = LyricContentKey(options.translation, options.romanization)
@@ -250,7 +257,7 @@ internal fun NativeLyricsSurface(presentation: LyricsPresentation, options: Rend
         val hits = mutableListOf<ViewportMotion.Hit>()
         val clearBlur = manual || !options.effectiveBlur || (original && pointer.position != null)
         val blurFocus = if (viewport.footer.focused) groups.size else frame.focus
-        painter.beginFrame(options.rainbowLyrics, if (playing == false) 0f else dt)
+        painter.beginFrame(options.rainbowLyrics, if (playing == false) 0f else dt, blurLevels)
         val latestActive = frame.highlightedGroups?.lastOrNull() ?: blurFocus
         withLyricViewportFade(original, alignAnchor == 0f) {
             for (index in viewport.drawRange) {
@@ -286,10 +293,10 @@ internal fun NativeLyricsSurface(presentation: LyricsPresentation, options: Rend
                     val screen = projection?.bounds ?: bounds
                     val hover = pointer.position?.let { projection?.contains(it) ?: bounds.contains(it) } == true
                     voice.hover.update(hover, dt)
-                    if (original) {
+                    if (originalStep != null) {
                         val depth = if (index < blurFocus) distance + 1 else abs(index - latestActive)
-                        val radius = (1 + depth) * if (size.width <= 1024 * density.density) .8f else 1f
-                        voice.blur.updateRadius(if (clearBlur || groupActive) 0f else radius * density.density, dt)
+                        val radius = (1 + depth) * originalStep
+                        voice.blur.updateRadius(if (clearBlur || groupActive) 0f else radius, dt)
                     } else voice.blur.update(distance, clearBlur || groupActive || hover, dt)
                     // Normalize backing vocals before thresholding so unsung strokes remain visible.
                     val gain = if (options.badApple && row.line.background) 1f / BACKGROUND_VOICE_OPACITY else 1f
@@ -297,11 +304,7 @@ internal fun NativeLyricsSurface(presentation: LyricsPresentation, options: Rend
                     if (flight != null && !row.line.background) {
                         paintLetterEcho(row, flight, screen, rowOpacity, lyricColor, presentation.palette)
                     }
-                    val blurRadius = voice.blur.radius * when {
-                        options.stage == PlayerStage.SUNLIT -> .28f
-                        projection != null || options.stage == PlayerStage.HARBOR -> .45f
-                        else -> 1f
-                    }
+                    val blurRadius = voice.blur.radius * blurScale
                     val hoverAlpha = voice.hover.value * visibility
                     if (projection == null) paintRowHover(bounds, hoverAlpha, pointer.pressed, row.emPx, options.badApple)
                     else if (hoverAlpha > .001f) withTransform({ transform(projection.matrix) }) {

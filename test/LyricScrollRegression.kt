@@ -17,6 +17,13 @@ import io.github.gaboron.amllspw.timeline.LyricTimeline
 import io.github.gaboron.amllspw.ui.GroupLayout
 import io.github.gaboron.amllspw.ui.LyricManualScroll
 import io.github.gaboron.amllspw.ui.LyricBlurComposite
+import io.github.gaboron.amllspw.ui.LyricBlurLevels
+import io.github.gaboron.amllspw.ui.LyricBlurMotion
+import io.github.gaboron.amllspw.ui.LyricTextureBlend
+import io.github.gaboron.amllspw.ui.lyricBlurRadius
+import org.jetbrains.skia.Bitmap
+import org.jetbrains.skia.Rect
+import org.jetbrains.skia.Surface
 import io.github.gaboron.amllspw.ui.LyricsPresentation
 import io.github.gaboron.amllspw.ui.NativeLyricsSurface
 import io.github.gaboron.amllspw.ui.RenderOptions
@@ -38,6 +45,7 @@ internal fun verifyLyricScrolling() {
     val document = LyricDocument(lines, LyricDocument.Origin.TTML)
     verifyEdgeResistance()
     verifyBlurQueue()
+    verifyScrollBlur()
     verifyPausedLyrics(document)
     verifyAuxiliaryOrder(lines.first())
     val backing = LyricLine(800, 2200, listOf(LyricWord("Echo", 800, 2200)), background = true)
@@ -263,5 +271,50 @@ private fun verifyBlurQueue() {
         start.countDown()
         cache.close()
         worker.shutdownNow()
+    }
+}
+
+private fun verifyScrollBlur() {
+    for (scale in listOf(1f, .45f, .28f)) {
+        for (step in listOf(null, .8f, 1.25f)) {
+            val levels = LyricBlurLevels(step, scale)
+            val motion = LyricBlurMotion()
+            for (depth in 16 downTo 0) {
+                val target = if (step == null) lyricBlurRadius(depth) else depth * step
+                repeat(36) { motion.updateRadius(target, 1f / 120f) }
+                val radius = motion.radius * scale
+                val blend = levels.blend(radius)
+                check(blend.lower == blend.upper && levels.radius(blend.lower) == radius) {
+                    "Settled blur still needs two textures at depth $depth, scale $scale and step $step"
+                }
+            }
+        }
+    }
+
+    // Composite over an opaque background. PLUS must never brighten that background,
+    // and the two differently sampled textures must retain their combined opacity.
+    fun solid(size: Int, color: Int) = Surface.makeRasterN32Premul(size, size).use {
+        it.canvas.clear(color)
+        it.makeImageSnapshot()
+    }
+    solid(8, 0x80ff0000.toInt()).use { low ->
+        solid(4, 0x8000ff00.toInt()).use { high ->
+            LyricTextureBlend().use { blend ->
+                Surface.makeRasterN32Premul(8, 8).use { frame ->
+                    for (i in 0..16) {
+                        frame.canvas.clear(0xff0000ff.toInt())
+                        blend.draw(frame.canvas, low, high, Rect.makeWH(8f, 8f), i / 16f, .75f)
+                        frame.makeImageSnapshot().use { image ->
+                            Bitmap.makeFromImage(image).use { pixels ->
+                                val color = pixels.getColor(4, 4)
+                                check(abs((color shr 16 and 255) - (96 - i * 6)) <= 2)
+                                check(abs((color shr 8 and 255) - i * 6) <= 2)
+                                check(abs((color and 255) - 159) <= 2)
+                            }
+                        }
+                    }
+                }
+            }
+        }
     }
 }

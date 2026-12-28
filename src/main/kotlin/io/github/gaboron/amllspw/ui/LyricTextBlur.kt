@@ -29,9 +29,11 @@ import kotlin.math.roundToInt
 internal class LyricTextBlur : AutoCloseable {
     private class Mask(val key: Any?, val left: Int, val top: Int, val width: Int, val height: Int, val alpha: ByteArray) {
         val image = Image.makeRaster(ImageInfo.makeA8(width, height), alpha, width)
+        // Computed once by the blur worker before publishing the first texture.
+        @Volatile var ink: SkiaRect? = null
         @Volatile var resident = true
         @Volatile var color = 0
-        var warmLevel = 0
+        var warmedLevel = -1
         var readySince = 0L
         var wasFallback = false
     }
@@ -40,7 +42,13 @@ internal class LyricTextBlur : AutoCloseable {
     private var maskBytes = 0
     private var capturesLeft = 3
 
-    fun beginFrame() { capturesLeft = 3 }
+    private var blurLevels = LyricBlurLevels()
+
+    fun beginFrame(levels: LyricBlurLevels) {
+        capturesLeft = 3
+        blurLevels = levels
+    }
+
     private val worker = Executors.newSingleThreadExecutor { task -> Thread(task, "amll-lyric-blur").apply { isDaemon = true } }
     private val gaussian = LyricGaussianBlur()
     private val composites = LyricBlurComposite(worker, ::isAlive, ::buildComposite)
@@ -106,11 +114,11 @@ internal class LyricTextBlur : AutoCloseable {
         val argb = color.toArgb()
         if (mask.color != argb) {
             mask.color = argb
-            mask.warmLevel = 0
+            mask.warmedLevel = -1
         }
-        val levels = LyricBlurLevels.blend(amount)
+        val levels = blurLevels.blend(amount)
         fun request(level: Int): LyricBlurComposite.Request {
-            val sigma = LyricBlurLevels.radius(level)
+            val sigma = blurLevels.radius(level)
             return LyricBlurComposite.Request(mask, mask.width, mask.height, sigma, argb, shadow,
                 (38f * (1f - sigma / 3.25f).coerceIn(0f, 1f)).roundToInt())
         }
@@ -140,13 +148,25 @@ internal class LyricTextBlur : AutoCloseable {
                     } finally { native.restore() }
                 } else {
                     mask.wasFallback = false
-                    blend.draw(native, low, high, target, levels.fraction, opacity)
+                    val sigma = blurLevels.radius(levels.upper)
+                    // Allow for the kernel tails, bilinear sampling and any cast shadow.
+                    val padding = ceil(3f * sigma + 2 * LyricGaussianBlur.sampleScale(sigma) + 3 * shadow)
+                    val ink = checkNotNull(mask.ink)
+                    native.save()
+                    try {
+                        native.clipRect(SkiaRect.makeLTRB(ink.left - padding, ink.top - padding,
+                            ink.right + padding, ink.bottom + padding))
+                        blend.draw(native, low, high, target, levels.fraction, opacity)
+                    } finally { native.restore() }
                 }
             }
-            // Spread anticipatory work over frames instead of filling the queue with
-            // every level of every row before the next visible row can be serviced.
-            if (cached && ready && mask.warmLevel < LyricBlurLevels.count) {
-                composites.getOrPrepare(request(mask.warmLevel++), prefetch = true)
+            // One line change moves a resting row by one level in either direction.
+            if (cached && ready && levels.lower == levels.upper && mask.warmedLevel != levels.lower) {
+                val level = levels.lower
+                val lowerReady = level <= 1 || composites.getOrPrepare(request(level - 1), prefetch = true) != null
+                val upperReady = level + 1 >= blurLevels.count ||
+                    composites.getOrPrepare(request(level + 1), prefetch = true) != null
+                if (lowerReady && upperReady) mask.warmedLevel = level
             }
         } finally { if (!cached) { mask.resident = false; mask.image.close() } }
     }
@@ -220,8 +240,31 @@ internal class LyricTextBlur : AutoCloseable {
         }
     }
 
+    private fun Mask.inkBounds(): SkiaRect {
+        var x0 = width
+        var x1 = 0
+        var y0 = height
+        var y1 = 0
+        for (y in 0 until height) {
+            val offset = y * width
+            var x = 0
+            while (x < width && alpha[offset + x] == 0.toByte()) x++
+            if (x == width) continue
+            x0 = minOf(x0, x)
+            y0 = minOf(y0, y)
+            y1 = y + 1
+            x = width
+            while (alpha[offset + x - 1] == 0.toByte()) x--
+            x1 = maxOf(x1, x)
+        }
+        if (y1 == 0) return SkiaRect.makeWH(0f, 0f)
+        return SkiaRect.makeLTRB((left + x0).toFloat(), (top + y0).toFloat(),
+            (left + x1).toFloat(), (top + y1).toFloat())
+    }
+
     private fun buildComposite(request: LyricBlurComposite.Request): Image {
         val mask = request.owner as Mask
+        if (mask.ink == null) mask.ink = mask.inkBounds()
         val image = if (request.radius == 0f) Image.makeRaster(ImageInfo.makeA8(mask.width, mask.height), mask.alpha, mask.width)
         else {
             val info = ImageInfo(request.sampledWidth, request.sampledHeight, org.jetbrains.skia.ColorType.RGBA_F16,
@@ -236,7 +279,6 @@ internal class LyricTextBlur : AutoCloseable {
         masks.clear()
         maskBytes = 0
         composites.clear()
-        blend.clear()
         if (!closed) worker.execute { gaussian.clear() }
     }
 

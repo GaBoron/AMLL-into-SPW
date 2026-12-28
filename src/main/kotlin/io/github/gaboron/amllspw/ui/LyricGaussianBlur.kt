@@ -48,8 +48,12 @@ internal class LyricGaussianBlur : AutoCloseable {
 }
 
 /** A small scale space is enough for a continuous focus transition; no per-frame kernels. */
-internal object LyricBlurLevels {
-    private val radii = floatArrayOf(0f, .5f, 1f, 1.5f, 2.25f, 3.25f, 4.75f, 6.75f, 9f, MAX_LYRIC_BLUR_RADIUS)
+internal class LyricBlurLevels(originalStep: Float? = null, scale: Float = 1f) {
+    // Resting rows should sample one image. Interpolate only while focus is changing.
+    private val radii = if (originalStep == null) FloatArray(MAX_LYRIC_BLUR_DEPTH + 1) { lyricBlurRadius(it) * scale }
+        else FloatArray(kotlin.math.ceil(MAX_LYRIC_BLUR_RADIUS / originalStep).toInt() + 1) {
+            minOf(MAX_LYRIC_BLUR_RADIUS, it * originalStep) * scale
+        }
     val count: Int get() = radii.size
 
     data class Blend(val lower: Int, val fraction: Float) {
