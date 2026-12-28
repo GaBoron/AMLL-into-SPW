@@ -53,7 +53,7 @@ Gradle 发行构建使用已发布的 Hook Helper 标签，不读取本地覆盖
 宿主内部点位由独立仓库 [SPW Hook Helper](https://github.com/GaBoron/SPW-Hook-Helper) 管理；AMLL 负责消费稳定的解析、缓存及调用入口，并保留自身的业务、UI 和回调。
 
 - 依赖版本唯一声明在根目录 `gradle.properties` 的 `spwHookHelperVersion`。
-- 普通构建自动下载对应 GitHub 标签源码，缓存到 Gradle 用户目录的 `caches/spw-hook-helper/<version>`；无需手动克隆或发布到本地 Maven。
+- 普通构建直接解析 GitHub Release 的对应版本预编译 JAR，由 Gradle 缓存和复用，无需重新编译 Helper。
 - 联合开发可通过用户级 Gradle 属性 `spwHookHelperLocalDir`、命令行 `-PspwHookHelperLocalDir=...` 或环境变量 `SPW_HOOK_HELPER_LOCAL_DIR` 指定本地 Helper 工作目录。不要将私人绝对路径写进仓库。
 - CI 或指定 `-Prelease=true` / `-PspwHookHelperDisableLocalOverride=true` 时忽略本地覆盖。编译前验证嵌入的 Helper JAR 版本。
 
