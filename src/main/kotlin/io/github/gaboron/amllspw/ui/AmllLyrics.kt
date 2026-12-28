@@ -229,7 +229,8 @@ internal fun NativeLyricsSurface(presentation: LyricsPresentation, options: Rend
             footerHeight = (layout.footer?.height ?: 0f) * contentTransition.footerExpansion,
             endOfLyrics = presentation.document.lines.isNotEmpty() && position >= presentation.document.durationMs,
             footerBlurEnabled = options.effectiveBlur && pointer.position == null,
-            alignPosition = alignPosition, alignAnchor = alignAnchor, frame = frame, spring = options.effectiveSpring)
+            alignPosition = alignPosition, alignAnchor = alignAnchor, frame = frame, spring = options.effectiveSpring,
+            scrolling = scroll.isScrollInProgress)
         val manual = viewport.isManual(nanos) || scroll.isScrollInProgress
         // Easter egg (3D orbit lyrics) takes priority over low-performance mode and motion toggles.
         orbit?.update(size, alignPosition, dt, playing != false, manual, reduced = false)

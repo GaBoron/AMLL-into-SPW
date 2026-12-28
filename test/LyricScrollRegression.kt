@@ -14,6 +14,8 @@ import io.github.gaboron.amllspw.lyrics.LyricDocument
 import io.github.gaboron.amllspw.lyrics.LyricLine
 import io.github.gaboron.amllspw.lyrics.LyricWord
 import io.github.gaboron.amllspw.timeline.LyricTimeline
+import io.github.gaboron.amllspw.ui.GroupLayout
+import io.github.gaboron.amllspw.ui.LyricManualScroll
 import io.github.gaboron.amllspw.ui.LyricBlurComposite
 import io.github.gaboron.amllspw.ui.LyricsPresentation
 import io.github.gaboron.amllspw.ui.NativeLyricsSurface
@@ -34,6 +36,7 @@ internal fun verifyLyricScrolling() {
         LyricLine(start, end, listOf(LyricWord(text, start, end)), group = i)
     }
     val document = LyricDocument(lines, LyricDocument.Origin.TTML)
+    verifyEdgeResistance()
     verifyBlurQueue()
     verifyPausedLyrics(document)
     verifyAuxiliaryOrder(lines.first())
@@ -59,6 +62,7 @@ internal fun verifyLyricScrolling() {
             val measurer = rememberTextMeasurer()
             val groups = remember { layoutLyrics(document, measurer, 360, 32f, false, false, false) }
             val short = remember { layoutLyrics(reference, measurer, 360, 32f, false, false, false) }
+            remember { verifyEdgeReturn(short, fps) }
             val origins = FloatArray(2)
             Canvas(Modifier.fillMaxSize()) {
                 val ms = clock.value
@@ -110,6 +114,59 @@ internal fun verifyLyricScrolling() {
         } finally {
             scene.close()
         }
+    }
+}
+
+private fun verifyEdgeResistance() {
+    for (direction in listOf(-1f, 1f)) {
+        val scroll = LyricManualScroll()
+        val edge = direction * 100f
+        scroll.bounds(-100f, 100f, 50f)
+        scroll.start(edge)
+        scroll.move(direction * 20f)
+        val first = abs(scroll.target - edge)
+        scroll.move(direction * 20f)
+        val second = abs(scroll.target - edge) - first
+        check(second > 0f && second < first && first < 20f)
+        repeat(1000) { scroll.move(direction * 100f) }
+        check(abs(scroll.target - edge) <= 50f)
+        scroll.move(-direction * 60f)
+        check(abs(scroll.target) <= 90.01f)
+        scroll.move(direction * 1000f)
+        scroll.advance(0L, input = true, scrolling = false)
+        scroll.advance(50_000_000L, input = false, scrolling = false)
+        check(abs(scroll.target) > 100f)
+        scroll.advance(150_000_000L, input = false, scrolling = false)
+        check(scroll.target == edge)
+        scroll.bounds(-100f, 100f, 0f)
+        scroll.move(direction * 10000f)
+        scroll.move(-direction)
+        check(scroll.target == edge - direction)
+    }
+}
+
+private fun verifyEdgeReturn(groups: List<GroupLayout>, fps: Int) {
+    for (top in listOf(true, false)) {
+        val viewport = ViewportMotion().apply { height = 360f }
+        var frame = 0L
+        fun sample(held: Boolean): Float {
+            val rows = viewport.update(groups, 0, 0L, 1f / fps, frame++ * 1_000_000_000L / fps,
+                seek = false, scrolling = held)
+            return if (top) rows.first().y.value - 360f * .65f else -rows.last().y.value
+        }
+        sample(false)
+        viewport.scroll(if (top) 100000f else -100000f)
+        repeat(4 * fps) { sample(true) }
+        var previous = sample(true)
+        check(previous in 40f..44f)
+        repeat(fps) {
+            val distance = sample(false)
+            check(distance in -.1f..(previous + .1f)) { "Edge rebound jumped at $fps fps: $previous -> $distance" }
+            previous = distance
+        }
+        check(abs(previous) < .1f)
+        viewport.scroll(if (top) -20f else 20f)
+        check(sample(false) < 0f)
     }
 }
 

@@ -44,7 +44,7 @@ internal class ViewportMotion(private val wake: () -> Unit = {}, private val ori
     private var focus = -1
     private var focusStamp = 0L
     private var manualUntil = 0L
-    private var manualOffset = 0f
+    private val browse = LyricManualScroll()
     private var currentOffset = 0f
     private var lastNow = System.nanoTime()
     private var seekUntil = 0L
@@ -74,9 +74,9 @@ internal class ViewportMotion(private val wake: () -> Unit = {}, private val ori
         pendingScroll = true
         pendingSeek = null
         seekFollow.cancel()
-        if (now >= manualUntil) manualOffset = currentOffset
+        if (now >= manualUntil) browse.start(currentOffset)
         manualUntil = now + 3_000_000_000
-        manualOffset -= delta
+        browse.move(-delta)
     }
     fun follow() {
         wake()
@@ -89,7 +89,7 @@ internal class ViewportMotion(private val wake: () -> Unit = {}, private val ori
         wake()
         pendingScroll = false
         pendingSeek = positionMs
-        manualOffset = currentOffset
+        browse.start(currentOffset)
         manualUntil = 0
         seekFollow.request(positionMs, lastNow)
     }
@@ -100,9 +100,10 @@ internal class ViewportMotion(private val wake: () -> Unit = {}, private val ori
         playbackRate: Float = 1f,
         footerHeight: Float = 0f, endOfLyrics: Boolean = false, footerBlurEnabled: Boolean = true,
         alignPosition: Float = .35f, alignAnchor: Float = .35f, frame: LyricTimeline.Frame? = null,
-        spring: Boolean = true): List<RowMotion> {
+        spring: Boolean = true, scrolling: Boolean = false): List<RowMotion> {
         // A paused viewport may have spent seconds without receiving a frame.
-        if (pendingScroll) manualUntil = now + 3_000_000_000L
+        if (pendingScroll || scrolling && manualUntil != 0L) manualUntil = now + 3_000_000_000L
+        browse.advance(now, pendingScroll, scrolling)
         pendingSeek?.let { seekFollow.request(it, now) }
         pendingScroll = false
         pendingSeek = null
@@ -135,9 +136,11 @@ internal class ViewportMotion(private val wake: () -> Unit = {}, private val ori
         settledRange = null
         // Signed footer travel remains part of the framing until its compression has recovered.
         val footerPresent = footerHeight != 0f
+        val stretchLimit = if (immediate || !spring) 0f else height * .12f
         if (groups.isEmpty()) {
             interludeY = null
-            val offset = if (manual) manualOffset.coerceIn(-height * .3f, maxOf(0f, footerHeight - height * .38f)) else 0f
+            browse.bounds(-height * .3f, maxOf(0f, footerHeight - height * .38f), stretchLimit)
+            val offset = if (manual) browse.target else 0f
             currentOffset = offset
             footer.update(height * .52f - offset, footerPresent, true, 0f, height, dt, immediate, 170f, 28f)
             return emptyList()
@@ -195,7 +198,8 @@ internal class ViewportMotion(private val wake: () -> Unit = {}, private val ori
             readingStep = lead.step
             focusStamp = now
         }
-        val offset = if (manual) manualOffset.coerceIn(-height * .65f, maxOffset) else followOffset
+        browse.bounds(-height * .65f, maxOffset, stretchLimit)
+        val offset = if (manual) browse.target else followOffset
         // Lyric reveal/collapse already animates its height and carries its displacement.
         // Interlude insertion/removal is a new scroll target: keep screen positions and
         // momentum intact so the outgoing lead completes its exit animation.
@@ -235,7 +239,8 @@ internal class ViewportMotion(private val wake: () -> Unit = {}, private val ori
             targets[index] = geometry.tops[index] - offset
             free[index] = seeking || active[index] || manual
         }
-        val policy = if (original) originalSpring(
+        val policy = if (manual && browse.atEdge) OriginalSpring(400f, 40f)
+        else if (original) originalSpring(
             groups.getOrNull(focusIndex - 1)?.let { groups[focusIndex].startMs - it.startMs },
             seeking || interludeBefore != null, endOfLyrics) else null
         val motionStiffness = policy?.stiffness ?: if (seeking) 90f else 76f
