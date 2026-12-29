@@ -49,7 +49,8 @@ private fun rememberStagePosition(track: String, active: Boolean, playback: () -
 internal fun StageArtwork(stage: PlayerStage, song: LyricsPresentation, slot: Modifier,
     playback: () -> PlaybackClock.Sample, reducedMotion: Boolean, expanded: Boolean,
     video: AnimatedPlayerCover?, pending: Boolean, spectrum: PlayerSpectrumMotion,
-    toggleLabel: String, onToggle: () -> Unit, onDoubleClick: (() -> Unit)? = null) {
+    toggleLabel: String, onToggle: () -> Unit, onDoubleClick: (() -> Unit)? = null,
+    collectionSpread: Boolean = false) {
     val position by rememberStagePosition(song.trackKey, expanded && !reducedMotion, playback)
     val poster = video?.takeUnless { it.inSleeve && song.artwork != null }?.poster ?: song.artwork
     val incoming = StageCover(song.trackKey, poster, video)
@@ -59,6 +60,18 @@ internal fun StageArtwork(stage: PlayerStage, song: LyricsPresentation, slot: Mo
     val fade = tween<Float>(if (reducedMotion) 0 else 420)
     val fft = spectrum.takeUnless { reducedMotion }
     when (stage) {
+        PlayerStage.COLLECTION -> {
+            CollectionPaper()
+            if (collectionSpread) {
+                val mascot = collectionMascot.rememberValue()
+                Canvas(Modifier.fillMaxSize()) { drawCollectionArt(mascot) }
+                CollectionTrim(fft)
+                Box(slot.coverGestures(toggleLabel, onDoubleClick, onToggle).semantics {
+                    contentDescription = "歌曲封面"
+                })
+                return
+            }
+        }
         PlayerStage.VINYL -> VinylBackdrop()
         PlayerStage.SUNLIT -> SunlitBackdrop()
         PlayerStage.TAPE -> TapeBackdrop()
@@ -104,6 +117,7 @@ private fun StageFace(stage: PlayerStage, image: () -> ImageBitmap?, position: (
         withTransform({ scale(scale, scale, Offset.Zero) }) {
             val art = image()
             when (stage) {
+                PlayerStage.COLLECTION -> drawJacket(art, 0, 0, 1000)
                 PlayerStage.VINYL -> drawVinyl(art, position(), duration)
                 PlayerStage.SUNLIT -> drawSunlitDisc(art, position())
                 PlayerStage.TAPE -> drawTape(art, position(), duration, checkNotNull(tape))

@@ -518,6 +518,16 @@ internal class NativePlayerContent(val target: NativePlayerTarget,
                     }
                 }
             },
+            collectionQueue = { content ->
+                val localQueue = queue
+                when {
+                    presentation.externalPlayback && runtime.hasExternalQueue(presentation.trackKey) ->
+                        ExternalQueueContent(runtime, presentation.trackKey, !options.effectivePopupMotion, content)
+                    !presentation.externalPlayback && localQueue != null ->
+                        NativeQueueContent(localQueue, runtime, !options.effectivePopupMotion, content)
+                    else -> content(null, false) {}
+                }
+            },
             queue = { side, iconSize ->
                 val localQueue = queue
                 if (presentation.externalPlayback) NativePlayerPopup("播放列表", "queue", side, iconSize,

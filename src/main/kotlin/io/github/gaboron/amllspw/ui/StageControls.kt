@@ -28,6 +28,7 @@ internal fun StagePlayKey(stage: PlayerStage, content: @Composable () -> Unit) {
         return
     }
     val modifier = when (stage) {
+        PlayerStage.COLLECTION -> Modifier.background(collectionRose, CircleShape)
         PlayerStage.VECTOR -> Modifier.vectorPlayKey()
         PlayerStage.VINYL -> Modifier.background(amber, CircleShape)
         PlayerStage.SUNLIT -> Modifier.background(sunlitGold, CircleShape)
@@ -42,7 +43,7 @@ internal fun StagePlayKey(stage: PlayerStage, content: @Composable () -> Unit) {
     }
     val tint = when (stage) {
         PlayerStage.VINYL -> Color(0xff301411)
-        PlayerStage.TAPE -> Color.White
+        PlayerStage.TAPE, PlayerStage.COLLECTION -> Color.White
         PlayerStage.POSTER -> lemon
         PlayerStage.ORRERY -> Color(0xff08232c)
         else -> LocalPlayerColor.current
@@ -57,9 +58,16 @@ internal fun DrawScope.drawStageProgress(stage: PlayerStage, progress: Float, he
     val h = height * if (stage == PlayerStage.TAPE) .84f else .45f
     val top = Offset(0f, y - h / 2)
     val thumb = Offset(x, y)
-    val dark = stage == PlayerStage.TAPE || stage == PlayerStage.COMIC || stage == PlayerStage.SUNLIT
+    val dark = stage == PlayerStage.COLLECTION || stage == PlayerStage.TAPE || stage == PlayerStage.COMIC || stage == PlayerStage.SUNLIT
     drawRect(if (dark) Color(0x3529211b) else Color(0x48ffffff), top, Size(size.width, h))
     when (stage) {
+        PlayerStage.COLLECTION -> {
+            drawRect(collectionRose, top, Size(x, h))
+            rotate(45f, thumb) {
+                val r = h / 2 + 2.dp.toPx()
+                drawRect(collectionRose, thumb - Offset(r, r), Size(r * 2, r * 2))
+            }
+        }
         PlayerStage.SUNLIT -> {
             drawRect(Color(stage.controls.primary), top, Size(x, h))
             drawCircle(sunlitGold, h * .5f + 2.dp.toPx(), thumb)

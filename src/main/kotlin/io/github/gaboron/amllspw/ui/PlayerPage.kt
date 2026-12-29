@@ -58,6 +58,7 @@ internal class PlayerLyricVisibility(private val initiallyHidden: Boolean) {
 /** A manual toggle lasts until the song or its lyric availability changes. Keep the layout during IO. */
 @Composable
 internal fun rememberPlayerLyricVisibility(song: LyricsPresentation, options: RenderOptions): PlayerLyricVisibility {
+    if (options.stage == PlayerStage.COLLECTION) return remember { PlayerLyricVisibility(true) }
     if (!options.centerCoverWithoutLyrics) return remember { PlayerLyricVisibility(false) }
     val original = options.original != null
     val previous = remember(original) { mutableStateOf(PlayerLyricVisibility(false)) }
@@ -85,6 +86,7 @@ internal fun PlayerPage(presentation: LyricsPresentation, options: RenderOptions
     onExitImmersive: () -> Unit = {},
     onOriginalChange: (OriginalSettings?) -> Unit = {},
     onTogether: (() -> Unit)? = null,
+    collectionQueue: CollectionQueueSource? = null,
     lyrics: @Composable () -> Unit) {
     val glassPopups = remember(options.original != null) { PlayerGlassPopups() }
     val backdrop = rememberLayerBackdrop()
@@ -213,8 +215,9 @@ internal fun PlayerPage(presentation: LyricsPresentation, options: RenderOptions
                 val headerCover = lerpRect(tall.cover(false), tall.immersivePlayerCover(false), immersion)
                 val tallCover = lerpRect(expandedCover, headerCover, lyricVisibility)
                 val cover = lerpRect(wideCover, tallCover, portrait)
+                val collectionSpread = landscape.dock is CollectionLayout && portrait < .5f && immersion < .5f
                 if (video != null) {
-                    val edge = CoverVideoDecoder.outputEdge(maxOf(cover.width, cover.height) * density.density)
+                    val edge = if (collectionSpread) 0 else CoverVideoDecoder.outputEdge(maxOf(cover.width, cover.height) * density.density)
                     LaunchedEffect(video, edge) {
                         // Keep playing the current stream while the window crosses size tiers.
                         if (video.outputEdge != 0 && video.outputEdge != edge) kotlinx.coroutines.delay(240)
@@ -270,7 +273,7 @@ internal fun PlayerPage(presentation: LyricsPresentation, options: RenderOptions
                     }
                     if (stage != PlayerStage.DEFAULT) {
                         StageArtwork(stage, presentation, coverSlot, readPlayback, reducedMotion = false, pageExpanded,
-                            video, coverPending, spectrum, toggleLabel, toggleLyrics, exit)
+                            video, coverPending, spectrum, toggleLabel, toggleLyrics, exit, collectionSpread)
                     } else if (immersiveLayers.isEmpty()) ImmersiveControlInk(ink) {
                         PlayerArtwork(presentation, coverSlot, viewportHeight = style.height, coverSize = cover.width,
                             onPlayback = readPlayback, reducedMotion = coverReducedMotion, direction = coverDirection,
@@ -294,6 +297,7 @@ internal fun PlayerPage(presentation: LyricsPresentation, options: RenderOptions
                         else -> (2f * portrait - 1f) * (1f - lyricVisibility / .72f).coerceAtLeast(0f)
                     }
                     if (controlsAlpha > 0f) {
+                        if (dock is CollectionLayout) dock.Index(presentation, collectionQueue.takeIf { pageExpanded }, controlsAlpha)
                         val bounds = when {
                             dock != null -> landscape.controls
                             landscape.dock != null -> tall.controls(tallCover)
@@ -307,8 +311,11 @@ internal fun PlayerPage(presentation: LyricsPresentation, options: RenderOptions
                                     .graphicsLayer { alpha = controlsAlpha },
                                 readPlayback, onSeek, transport, readVolume, onVolume, readMode, onMode,
                                 queue = queue, spectrum = spectrum, portrait = portrait, dock = dock,
-                                info = { PlayerTrackInfo(presentation, infoSize, uiReducedMotion, coverDirection,
-                                    subtleArtist = dock != null, menu = menu) })
+                                info = {
+                                    if (dock is CollectionLayout) dock.NowPlaying(title, artist, menu)
+                                    else PlayerTrackInfo(presentation, infoSize, uiReducedMotion, coverDirection,
+                                        subtleArtist = dock != null, menu = menu)
+                                })
                         }
                     }
                     val left = cover.right + tall.headerGap

@@ -18,9 +18,10 @@ internal enum class PlayerStage(val key: String, foreground: Color = Color.White
     COMIC("comic", Color(0xff181429)),
     HARBOR("harbor", Color(0xffdcf6ff), centered = true),
     SUNLIT("sunlit", Color(0xff212128)),
-    VECTOR("vector", Color(0xffeffbff));
+    VECTOR("vector", Color(0xffeffbff)),
+    COLLECTION("collection", Color(0xff52223f));
 
-    val spectrumArtwork get() = this == NEON || this == PRISM || this == VECTOR
+    val spectrumArtwork get() = this == NEON || this == PRISM || this == VECTOR || this == COLLECTION
 
     val controls = ImmersiveInk(
         foreground.toArgb(), foreground.copy(alpha = .76f).toArgb(),
@@ -51,6 +52,7 @@ internal class StageLayout(style: AmllPlayerStyle, stage: PlayerStage, visible: 
     val dock = if (style.vertical || immersivePlayer) null else when (stage) {
         PlayerStage.SUNLIT -> SunlitLayout(style, visible)
         PlayerStage.VECTOR -> VectorLayout(style, visible)
+        PlayerStage.COLLECTION -> CollectionLayout(style, visible)
         else -> null
     }
     val cover: Rect

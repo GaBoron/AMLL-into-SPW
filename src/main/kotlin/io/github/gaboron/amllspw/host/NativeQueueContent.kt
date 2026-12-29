@@ -2,13 +2,15 @@ package io.github.gaboron.amllspw.host
 
 import io.github.gaboron.amllspw.diagnostics.AmllLog
 import androidx.compose.runtime.*
+import io.github.gaboron.amllspw.ui.CollectionQueueContent
 import io.github.gaboron.amllspw.ui.PlayerQueue
 import io.github.gaboron.amllspw.ui.PlayerQueuePanel
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.launch
 
 @Composable
-internal fun NativeQueueContent(host: NativePlayerQueue, runtime: AmllRuntime, reducedMotion: Boolean) {
+internal fun NativeQueueContent(host: NativePlayerQueue, runtime: AmllRuntime, reducedMotion: Boolean,
+    inline: CollectionQueueContent? = null) {
     var queue by remember(host) { mutableStateOf<PlayerQueue?>(null) }
     var loadFailed by remember(host) { mutableStateOf(false) }
     var error by remember(host) { mutableStateOf<String?>(null) }
@@ -45,6 +47,10 @@ internal fun NativeQueueContent(host: NativePlayerQueue, runtime: AmllRuntime, r
         }
     }
 
+    if (inline != null) {
+        inline(queue?.takeUnless { loadFailed }, showActual) { id -> run { host.play(id) } }
+        return
+    }
     PlayerQueuePanel(queue, busy || loadFailed, if (loadFailed) "无法读取播放列表" else error, reducedMotion, showActual,
         onOrderChange = { actual ->
             try {
@@ -62,7 +68,8 @@ internal fun NativeQueueContent(host: NativePlayerQueue, runtime: AmllRuntime, r
 }
 
 @Composable
-internal fun ExternalQueueContent(runtime: AmllRuntime, trackKey: String, reducedMotion: Boolean) {
+internal fun ExternalQueueContent(runtime: AmllRuntime, trackKey: String, reducedMotion: Boolean,
+    inline: CollectionQueueContent? = null) {
     var queue by remember(trackKey) { mutableStateOf<PlayerQueue?>(null) }
     var failed by remember(trackKey) { mutableStateOf(false) }
     LaunchedEffect(trackKey) {
@@ -71,6 +78,10 @@ internal fun ExternalQueueContent(runtime: AmllRuntime, trackKey: String, reduce
             failed = queue == null
             kotlinx.coroutines.delay(800)
         }
+    }
+    if (inline != null) {
+        inline(queue, false) { runtime.playExternalEntry(trackKey, it) }
+        return
     }
     PlayerQueuePanel(queue, false, if (failed) "音源暂未返回队列" else null, reducedMotion, false,
         onOrderChange = {}, onPlay = { runtime.playExternalEntry(trackKey, it) },

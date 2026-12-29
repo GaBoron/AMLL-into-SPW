@@ -40,6 +40,7 @@ internal fun verifyPlayerStages() = runBlocking {
     verifySunlitPressing()
     verifyPrismCover()
     verifyVectorStage()
+    verifyCollectionQueue()
     val ordinary = RenderOptions(immersiveCover = true, reducedMotion = true)
     check(ordinary.withStage(PlayerStage.fromPreference("unknown")) === ordinary)
     val song = LyricsPresentation(trackKey = "no-artwork", title = "Test", durationMs = 60000L)
@@ -83,7 +84,7 @@ internal fun verifyPlayerStages() = runBlocking {
             val lyrics = bounds("lyrics")
             val progress = bounds("播放进度")
             val rail = bounds("音量")
-            if (style in setOf(PlayerStage.NEON, PlayerStage.PRISM, PlayerStage.VECTOR)) {
+            if (style in setOf(PlayerStage.NEON, PlayerStage.PRISM, PlayerStage.VECTOR, PlayerStage.COLLECTION)) {
                 check(rail.height == progress.height)
                 click(Offset(rail.left + rail.width * .25f, rail.center.y))
                 check(abs(volume - .25f) < .01f)
@@ -91,6 +92,10 @@ internal fun verifyPlayerStages() = runBlocking {
             check(!jacket.overlaps(lyrics) && !progress.overlaps(lyrics) && !jacket.overlaps(progress))
             when (style) {
                 PlayerStage.TAPE, PlayerStage.COMIC -> check(jacket.left > lyrics.right)
+                PlayerStage.COLLECTION -> {
+                    check(jacket.left >= lyrics.right && jacket.right == 840f)
+                    check(progress.top > lyrics.bottom && rail.right < progress.left)
+                }
                 PlayerStage.VECTOR -> {
                     check(jacket.left > lyrics.right && jacket.width > jacket.height * 1.6f)
                     check(progress.top > jacket.bottom && rail.right < progress.left)
@@ -112,7 +117,9 @@ internal fun verifyPlayerStages() = runBlocking {
             click(Offset(progress.left + progress.width * .75f, progress.center.y))
             check(abs(seek - 45000) < 500) { "Seek failed for $style at $seek" }
             click(jacket.center)
-            check(hidden.value && abs(bounds("歌曲封面").center.x - 420f) <= 1f)
+            check(hidden.value)
+            if (style == PlayerStage.COLLECTION) check(bounds("歌曲封面") == jacket)
+            else check(abs(bounds("歌曲封面").center.x - 420f) <= 1f)
             if (style == PlayerStage.SUNLIT) {
                 check(bounds("播放进度") == progress && bounds("音量") == rail)
                 check(bounds("歌曲封面").bottom < bounds("更多").top)
@@ -195,6 +202,33 @@ internal fun verifyPlayerStages() = runBlocking {
         scene.close()
     }
     println("Player stages: missing art, layouts, seeking and lyric toggles passed")
+}
+
+@OptIn(ExperimentalComposeUiApi::class)
+private suspend fun verifyCollectionQueue() {
+    val rows = List(40) { PlayerQueueEntry("id-$it", "Song $it", "Artist") }
+    val queue = PlayerQueue(rows, rows.reversed(), "id-15", true)
+    var selected = ""
+    val scene = ImageComposeScene(width = 1440, height = 810, coroutineContext = coroutineContext) {
+        val song = LyricsPresentation(trackKey = "15", title = "Current")
+        PlayerPage(song, RenderOptions().withStage(PlayerStage.COLLECTION), Modifier,
+            onPlayback = { PlaybackClock.Sample(0, false, 0, 1f) }, onSeek = {}, onTransport = {},
+            collectionQueue = { content -> content(queue, true) { selected = it } }) {}
+    }
+    try {
+        repeat(3) { scene.render(it * 40_000_000L).close() }
+        fun songBounds(index: Int) = scene.semanticsOwners.single().getAllSemanticsNodes(mergingEnabled = false)
+            .single { it.config.getOrNull(SemanticsProperties.Text)?.singleOrNull()?.text == "Song $index" }
+            .boundsInWindow
+        val target = songBounds(5)
+        check(target.left > songBounds(15).right)
+        scene.sendPointerEvent(PointerEventType.Press, target.center, type = PointerType.Touch)
+        scene.sendPointerEvent(PointerEventType.Release, target.center, type = PointerType.Touch)
+        scene.render(160_000_000L).close()
+        check(selected == "id-5")
+    } finally {
+        scene.close()
+    }
 }
 
 @OptIn(ExperimentalComposeUiApi::class)
