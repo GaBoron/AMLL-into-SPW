@@ -30,7 +30,7 @@ body:
     id: plugin_version
     attributes:
       label: AMLL into SPW 版本
-      placeholder: 例如 1.4.3，或预览包提交号
+      placeholder: 例如 1.4.4，或预览包提交号
     validations:
       required: true
 
