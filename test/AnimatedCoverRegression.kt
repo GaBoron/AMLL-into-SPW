@@ -73,6 +73,11 @@ internal fun verifyAnimatedCover() {
     val endpoint = ObjectName("example:type=Playback")
     val external = PlaybackIdentity.External(endpoint, "player", "session", 1, "example:track")
     val video = CoverVideo(Path.of("video.mp4"), "mov")
+    CoverInbox { error("Invalid requests must not query the playback source") }.use { inbox ->
+        val receiver = CoverReceiver(inbox, { true }) { error("Unexpected cover change") }
+        check(!receiver.clearExternalCover("art", "example:type=*", "player", "session", 1, "example:track"))
+        check(!receiver.clearExternalCover("art", endpoint.toString(), "player", " ", 1, "example:track"))
+    }
     CoverInbox { identity }.use { inbox ->
         check(inbox.submit("one", host, video))
         val before = checkNotNull(inbox.current(host))

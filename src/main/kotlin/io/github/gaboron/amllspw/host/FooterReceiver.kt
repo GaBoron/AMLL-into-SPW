@@ -3,9 +3,8 @@ package io.github.gaboron.amllspw.host
 import io.github.gaboron.amllspw.interop.FooterInbox
 import io.github.gaboron.amllspw.interop.FooterReceiverMBean
 import io.github.gaboron.amllspw.interop.PlaybackIdentity
-import io.github.gaboron.amllspw.interop.TrackIdentity
-import javax.management.MalformedObjectNameException
-import javax.management.ObjectName
+import io.github.gaboron.amllspw.interop.externalIdentity
+import io.github.gaboron.amllspw.interop.hostIdentity
 
 internal class FooterReceiver(
     private val inbox: FooterInbox,
@@ -17,13 +16,13 @@ internal class FooterReceiver(
 
     override fun submitFooter(providerId: String?, providerName: String?, trackId: String?, audioPath: String?,
         keys: Array<out String?>?, values: Array<out String?>?): Boolean {
-        if (trackId == null || audioPath == null) return false
-        return submit(providerId, providerName, PlaybackIdentity.Host(TrackIdentity(trackId, audioPath)), keys, values)
+        val track = hostIdentity(trackId, audioPath) ?: return false
+        return submit(providerId, providerName, track, keys, values)
     }
 
     override fun clearFooter(providerId: String?, trackId: String?, audioPath: String?): Boolean {
-        if (trackId == null || audioPath == null) return false
-        return clear(providerId, PlaybackIdentity.Host(TrackIdentity(trackId, audioPath)))
+        val track = hostIdentity(trackId, audioPath) ?: return false
+        return clear(providerId, track)
     }
 
     override fun submitExternalFooter(providerId: String?, providerName: String?, endpoint: String?,
@@ -45,16 +44,4 @@ internal class FooterReceiver(
 
     private fun clear(providerId: String?, track: PlaybackIdentity): Boolean =
         (isActive() && inbox.clear(providerId, track)).also { if (it) onChange() }
-
-    private fun externalIdentity(endpoint: String?, playbackProvider: String?, sessionId: String?, trackRevision: Long,
-        uri: String?): PlaybackIdentity.External? {
-        if (endpoint.isNullOrBlank() || playbackProvider.isNullOrBlank() || sessionId.isNullOrBlank() || uri.isNullOrBlank()) return null
-        val name = try {
-            ObjectName(endpoint)
-        } catch (_: MalformedObjectNameException) {
-            return null
-        }
-        if (name.isPattern) return null
-        return PlaybackIdentity.External(name, playbackProvider, sessionId, trackRevision, uri)
-    }
 }

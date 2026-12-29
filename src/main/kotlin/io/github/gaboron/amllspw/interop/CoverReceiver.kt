@@ -35,10 +35,10 @@ internal class CoverReceiver(
         submitCoverWithMode(providerId, trackId, audioPath, videoPath, CoverMode.SLEEVE.wireName)
 
     override fun submitCoverWithMode(providerId: String?, trackId: String?, audioPath: String?, videoPath: String?,
-        mode: String?) = submit(providerId, host(trackId, audioPath), videoPath, mode)
+        mode: String?) = submit(providerId, hostIdentity(trackId, audioPath), videoPath, mode)
 
     override fun clearCover(providerId: String?, trackId: String?, audioPath: String?) =
-        clear(providerId, host(trackId, audioPath))
+        clear(providerId, hostIdentity(trackId, audioPath))
 
     override fun submitExternalCover(providerId: String?, endpoint: String?, playbackProvider: String?, sessionId: String?,
         trackRevision: Long, uri: String?, videoPath: String?) =
@@ -47,14 +47,14 @@ internal class CoverReceiver(
 
     override fun submitExternalCoverWithMode(providerId: String?, endpoint: String?, playbackProvider: String?,
         sessionId: String?, trackRevision: Long, uri: String?, videoPath: String?, mode: String?) =
-        submit(providerId, external(endpoint, playbackProvider, sessionId, trackRevision, uri), videoPath, mode)
+        submit(providerId, externalIdentity(endpoint, playbackProvider, sessionId, trackRevision, uri), videoPath, mode)
 
     override fun clearExternalCover(providerId: String?, endpoint: String?, playbackProvider: String?, sessionId: String?,
         trackRevision: Long, uri: String?) =
-        clear(providerId, external(endpoint, playbackProvider, sessionId, trackRevision, uri))
+        clear(providerId, externalIdentity(endpoint, playbackProvider, sessionId, trackRevision, uri))
 
     private fun submit(provider: String?, track: PlaybackIdentity?, path: String?, mode: String?): Boolean {
-        if (!isActive() || provider == null || !providerId.matches(provider) || track == null || path == null) return false
+        if (!isActive() || provider == null || !PROVIDER_ID.matches(provider) || track == null || path == null) return false
         val display = CoverMode.entries.find { it.wireName == mode } ?: return false
         val video = runCatching { localMediaPath(path)?.let { CoverVideo.from(it, display) } }.getOrNull() ?: return false
         return inbox.submit(provider, track, video).also { if (it) changed() }
@@ -62,15 +62,6 @@ internal class CoverReceiver(
 
     private fun clear(provider: String?, track: PlaybackIdentity?): Boolean =
         (isActive() && track != null && provider != null && inbox.clear(provider, track)).also { if (it) changed() }
-
-    private fun host(id: String?, audio: String?) =
-        if (id != null && audio != null) PlaybackIdentity.Host(TrackIdentity(id, audio)) else null
-
-    private fun external(endpoint: String?, source: String?, session: String?, revision: Long, uri: String?) =
-        if (endpoint == null || source == null || session == null || uri == null) null else
-            runCatching { PlaybackIdentity.External(ObjectName(endpoint), source, session, revision, uri) }.getOrNull()
-
-    private companion object { val providerId = Regex("[A-Za-z0-9][A-Za-z0-9._-]{0,127}") }
 }
 
 internal class CoverBridge(endpoint: CoverReceiverMBean,
