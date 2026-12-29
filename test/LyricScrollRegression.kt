@@ -46,6 +46,7 @@ internal fun verifyLyricScrolling() {
     verifyEdgeResistance()
     verifyBlurQueue()
     verifyScrollBlur()
+    verifyEarlyCollapse()
     verifyPausedLyrics(document)
     verifyAuxiliaryOrder(lines.first())
     val backing = LyricLine(800, 2200, listOf(LyricWord("Echo", 800, 2200)), background = true)
@@ -119,6 +120,58 @@ internal fun verifyLyricScrolling() {
                 scene.render(frame * 1_000_000_000L / fps).close()
             }
             check(samples >= fps * 8)
+        } finally {
+            scene.close()
+        }
+    }
+}
+
+@OptIn(ExperimentalComposeUiApi::class)
+private fun verifyEarlyCollapse() {
+    val lines = listOf(0L to 9000L, 500L to 1000L, 1200L to 1800L, 6000L to 8000L).mapIndexed { i, (start, end) ->
+        val text = if (i == 3) "Incoming phrase with enough words to wrap across lines" else "Voice $i"
+        LyricLine(start, end, listOf(LyricWord(text, start, end)), group = i)
+    }
+    val document = LyricDocument(lines, LyricDocument.Origin.TTML)
+    val timeline = LyricTimeline(document)
+    for ((fps, rate) in listOf(30 to 1, 60 to 2, 120 to 1)) {
+        val viewport = ViewportMotion()
+        val clock = mutableStateOf(0L)
+        var previous = Float.NaN
+        var fading = false
+        val scene = ImageComposeScene(width = 360, height = 360) {
+            val measurer = rememberTextMeasurer()
+            val groups = remember { layoutLyrics(document, measurer, 360, 32f, false, false, false) }
+            viewport.height = (groups.first().height + groups.last().height + 4f) / .8f
+            Canvas(Modifier.fillMaxSize()) {
+                val ms = clock.value.coerceAtMost(6200L)
+                val frame = timeline.frame(ms)
+                val rows = viewport.update(groups, frame.focus, ms, 1f / fps, clock.value * 1_000_000 / rate,
+                    seek = false, playing = ms < 6200, playbackRate = rate.toFloat(), frame = frame)
+                val y = rows.last().y.value
+                if (ms in 4000..6100 && previous.isFinite()) check(abs(y - previous) * fps < 1800f) { "Fold jump at $ms" }
+                previous = y
+                if (ms <= 2000) check(rows.all { it.overflowOpacity == 1f })
+                if (clock.value >= 6200 + 1800 * rate) check(rows.all { it.overflowOpacity > .99f })
+                if (ms in 2000..5999 && rows[1].overflowOpacity in 0.05f..0.95f) fading = true
+                if (ms in 5960..6100) {
+                    check(rows.first().y.value >= 0f && y + groups.last().height <= viewport.height) {
+                        "Clipped incoming voice at $ms ($fps fps, ${rate}x): $y + ${groups.last().height} / ${viewport.height}"
+                    }
+                    check(rows[1].overflowOpacity == 0f && rows[2].overflowOpacity == 0f)
+                }
+                rows.forEachIndexed { i, row ->
+                    if (row.overflowOpacity > 0f) drawText(groups[i].rows.single().main,
+                        topLeft = Offset(0f, row.y.value), alpha = row.overflowOpacity)
+                }
+            }
+        }
+        try {
+            for (tick in 0..(fps * 62 / (10 * rate) + 2 * fps)) {
+                clock.value = tick * 1000L * rate / fps
+                scene.render(tick * 1_000_000_000L / fps).close()
+            }
+            check(fading) { "Missing early fade at $fps fps, ${rate}x" }
         } finally {
             scene.close()
         }

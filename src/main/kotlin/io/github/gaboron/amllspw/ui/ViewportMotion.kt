@@ -117,7 +117,7 @@ internal class ViewportMotion(private val wake: () -> Unit = {}, private val ori
             !endOfLyrics && interludeBefore == null && activeGroup in groups.indices
         if (eligible && lastFrame === frame && lastGroups === groups && lastFraming == framing) {
             stableSeconds += dt
-            if (stableSeconds >= 2.5f) {
+            if (stableSeconds >= 2.5f && !overflow.due(timeMs, playbackRate)) {
                 val lead = if (immediate || original) LyricScrollLead(followAnchor) else
                     lyricScrollLead(groups, buffers.current, activeGroup, timeMs, height, followAnchor, playbackRate)
                 if (lead.offset == currentOffset && lead.step == readingStep) {
@@ -169,7 +169,7 @@ internal class ViewportMotion(private val wake: () -> Unit = {}, private val ori
         val geometry = buffers.spare
         geometry.measure(groups, rows, interludeBefore, slotHeight, footerHeight, overflow.rows)
         val changed = !original && overflow.update(groups, geometry, timeMs, height, dt,
-            !manual && playing != false && interludeBefore == null, immediate,
+            !manual && playing != false && interludeBefore == null, immediate, playbackRate,
             focus = timelineFocus.takeIf { interludeBefore == null })
         if (changed) geometry.measure(groups, rows, interludeBefore, slotHeight, footerHeight, overflow.rows)
         val focusIndex = (if (overflow.latestOnly) groups.indexOfLast { group -> group.startMs <= timeMs }
@@ -185,8 +185,9 @@ internal class ViewportMotion(private val wake: () -> Unit = {}, private val ori
         val maxOffset = if (footerPresent) maxOf(0f, geometry.totalHeight - height * alignPosition) else maxOf(0f, geometry.tops.last())
         val solo = !immediate && !manual && !footerFocused && interludeBefore == null && active.indices.none { it != focusIndex && active[it] }
         val anchor = if (original || overflow.latestOnly && !solo) aligned else lyricScrollAnchor(groups, geometry, timeMs, height, aligned,
-            focus = focusIndex.takeIf { !footerFocused && interludeBefore == null })
-        val lead = if (solo && !original)
+            focus = focusIndex.takeIf { !footerFocused && interludeBefore == null },
+            previewBottom = overflow.previewBottom)
+        val lead = if (solo && !original && overflow.previewBottom == 0f)
             lyricScrollLead(groups, geometry, focusIndex, timeMs, height, anchor, playbackRate)
         else LyricScrollLead(anchor)
         if ((!solo && !immediate) || overflow.latestOnly || overflow.rows.any { it.hidden }) lastFrame = null
@@ -210,7 +211,8 @@ internal class ViewportMotion(private val wake: () -> Unit = {}, private val ori
             fun lyricOffset(layout: LyricGeometry): Float {
                 val preferred = layout.lyricTops[focusIndex] + layout.mainHeights[focusIndex] * alignAnchor - height * alignPosition
                 return if (original || overflow.latestOnly && !solo) preferred else
-                    lyricScrollAnchor(groups, layout, timeMs, height, preferred, focusIndex, includeInterlude = false)
+                    lyricScrollAnchor(groups, layout, timeMs, height, preferred, focusIndex, includeInterlude = false,
+                        previewBottom = overflow.previewBottom)
             }
             val anchorShift = when {
                 manual -> 0f

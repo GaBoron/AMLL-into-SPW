@@ -33,9 +33,10 @@ internal fun lyricVisibleSpan(groups: List<GroupLayout>, geometry: LyricGeometry
 
 /** Follow the lead while retaining its complete vocal context whenever it fits. */
 internal fun lyricScrollAnchor(groups: List<GroupLayout>, geometry: LyricGeometry, timeMs: Long,
-    viewportHeight: Float, preferredOffset: Float, focus: Int? = null, includeInterlude: Boolean = true): Float {
+    viewportHeight: Float, preferredOffset: Float, focus: Int? = null, includeInterlude: Boolean = true,
+    previewBottom: Float = 0f): Float {
     val span = lyricVisibleSpan(groups, geometry, timeMs, focus, includeInterlude) ?: return preferredOffset
-    val minimum = span.bottom - viewportHeight + lyricViewportBottomMargin(viewportHeight)
+    val minimum = maxOf(span.bottom, previewBottom) - viewportHeight + lyricViewportBottomMargin(viewportHeight)
     val maximum = span.top - lyricViewportTopMargin(viewportHeight)
     // Keep the retained head readable while completed slots make room below it.
     // Once the span fits, the same boundary joins the ordinary follow range continuously.
