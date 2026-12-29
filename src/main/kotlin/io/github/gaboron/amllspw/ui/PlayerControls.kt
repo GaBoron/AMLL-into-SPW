@@ -172,7 +172,7 @@ internal fun PlayerControls(presentation: LyricsPresentation, style: AmllPlayerS
                 }
                 Row(Modifier.fillMaxWidth().padding(top = style.volumeInset.dp), verticalAlignment = Alignment.CenterVertically) {
                     val speakerAlpha = if (LocalImmersiveControlInk.current != null) .85f else .5f
-                    PlayerIcon("icon_speaker", null, Modifier.size(24.dp), speakerAlpha)
+                    PlayerIcon("icon_speaker", null, Modifier.size(24.dp).frostedControl(enabled), speakerAlpha)
                     if (dynamic) {
                         val level = spectrum?.volumeSession?.level?.collectAsState()?.value ?: reportedVolume
                         PlayerSlider(level, enabled, "音量", reducedMotion = false, Modifier.weight(1f),
@@ -196,16 +196,18 @@ internal fun PlayerControls(presentation: LyricsPresentation, style: AmllPlayerS
                                 }
                             })
                     }
-                    PlayerIcon("icon_speaker_3", null, Modifier.size(24.dp), speakerAlpha)
+                    PlayerIcon("icon_speaker_3", null, Modifier.size(24.dp).frostedControl(enabled), speakerAlpha)
                 }
             }
         }
-        if (dock != null) dock.Controls(info, timeline, transport, volumeControls)
-        else Column(Modifier.fillMaxSize(), verticalArrangement = Arrangement.SpaceBetween) {
-            info()
-            timeline()
-            transport()
-            volumeControls()
+        CompositionLocalProvider(LocalFrostedControls provides options.frostedControls) {
+            if (dock != null) dock.Controls(info, timeline, transport, volumeControls)
+            else Column(Modifier.fillMaxSize(), verticalArrangement = Arrangement.SpaceBetween) {
+                info()
+                timeline()
+                transport()
+                volumeControls()
+            }
         }
     }
 }
@@ -316,14 +318,14 @@ internal fun PlayerMediaButtonContent(label: String, side: Float, iconSize: Floa
                 icon(Modifier.size(iconSize.dp).graphicsLayer {
                     scaleX = scale
                     scaleY = scale
-                }, if (enabled) 1f else .25f)
+                }.frostedControl(enabled), if (enabled) 1f else .25f)
             } else Box(Modifier.matchParentSize().clipToBounds(), contentAlignment = Alignment.Center) {
                 for (copy in 0..1) {
                     icon(Modifier.size(iconSize.dp).graphicsLayer {
                         scaleX = scale
                         scaleY = scale
                         translationX = (roll.value % 1f - copy) * side.dp.toPx() * rollDirection
-                    }, if (enabled) 1f else .25f)
+                    }.frostedControl(enabled), if (enabled) 1f else .25f)
                 }
             }
         }

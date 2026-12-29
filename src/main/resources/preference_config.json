@@ -93,7 +93,7 @@
         },
         {
           "type": "switch", "key": "frosted_fill", "title": "磨砂填充", "default_value": false,
-          "summary": "歌词沿用模糊后的背景色，深色处提亮，浅色处压暗。可与高级着色的外柔光叠加。"
+          "summary": "歌词、播放进度条、音量条和播放按钮融合前景色与模糊背景。主题舞台保留专属控件样式。"
         },
         {
           "type": "switch", "key": "colored_lyrics", "title": "彩色歌词", "default_value": false,

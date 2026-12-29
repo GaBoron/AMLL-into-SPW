@@ -268,6 +268,7 @@ private fun verifyAdvancedShading() {
     val timed = mutableStateOf(true)
     val stripes = mutableStateOf(false)
     val backdrop = mutableStateOf(Color.Black)
+    val ink = mutableStateOf(Color.White)
     val width = 300
     val scene = ImageComposeScene(width = width, height = 110) {
         val measurer = rememberTextMeasurer()
@@ -285,7 +286,7 @@ private fun verifyAdvancedShading() {
                 drawRect(Color.Gray, androidx.compose.ui.geometry.Offset(x.toFloat(), 0f),
                     androidx.compose.ui.geometry.Size(1f, size.height))
             }
-            with(painter) { paintLine(row, time.value, options.value, 1f, Color.White, 0f) }
+            with(painter) { paintLine(row, time.value, options.value, 1f, ink.value, 0f, adaptiveInk = ink.value == Color.Black) }
         }
     }
     var frame = 0L
@@ -315,11 +316,11 @@ private fun verifyAdvancedShading() {
             val plain = pixels(false)
             val frosted = pixels(false, fill = true)
             val interior = plain.indices.filter { plain[it] == 255 }.map { frosted[it] }
-            check(interior.average() in 50.0..65.0)
-            // Flat areas in the reference retain their hue, including on white.
+            check(interior.average() in 140.0..155.0)
+            // The blurred background should still tint the ink on light and dark scenes.
             val sample = plain.indexOf(255)
             for ((background, expected) in listOf(
-                Color.White to 0xeae8eb, Color(0xff253147) to 0x505c72, Color(0xff588ead) to 0x669dbc
+                Color.White to 0xebebeb, Color(0xff253147) to 0x9fa3ab, Color(0xff588ead) to 0xb1c4cf
             )) {
                 backdrop.value = background
                 scene.render(frame++ * 16_000_000L).use { image ->
@@ -330,6 +331,10 @@ private fun verifyAdvancedShading() {
                     }
                 }
             }
+            backdrop.value = Color.White
+            ink.value = Color.Black
+            check(pixels(false, fill = true)[sample] in 100..115)
+            ink.value = Color.White
             backdrop.value = Color.Black
             // A translucent tint alone would leave alternating background stripes visible.
             stripes.value = true
@@ -346,6 +351,12 @@ private fun verifyAdvancedShading() {
             if (timed.value) check(plain.indices.all { plain[it] != 0 || frosted[it] == 0 })
         }
         checkFill()
+        time.value = 0L
+        val waiting = pixels(false)
+        val glassWaiting = pixels(false, fill = true)
+        val peak = waiting.max()
+        val solid = waiting.indices.filter { waiting[it] == peak }
+        check(peak > 0 && solid.all { abs(glassWaiting[it] - waiting[it]) <= 5 })
         val sweep = (0L..4000L step 500L).map { ms ->
             time.value = ms
             pixels(false, fill = true).sum()

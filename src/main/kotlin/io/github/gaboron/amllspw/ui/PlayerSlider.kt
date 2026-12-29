@@ -69,6 +69,7 @@ internal fun PlayerSlider(value: Float, enabled: Boolean, label: String, reduced
     displayedValue: Float = value,
     stage: PlayerStage = PlayerStage.DEFAULT,
     onPreview: (Float?) -> Unit = {}, onCommit: (fraction: Float, shift: Boolean) -> Unit) {
+    val frost = enabled && LocalFrostedControls.current
     val adjustable = enabled && !readOnly
     val interactions = remember { MutableInteractionSource() }
     val hovered by interactions.collectIsHoveredAsState()
@@ -98,6 +99,7 @@ internal fun PlayerSlider(value: Float, enabled: Boolean, label: String, reduced
     Box(modifier.fillMaxWidth().height(if (spectrum != null) PLAYER_SPECTRUM_HEIGHT_DP.dp else 24.dp)
         .zIndex(if (dragging) 1f else 0f)) {
         Canvas(Modifier.fillMaxSize().graphicsLayer { translationX = bounce.dp.toPx() }
+            .frostedControl(enabled)
             .hoverable(interactions, adjustable).pointerInput(adjustable, gestureKey, cancelOnSecondaryPress) {
                 if (!adjustable) return@pointerInput
                 awaitEachGesture {
@@ -165,6 +167,7 @@ internal fun PlayerSlider(value: Float, enabled: Boolean, label: String, reduced
                     val lit = (position * spectrum.bands - band).coerceIn(0f, 1f)
                     val tint = when {
                         badApple -> color
+                        frost -> color.copy(alpha = .5f + .5f * lit)
                         ink != null && enabled -> lerp(Color(ink.spectrumRail), color, lit)
                         else -> color.copy(alpha = if (enabled) .38f + .54f * lit else .16f)
                     }
@@ -187,6 +190,11 @@ internal fun PlayerSlider(value: Float, enabled: Boolean, label: String, reduced
                 return@Canvas
             }
             clipPath(path) {
+                if (frost) {
+                    drawRect(color.copy(alpha = .5f))
+                    drawRect(color, size = Size(size.width * railProgress.coerceIn(0f, 1f), size.height))
+                    return@clipPath
+                }
                 if (badApple) drawPath(path, color, style = Stroke(2.dp.toPx()))
                 else drawRect(if (ink != null && enabled) Color(ink.rail) else color.copy(alpha = if (enabled) .27f else .08f))
                 drawRect(if (ink != null && enabled) color else color.copy(alpha = if (enabled) .82f else .1f),

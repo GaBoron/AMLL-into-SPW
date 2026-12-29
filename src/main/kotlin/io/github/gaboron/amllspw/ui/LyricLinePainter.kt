@@ -11,7 +11,7 @@ internal fun immersiveUnsungOpacity(highlight: Float) = .33f + .15f * highlight
 internal class LyricLinePainter(private val measurer: TextMeasurer) : AutoCloseable {
     private var closed = false
     private val textBlur = LyricTextBlur()
-    private val glass = LyricBackdrop()
+    private val glass = FrostedFill()
     private val words = WordHighlightPainter()
     private val ruby = LyricRubyPainter()
     private var rainbow: RainbowLyrics? = null
@@ -37,16 +37,25 @@ internal class LyricLinePainter(private val measurer: TextMeasurer) : AutoClosea
     }
 
     fun DrawScope.paintBackdrop(layout: LineLayout, positionMs: Long, options: RenderOptions,
-        highlight: Float, opacity: Float, flight: OrbitLetters.Flight?) {
+        highlight: Float, opacity: Float, flight: OrbitLetters.Flight?, color: Color, adaptiveInk: Boolean) {
         if (highlight <= .001f || opacity <= 0f) return
         val bounds = if (flight == null) layout.backdropBounds else layout.layerBounds
-        glass.draw(this, layout, bounds, opacity * highlight) {
-            if (!layout.line.hasWordTiming && flight == null) {
-                drawText(layout.main, color = Color.White)
-            } else {
-                val mask = options.copy(glow = false, advancedShading = false, frostedFill = false)
-                for (region in layout.words) with(words) {
-                    paint(layout, region, positionMs, highlight, mask, unsungOpacity = .38f, flight = flight)
+        val sigma = (layout.emPx * .21f).coerceIn(3f, 32f)
+        glass.draw(this, bounds, sigma, opacity * highlight, color) {
+            translate(top = layout.rubyHeight) {
+                if (!layout.line.hasWordTiming && flight == null) {
+                    drawText(layout.main, color = Color.White)
+                } else {
+                    val mask = options.copy(glow = false, advancedShading = false, frostedFill = false)
+                    // Match the waiting ink after the translucent glass tint is applied.
+                    val waiting = when {
+                        options.stage == PlayerStage.SUNLIT -> .86f
+                        adaptiveInk -> .80f
+                        else -> .70f
+                    }
+                    for (region in layout.words) with(words) {
+                        paint(layout, region, positionMs, highlight, mask, unsungOpacity = waiting, flight = flight)
+                    }
                 }
             }
         }
@@ -60,7 +69,7 @@ internal class LyricLinePainter(private val measurer: TextMeasurer) : AutoClosea
             val contrast = if (options.usesColoredInk && !adaptiveInk) layout.emPx else 0f
             if (highlight > 0f) {
                 if (rainbow == null && options.frostedFill)
-                    paintBackdrop(layout, positionMs, options, highlight, opacity, flight)
+                    paintBackdrop(layout, positionMs, options, highlight, opacity, flight, color, adaptiveInk)
                 // Moving words use one native effect layer; their changing shapes
                 // never trigger a CPU mask capture or convolution on the UI thread.
                 // Preserve the ink/glow colors drawn below; a final SRC_IN tint would

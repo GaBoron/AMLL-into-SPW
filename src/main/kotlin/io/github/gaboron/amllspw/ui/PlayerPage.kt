@@ -321,7 +321,9 @@ internal fun PlayerPage(presentation: LyricsPresentation, options: RenderOptions
                             .graphicsLayer { alpha = headerAlpha }, contentAlignment = Alignment.CenterStart) {
                             ImmersiveControlInk(ink) {
                                 PlayerTrackInfo(presentation, tall.smallInfoSize, uiReducedMotion, coverDirection) {
-                                    PlayerHeaderTransport(presentation, menuSize, uiReducedMotion, readPlayback, transport)
+                                    CompositionLocalProvider(LocalFrostedControls provides options.frostedControls) {
+                                        PlayerHeaderTransport(presentation, menuSize, uiReducedMotion, readPlayback, transport)
+                                    }
                                     menu()
                                 }
                             }

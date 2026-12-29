@@ -28,6 +28,8 @@ import io.github.gaboron.amllspw.lyrics.LyricDocument
 import io.github.gaboron.amllspw.lyrics.LyricLine
 import io.github.gaboron.amllspw.lyrics.LyricWord
 import io.github.gaboron.amllspw.ui.CustomLyricFontLoader
+import io.github.gaboron.amllspw.ui.LocalFrostedControls
+import io.github.gaboron.amllspw.ui.PlayerSlider
 import io.github.gaboron.amllspw.ui.LocalPlayerColor
 import io.github.gaboron.amllspw.ui.LyricBlurComposite
 import io.github.gaboron.amllspw.ui.LyricFontWeight
@@ -109,9 +111,39 @@ internal fun verifyPlayerFirstRender() {
     warmPlayerGlass()
     verifyFirstLyricsAndIcons()
     verifyLiveGlassBackdrop()
+    verifyFrostedSlider()
     verifyCustomFontSelection()
     verifyBlurMask()
     println("Player first render: background lyric layout, rainbow motion, shared SVG tint and live backdrop passed")
+}
+
+@OptIn(ExperimentalComposeUiApi::class)
+private fun verifyFrostedSlider() {
+    val frost = mutableStateOf(true)
+    val progress = mutableStateOf(.5f)
+    val scene = ImageComposeScene(width = 160, height = 24) {
+        Box(Modifier.fillMaxSize().background(Color.Black)) {
+            CompositionLocalProvider(LocalFrostedControls provides frost.value, LocalPlayerColor provides Color.White) {
+                PlayerSlider(progress.value, true, "Seek", true, onCommit = { _, _ -> })
+            }
+        }
+    }
+    try {
+        fun sample(frame: Long) = scene.render(frame * 16_666_667L).use { image ->
+            Bitmap.makeFromImage(image).use { pixels ->
+                check(pixels.getColor(40, 1) == 0xff000000.toInt())
+                listOf(40, 120).map { pixels.getColor(it, 12) and 255 }
+            }
+        }
+        val (lit, waiting) = sample(0)
+        check(lit in 140..155 && waiting in 65..80) { "Frosted slider: $lit / $waiting" }
+        progress.value = 1f
+        check(sample(1) == listOf(lit, lit))
+        frost.value = false
+        check(sample(2).all { it > lit })
+    } finally {
+        scene.close()
+    }
 }
 
 private fun verifyBlurMask() {
