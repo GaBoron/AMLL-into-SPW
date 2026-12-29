@@ -19,7 +19,7 @@ internal fun PopupMenuScope.immersivePlayerItem(enable: () -> Unit) {
     item(text = { Text("沉浸播放页") }, onClick = enable)
 }
 
-/** Supplies the dev24 host's ordinary menu builder with the same live state as its flyout. */
+/** Supplies the host's ordinary menu builder with the same live state as its flyout. */
 internal class NativeMoreMenu(
     target: NativePlayerTarget.MoreMenu,
     loader: ClassLoader,
@@ -29,6 +29,8 @@ internal class NativeMoreMenu(
     private val library = resolve(target.library)
     private val trackFlow = resolve(target.trackFlow)
     private val mediaId = resolve(target.mediaId)
+    private val lyricsActionFactory = target.lyricsActionFactory?.let(resolve)
+    private val lyricsActionEnabled = target.lyricsActionEnabled?.let(resolve)
     private val navigation = NativeNavigation(loader)
     private val trackNavigation = NativeTrackNavigation(builder, target.artistNames?.let(resolve), navigation)
 
@@ -44,11 +46,19 @@ internal class NativeMoreMenu(
         }
         val state = playbackState.collectAsState()
         val currentLyrics = if (id == null) null else lyrics.collectAsState().value
+        val lyricsAction = lyricsActionFactory?.invoke(null, currentLyrics, currentComposer, 0)
+        val lyricsEnabled = lyricsActionEnabled?.let { enabled ->
+            remember(currentLyrics) { enabled.invoke(null, currentLyrics) as Boolean }
+        } ?: false
         val items: PopupMenuScope.() -> Unit = {
             immersivePlayerItem(enableImmersive)
             divider()
             if (allowTrackNavigation && currentTrack != null) trackNavigation.append(this, currentTrack, navigator)
-            builder.invoke(null, currentTrack, item, navigator, clipboard, currentLyrics, id, state, this)
+            if (lyricsActionFactory != null && lyricsActionEnabled != null) {
+                builder.invoke(null, currentTrack, item, navigator, currentLyrics, lyricsEnabled, state, lyricsAction, this)
+            } else {
+                builder.invoke(null, currentTrack, item, navigator, clipboard, currentLyrics, id, state, this)
+            }
         }
         NativeGlassMenu(items, dismiss)
     }
