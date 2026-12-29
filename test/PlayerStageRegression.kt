@@ -84,7 +84,7 @@ internal fun verifyPlayerStages() = runBlocking {
             val lyrics = bounds("lyrics")
             val progress = bounds("播放进度")
             val rail = bounds("音量")
-            if (style in setOf(PlayerStage.NEON, PlayerStage.PRISM, PlayerStage.VECTOR, PlayerStage.COLLECTION)) {
+            if (style in setOf(PlayerStage.NEON, PlayerStage.PRISM, PlayerStage.VECTOR, PlayerStage.COLLECTION, PlayerStage.PEACH)) {
                 check(rail.height == progress.height)
                 click(Offset(rail.left + rail.width * .25f, rail.center.y))
                 check(abs(volume - .25f) < .01f)
@@ -118,7 +118,10 @@ internal fun verifyPlayerStages() = runBlocking {
             check(abs(seek - 45000) < 500) { "Seek failed for $style at $seek" }
             click(jacket.center)
             check(hidden.value)
-            if (style == PlayerStage.COLLECTION) check(bounds("歌曲封面") == jacket)
+            if (style == PlayerStage.PEACH) {
+                check(abs(jacket.center.x - 96f) < 2f && abs(jacket.center.y - 373f) < 2f)
+                check(bounds("歌曲封面") == jacket && bounds("播放进度") == progress)
+            } else if (style == PlayerStage.COLLECTION) check(bounds("歌曲封面") == jacket)
             else check(abs(bounds("歌曲封面").center.x - 420f) <= 1f)
             if (style == PlayerStage.SUNLIT) {
                 check(bounds("播放进度") == progress && bounds("音量") == rail)

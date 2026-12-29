@@ -28,6 +28,7 @@ internal fun StagePlayKey(stage: PlayerStage, content: @Composable () -> Unit) {
         return
     }
     val modifier = when (stage) {
+        PlayerStage.PEACH -> Modifier.background(peachCoral, CircleShape)
         PlayerStage.COLLECTION -> Modifier.background(collectionRose, CircleShape)
         PlayerStage.VECTOR -> Modifier.vectorPlayKey()
         PlayerStage.VINYL -> Modifier.background(amber, CircleShape)
@@ -43,7 +44,7 @@ internal fun StagePlayKey(stage: PlayerStage, content: @Composable () -> Unit) {
     }
     val tint = when (stage) {
         PlayerStage.VINYL -> Color(0xff301411)
-        PlayerStage.TAPE, PlayerStage.COLLECTION -> Color.White
+        PlayerStage.TAPE, PlayerStage.COLLECTION, PlayerStage.PEACH -> Color.White
         PlayerStage.POSTER -> lemon
         PlayerStage.ORRERY -> Color(0xff08232c)
         else -> LocalPlayerColor.current
@@ -58,7 +59,7 @@ internal fun DrawScope.drawStageProgress(stage: PlayerStage, progress: Float, he
     val h = height * if (stage == PlayerStage.TAPE) .84f else .45f
     val top = Offset(0f, y - h / 2)
     val thumb = Offset(x, y)
-    val dark = stage == PlayerStage.COLLECTION || stage == PlayerStage.TAPE || stage == PlayerStage.COMIC || stage == PlayerStage.SUNLIT
+    val dark = stage == PlayerStage.PEACH || stage == PlayerStage.COLLECTION || stage == PlayerStage.TAPE || stage == PlayerStage.COMIC || stage == PlayerStage.SUNLIT
     drawRect(if (dark) Color(0x3529211b) else Color(0x48ffffff), top, Size(size.width, h))
     when (stage) {
         PlayerStage.COLLECTION -> {
@@ -93,6 +94,10 @@ internal fun DrawScope.drawStageProgress(stage: PlayerStage, progress: Float, he
             drawRect(electric, top, Size(x, h))
             drawCircle(Color(0x74ff52ab), h * .5f + 5.dp.toPx(), thumb)
             drawCircle(Color.White, h * .5f + 2.dp.toPx(), thumb)
+        }
+        PlayerStage.PEACH -> {
+            drawRect(peachCoral, top, Size(x, h))
+            drawCircle(peachCoral, h + 2.dp.toPx(), thumb)
         }
         PlayerStage.POSTER -> {
             drawRect(lemon, top, Size(x, h))

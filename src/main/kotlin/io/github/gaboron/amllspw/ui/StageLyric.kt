@@ -16,6 +16,7 @@ internal fun DrawScope.paintStageLyric(stage: PlayerStage, row: LineLayout, ms: 
     val em = row.emPx
     val text = row.main
     when (stage) {
+        PlayerStage.PEACH -> return lerp(ink, Color(0xffbc4034), strength)
         PlayerStage.COLLECTION -> return lerp(ink, collectionRose, strength)
         PlayerStage.SUNLIT -> return lerp(ink, sunlitLyric, strength)
         PlayerStage.TAPE -> {

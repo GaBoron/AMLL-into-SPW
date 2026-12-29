@@ -58,7 +58,8 @@ internal class PlayerLyricVisibility(private val initiallyHidden: Boolean) {
 /** A manual toggle lasts until the song or its lyric availability changes. Keep the layout during IO. */
 @Composable
 internal fun rememberPlayerLyricVisibility(song: LyricsPresentation, options: RenderOptions): PlayerLyricVisibility {
-    if (options.stage == PlayerStage.COLLECTION) return remember { PlayerLyricVisibility(true) }
+    if (options.stage == PlayerStage.COLLECTION || options.stage == PlayerStage.PEACH)
+        return remember(options.stage) { PlayerLyricVisibility(true) }
     if (!options.centerCoverWithoutLyrics) return remember { PlayerLyricVisibility(false) }
     val original = options.original != null
     val previous = remember(original) { mutableStateOf(PlayerLyricVisibility(false)) }
@@ -177,8 +178,10 @@ internal fun PlayerPage(presentation: LyricsPresentation, options: RenderOptions
     val flowInput = if (flowPointer == null) Modifier else Modifier.trackArtworkFlowPointer(flowPointer)
     val measurer = rememberTextMeasurer()
     val density = LocalDensity.current
-    val pointer = rememberPlayerPointerIdle(autoHidePointer && pageExpanded && !glassPopups.active)
-    val pointerIcon = pointer?.icon
+    val pointer = rememberPlayerPointerIdle((autoHidePointer || stage == PlayerStage.PEACH) && pageExpanded && !glassPopups.active)
+    val pointerIcon = if (autoHidePointer) pointer?.icon else null
+    val peachIdle by animateFloatAsState(if (stage == PlayerStage.PEACH && pointer?.hidden == true) 1f else 0f,
+        if (uiReducedMotion) snap() else tween(240))
     val pointerModifier = if (pointer == null) Modifier
         else Modifier.trackPlayerPointer(pointer).pointerHoverIcon(pointerIcon ?: PointerIcon.Default,
             overrideDescendants = pointerIcon != null)
@@ -291,12 +294,14 @@ internal fun PlayerPage(presentation: LyricsPresentation, options: RenderOptions
                 Box(Modifier.fillMaxSize().badAppleInk()) {
                     // Fade between the spread-out controls and the portrait stack at the breakpoint.
                     val dock = landscape.dock?.takeIf { portrait < .5f }
+                    val dockAlpha = if (dock is PeachLayout) 1f - peachIdle else 1f
                     val controlsAlpha = chromeAlpha * when {
                         landscape.dock == null -> (1f - compact / .72f).coerceAtLeast(0f)
                         dock != null -> 1f - 2f * portrait
                         else -> (2f * portrait - 1f) * (1f - lyricVisibility / .72f).coerceAtLeast(0f)
                     }
-                    if (controlsAlpha > 0f) {
+                    if (dock is PeachLayout) dock.Labels(title, artist, presentation.album, controlsAlpha)
+                    if (controlsAlpha * dockAlpha > 0f) {
                         if (dock is CollectionLayout) dock.Index(presentation, collectionQueue.takeIf { pageExpanded }, controlsAlpha)
                         val bounds = when {
                             dock != null -> landscape.controls
@@ -308,11 +313,12 @@ internal fun PlayerPage(presentation: LyricsPresentation, options: RenderOptions
                             PlayerControls(presentation, style, options,
                                 Modifier.offset(bounds.left.dp, bounds.top.dp)
                                     .size(bounds.width.dp, bounds.height.dp).zIndex(1f)
-                                    .graphicsLayer { alpha = controlsAlpha },
+                                    .graphicsLayer { alpha = controlsAlpha * dockAlpha },
                                 readPlayback, onSeek, transport, readVolume, onVolume, readMode, onMode,
                                 queue = queue, spectrum = spectrum, portrait = portrait, dock = dock,
                                 info = {
-                                    if (dock is CollectionLayout) dock.NowPlaying(title, artist, menu)
+                                    if (dock is PeachLayout) menu()
+                                    else if (dock is CollectionLayout) dock.NowPlaying(title, artist, menu)
                                     else PlayerTrackInfo(presentation, infoSize, uiReducedMotion, coverDirection,
                                         subtleArtist = dock != null, menu = menu)
                                 })
@@ -360,10 +366,10 @@ internal fun PlayerPage(presentation: LyricsPresentation, options: RenderOptions
                                 }) { lyrics() }
                         }
                     }
-                    if (chromeAlpha > 0f && cornerControls != null) {
+                    if (chromeAlpha * dockAlpha > 0f && cornerControls != null) {
                         Box(Modifier.align(Alignment.BottomEnd).padding(end = blend(wide.cornerInset, tall.cornerInset).dp,
                             bottom = blend(wide.cornerBottom, tall.cornerBottom).dp).zIndex(2f)
-                            .graphicsLayer { alpha = chromeAlpha }) {
+                            .graphicsLayer { alpha = chromeAlpha * dockAlpha }) {
                             ImmersiveControlInk(ink) { cornerControls(blend(wide.cornerSize, tall.cornerSize)) }
                         }
                     }

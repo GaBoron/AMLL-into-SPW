@@ -72,6 +72,7 @@ internal fun StageArtwork(stage: PlayerStage, song: LyricsPresentation, slot: Mo
                 return
             }
         }
+        PlayerStage.PEACH -> PeachBackdrop(cover.image, fft, fade) { position }
         PlayerStage.VINYL -> VinylBackdrop()
         PlayerStage.SUNLIT -> SunlitBackdrop()
         PlayerStage.TAPE -> TapeBackdrop()
@@ -117,6 +118,7 @@ private fun StageFace(stage: PlayerStage, image: () -> ImageBitmap?, position: (
         withTransform({ scale(scale, scale, Offset.Zero) }) {
             val art = image()
             when (stage) {
+                PlayerStage.PEACH -> drawPeachCover(art)
                 PlayerStage.COLLECTION -> drawJacket(art, 0, 0, 1000)
                 PlayerStage.VINYL -> drawVinyl(art, position(), duration)
                 PlayerStage.SUNLIT -> drawSunlitDisc(art, position())
