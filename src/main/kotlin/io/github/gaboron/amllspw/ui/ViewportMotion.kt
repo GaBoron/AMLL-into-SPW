@@ -30,6 +30,7 @@ internal class ViewportMotion(private val wake: () -> Unit = {}, private val ori
     val footer = LyricFooterMotion()
     private var rows = emptyList<RowMotion>()
     private class Buffers(rows: List<RowMotion>) {
+        val constraints by lazy(LazyThreadSafetyMode.NONE) { LyricRowConstraints(rows.size) }
         val positions = rows.map { it.y }
         val active = BooleanArray(rows.size)
         val free = BooleanArray(rows.size)
@@ -289,7 +290,7 @@ internal class ViewportMotion(private val wake: () -> Unit = {}, private val ori
                 val target = staggerSpacing.target(index, targets[index], elapsed, free[index])
                 if (snap) spring.snap(target) else spring.update(target, dt)
             }
-            if (constrain) constrainLyricSprings(positions, extents, focusIndex, minimumY, motionStiffness)
+            if (constrain) buffers.constraints.constrainLyricSprings(positions, extents, focusIndex, minimumY, motionStiffness)
         }
         val footerStagger = (abs(groups.size - motionFocus) * 45L).coerceAtMost(270) * 1_000_000
         // Seeks retarget the current footer animation; only disabling motion skips transitions.

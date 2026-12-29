@@ -1,5 +1,7 @@
 package io.github.gaboron.amllspw.ui
 
+import io.github.gaboron.amllspw.timeline.SpringMotion
+
 internal const val LYRIC_INK_GAP = 4f
 
 internal data class LyricRowExtent(val top: Float, val bottom: Float)
@@ -23,64 +25,64 @@ internal inline fun lyricRowExtent(group: GroupLayout, backgroundSlide: Float, p
     return if (top.isFinite()) LyricRowExtent(top, bottom) else null
 }
 
-/** Constrain relative motion at painted text bounds, leaving paragraph whitespace free. */
-internal class LyricRowConstraints(extents: List<LyricRowExtent?>, focus: Int) {
-    private val indices = extents.indices.filter { extents[it] != null }
-    private val separation = DoubleArray(indices.size)
-    // The current lead has more inertia when a genuinely crowded pair shares an impulse.
-    private val weights = DoubleArray(indices.size) { if (indices[it] == focus) 8.0 else 1.0 }
+/** Scratch storage belongs to one viewport layout. Rebuild the visible prefix on every contact. */
+internal class LyricRowConstraints(size: Int) {
+    private val indices = IntArray(size)
+    private val separation = DoubleArray(size)
+    private val coordinates = DoubleArray(size)
+    private val sums = DoubleArray(size)
+    private val mass = DoubleArray(size)
+    private val bounds = DoubleArray(size)
+    private val starts = IntArray(size)
 
-    init {
-        for (i in 1 until indices.size) {
-            val upper = extents[indices[i - 1]]!!
-            val lower = extents[indices[i]]!!
-            // Leave a small ink gap while allowing the larger paragraph spacing to breathe.
-            separation[i] = separation[i - 1] + maxOf(0f, upper.bottom - lower.top + LYRIC_INK_GAP)
+    fun resolve(springs: List<SpringMotion>, extents: List<LyricRowExtent?>, focus: Int,
+        minimumY: FloatArray, frequency: Float) {
+        var count = 0
+        var previous: LyricRowExtent? = null
+        for (index in extents.indices) {
+            val extent = extents[index] ?: continue
+            indices[count] = index
+            if (previous != null) {
+                separation[count] = separation[count - 1] + maxOf(0f, previous.bottom - extent.top + LYRIC_INK_GAP)
+            }
+            previous = extent
+            count++
         }
+
+        // Correct positions before computing the velocity bounds from the new gaps.
+        project(count, focus, minimumY, 1.0,
+            coordinate = { index, offset -> springs[index].value.toDouble() - offset },
+            adjust = { index, delta -> springs[index].value += delta })
+
+        // Relative velocity >= -frequency * gap preserves separation under critical damping.
+        // Uniform scroll velocity cancels out, preserving the rebound.
+        project(count, focus, minimumY, frequency.toDouble(),
+            coordinate = { index, offset ->
+                val row = springs[index]
+                row.velocity + frequency * (row.value.toDouble() - offset)
+            },
+            adjust = { index, delta ->
+                val row = springs[index]
+                row.transfer(row.value, row.velocity + delta)
+            })
     }
 
-    /** A guard for changed text/layout; ordinary spring steps are protected by velocity. */
-    fun constrainPositions(positions: FloatArray, minimumY: FloatArray? = null) {
-        val coordinates = DoubleArray(indices.size) { positions[indices[it]].toDouble() - separation[it] }
-        val minimum = DoubleArray(indices.size) { i ->
-            (minimumY?.get(indices[i])?.toDouble() ?: Double.NEGATIVE_INFINITY) - separation[i]
-        }
-        val ordered = orderedProjection(coordinates, minimum)
-        indices.forEachIndexed { i, index -> positions[index] += (ordered[i] - coordinates[i]).toFloat() }
-    }
-
-    /**
-     * For a critically damped relative spring, gap velocity >= -frequency * gap
-     * guarantees that a nonnegative gap cannot cross zero while approaching a legal layout.
-     * A uniform scroll velocity cancels out of every pair, so its rebound is preserved.
-     */
-    fun constrainVelocities(positions: FloatArray, velocities: FloatArray, frequency: Float,
-        minimumY: FloatArray? = null) {
-        val coordinates = DoubleArray(indices.size) { i ->
-            velocities[indices[i]] + frequency * (positions[indices[i]].toDouble() - separation[i])
-        }
-        val minimum = DoubleArray(indices.size) { i ->
-            frequency * ((minimumY?.get(indices[i])?.toDouble() ?: Double.NEGATIVE_INFINITY) - separation[i])
-        }
-        val ordered = orderedProjection(coordinates, minimum)
-        indices.forEachIndexed { i, index -> velocities[index] += (ordered[i] - coordinates[i]).toFloat() }
-    }
+    private fun mean(block: Int) = maxOf(sums[block] / mass[block], bounds[block])
 
     /** Weighted isotonic regression resolves all neighbouring contacts in linear time. */
-    private fun orderedProjection(values: DoubleArray, minimum: DoubleArray): DoubleArray {
-        val sums = DoubleArray(values.size)
-        val mass = DoubleArray(values.size)
-        val bounds = DoubleArray(values.size)
-        val starts = IntArray(values.size)
-        val ends = IntArray(values.size)
+    private inline fun project(count: Int, focus: Int, minimumY: FloatArray, scale: Double,
+        coordinate: (Int, Double) -> Double, adjust: (Int, Float) -> Unit) {
         var blocks = 0
-        fun mean(block: Int) = maxOf(sums[block] / mass[block], bounds[block])
-        values.indices.forEach { i ->
-            sums[blocks] = values[i] * weights[i]
-            mass[blocks] = weights[i]
-            bounds[blocks] = minimum[i]
+        for (i in 0 until count) {
+            val index = indices[i]
+            val value = coordinate(index, separation[i])
+            coordinates[i] = value
+            // The current lead has more inertia when a crowded pair shares an impulse.
+            val weight = if (index == focus) 8.0 else 1.0
+            sums[blocks] = value * weight
+            mass[blocks] = weight
+            bounds[blocks] = scale * (minimumY[index].toDouble() - separation[i])
             starts[blocks] = i
-            ends[blocks] = i
             blocks++
             while (blocks > 1 && mean(blocks - 2) > mean(blocks - 1)) {
                 val lower = blocks - 1
@@ -88,15 +90,15 @@ internal class LyricRowConstraints(extents: List<LyricRowExtent?>, focus: Int) {
                 sums[upper] += sums[lower]
                 mass[upper] += mass[lower]
                 bounds[upper] = maxOf(bounds[upper], bounds[lower])
-                ends[upper] = ends[lower]
                 blocks--
             }
         }
-        val result = DoubleArray(values.size)
         for (block in 0 until blocks) {
             val value = mean(block)
-            for (i in starts[block]..ends[block]) result[i] = value
+            val end = if (block + 1 < blocks) starts[block + 1] else count
+            for (i in starts[block] until end) {
+                adjust(indices[i], (value - coordinates[i]).toFloat())
+            }
         }
-        return result
     }
 }

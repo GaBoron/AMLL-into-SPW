@@ -40,6 +40,14 @@ internal fun verifyNativeTime() {
         motion.update(100f, .016f)
         check(abs(motion.update(100f, .016f) - preview) < .0001f)
     }
+    // A matching target alone does not imply rest during a reversal or a delayed preview.
+    val resting = SpringMotion()
+    check(resting.preview(0f, .05f, 10f, .03f) > 0f)
+    resting.transfer(0f, 10f)
+    check(resting.update(0f, .016f) > 0f)
+    resting.transfer(0f, 10f)
+    check(resting.updateBounded(0f, .016f) == 0f && resting.velocity == 0f)
+
     val line = WordAnimation(listOf(LyricWord("长音", 0, 2000), LyricWord("end", 2000, 3000)), intArrayOf(2, 3), false)
     val progressOnly = line.frame(1000, includeTransforms = false)
     check(progressOnly.progress(0) == .5f && progressOnly.progress(1) == 0f)

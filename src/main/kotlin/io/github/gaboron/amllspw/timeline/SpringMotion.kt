@@ -14,6 +14,8 @@ internal class SpringMotion(var value: Float = 0f, private var stiffness: Float 
         velocity = speed
     }
     private fun step(mode: Int, target: Float, seconds: Float, prior: Float = target, delay: Float = 0f): Float {
+        // Match the native resting state exactly. A delayed preview can still move via prior.
+        if ((mode == 0 || mode == 2) && value == target && velocity == 0f) return value
         val bits = NativeTime.spring(mode, value, velocity, stiffness, damping, target, seconds, prior, delay)
         val x = Float.fromBits((bits ushr 32).toInt())
         if (mode != 1) transfer(x, Float.fromBits(bits.toInt()))
