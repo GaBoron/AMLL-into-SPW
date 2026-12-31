@@ -13,6 +13,7 @@ import io.github.gaboron.amllspw.lyrics.*
 import io.github.gaboron.amllspw.ui.LyricSharePopup
 import io.github.gaboron.amllspw.ui.LyricsPresentation
 import io.github.gaboron.amllspw.ui.renderLyricCard
+import io.github.gaboron.amllspw.ui.ShareTemplate
 import kotlinx.coroutines.runBlocking
 import java.awt.datatransfer.Clipboard
 import java.awt.datatransfer.DataFlavor
@@ -43,6 +44,13 @@ internal fun verifyLyricShare() {
     runBlocking {
         suspend fun render(rows: List<LyricLine>) = renderLyricCard(song, song.document.copy(lines = rows),
             false, "en", LocaleList("en"))
+        for (template in ShareTemplate.entries) {
+            val sample = renderLyricCard(withCover, song.document.copy(lines = lines.take(2)),
+                true, "en", LocaleList("en"), template)
+            val full = renderLyricCard(song, song.document.copy(lines = List(30) { lines[0].copy(group = it) }),
+                true, "en", LocaleList("en"), template)
+            check(full.height > sample.height * 2 && full.width == 1080) { template }
+        }
         val clipboard = Clipboard("share test")
         LyricClipboard.copyImage(render(lines.take(4)), clipboard)
         val image = clipboard.getData(DataFlavor.imageFlavor) as BufferedImage
@@ -57,8 +65,6 @@ internal fun verifyLyricShare() {
         check(backing.isNotEmpty() && backing.size < lead.size)
         val duet = render(listOf(lines[2])).toAwtImage()
         check(duet.ink(40..340).isEmpty() && duet.ink(740..1040).isNotEmpty())
-        val long = render(List(30) { lines[0].copy(group = it) })
-        check(long.height > long.width * 2)
     }
     println("Lyric sharing: checkbox selection, translations, vocal layout and image clipboard passed")
 }
@@ -95,18 +101,36 @@ private fun verifyShareSelection(song: LyricsPresentation, narrow: Boolean) {
         click(80, 562)
         check(texts.last() == "风吹过海岸\nCoastal wind\n回声\n你听见了吗\n回声") { texts }
         if (narrow) click(230, 34)
-        val deadline = System.nanoTime() + 5_000_000_000L
-        while (image == null && System.nanoTime() < deadline) {
-            Thread.sleep(15)
-            frame()
-            click(if (narrow) 240 else 620, 562)
+        fun copyCard(): BufferedImage {
+            image = null
+            val deadline = System.nanoTime() + 5_000_000_000L
+            while (image == null && System.nanoTime() < deadline) {
+                Thread.sleep(15)
+                frame()
+                click(if (narrow) 240 else 620, 562)
+            }
+            return checkNotNull(image).toAwtImage()
         }
-        val card = checkNotNull(image).toAwtImage()
+        val card = copyCard()
         check(card.getRGB(120, 120) and 0xff0000 == 0xff0000) { "Missing cover in the copied card" }
         fun whiteInk(columns: IntRange) = (card.height - 110 until card.height - 60).sumOf { y ->
             columns.count { x -> card.getRGB(x, y) == java.awt.Color.WHITE.rgb }
         }
         check(whiteInk(64..95) > 300 && whiteInk(368..419) > 300) { "Missing monochrome footer marks" }
+        val pickerX = if (narrow) 294 else 796
+        click(pickerX, 162)
+        click(pickerX, 230)
+        image = null
+        click(if (narrow) 240 else 620, 562)
+        val ticket = image?.toAwtImage() ?: copyCard()
+        val expected = runBlocking {
+            renderLyricCard(song, song.document.copy(lines = song.document.lines.take(4)),
+                true, "en", LocaleList("en"), ShareTemplate.TICKET).toAwtImage()
+        }
+        check(ticket.width == expected.width && ticket.height == expected.height)
+        check((0 until ticket.height step 5).all { y ->
+            (0 until ticket.width step 5).all { x -> ticket.getRGB(x, y) == expected.getRGB(x, y) }
+        }) { "Template switch did not preserve selected lyrics and translations" }
         if (narrow) click(230, 34)
         click(50, 86)
         click(80, 562)

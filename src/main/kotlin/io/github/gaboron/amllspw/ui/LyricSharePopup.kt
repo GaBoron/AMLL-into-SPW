@@ -7,6 +7,8 @@ import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.selection.selectable
+import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicText
@@ -15,6 +17,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.drawscope.withTransform
 import androidx.compose.ui.graphics.*
 import androidx.compose.ui.input.key.*
 import androidx.compose.ui.input.pointer.pointerInput
@@ -74,6 +77,7 @@ private fun LyricSharePanel(song: LyricsPresentation, language: String, dismiss:
     val translated = remember(translations) { translations.any { it.isNotBlank() } }
     var selected by remember(lines) { mutableStateOf(emptySet<Int>()) }
     var translate by remember(lines) { mutableStateOf(false) }
+    var template by remember { mutableStateOf(ShareTemplate.CLASSIC) }
     var preview by remember { mutableStateOf(false) }
     val selection = remember(song.document, selected) {
         song.document.copy(lines = lines.filterIndexed { index, _ -> index in selected })
@@ -82,17 +86,19 @@ private fun LyricSharePanel(song: LyricsPresentation, language: String, dismiss:
     val scroll = rememberLazyListState()
     val scope = rememberCoroutineScope()
     var copying by remember { mutableStateOf(false) }
-    var notice by remember(selection, translate) { mutableStateOf("") }
+    var notice by remember(selection, translate, template) { mutableStateOf("") }
 
     // Reset the previous image immediately so a rapid click cannot copy stale lyrics.
-    var card by remember(selection, translate, song, language, locales) {
+    var card by remember(selection, translate, song, language, locales, template) {
         mutableStateOf<Result<ImageBitmap>?>(null)
     }
-    LaunchedEffect(selection, translate, song, language, locales) {
+    LaunchedEffect(selection, translate, song, language, locales, template) {
         if (selected.isEmpty()) return@LaunchedEffect
         delay(90)
         card = try {
-            Result.success(withContext(Dispatchers.Default) { renderLyricCard(song, selection, translate, language, locales) })
+            Result.success(withContext(Dispatchers.Default) {
+                renderLyricCard(song, selection, translate, language, locales, template)
+            })
         } catch (cancelled: CancellationException) {
             throw cancelled
         } catch (failure: Exception) {
@@ -117,7 +123,7 @@ private fun LyricSharePanel(song: LyricsPresentation, language: String, dismiss:
         }
     }
 
-    BoxWithConstraints(Modifier.sizeIn(maxWidth = 884.dp, maxHeight = 680.dp).fillMaxSize()
+    BoxWithConstraints(Modifier.sizeIn(maxWidth = 964.dp, maxHeight = 680.dp).fillMaxSize()
         .clip(RoundedCornerShape(24.dp)).background(Color(0xff202024))
         // Keep taps in empty panel space from reaching the scrim behind it.
         .pointerInput(Unit) { awaitCancellation() }
@@ -183,6 +189,7 @@ private fun LyricSharePanel(song: LyricsPresentation, language: String, dismiss:
                             }
                         }
                     }
+                    TemplatePicker(song, template, !copying) { template = it }
                 }
             }
             Spacer(Modifier.height(12.dp))
@@ -199,6 +206,37 @@ private fun LyricSharePanel(song: LyricsPresentation, language: String, dismiss:
                 }
                 Action("复制歌词图片", Modifier.weight(1f), enabled = !copying && image != null, primary = true) {
                     if (image != null) copy("图片") { copyImage(image) }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun TemplatePicker(song: LyricsPresentation, selected: ShareTemplate, enabled: Boolean,
+    select: (ShareTemplate) -> Unit) {
+    val shape = RoundedCornerShape(14.dp)
+    BoxWithConstraints {
+        val edge = (maxHeight / ShareTemplate.entries.size - 23.dp).coerceIn(44.dp, 58.dp)
+        Column(Modifier.selectableGroup().verticalScroll(rememberScrollState()),
+            verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            for (template in ShareTemplate.entries) {
+                val active = selected == template
+                Column(Modifier.clip(shape).selectable(active, enabled, Role.RadioButton) { select(template) },
+                    horizontalAlignment = Alignment.CenterHorizontally) {
+                    Canvas(Modifier.size(edge)
+                        .border(2.dp, if (active) Color.White else Color.Transparent, shape)
+                        .padding(4.dp).clip(RoundedCornerShape(10.dp))) {
+                        val ratio = size.width / CARD_WIDTH
+                        withTransform({
+                            scale(ratio, ratio, Offset.Zero)
+                            inset(0f, 0f, size.width - CARD_WIDTH, size.height - CARD_WIDTH)
+                        }) {
+                            drawShareThumbnail(template, song)
+                        }
+                    }
+                    Label(template.label, size = 12, bold = active,
+                        color = if (active) Color.White else Color.LightGray)
                 }
             }
         }
