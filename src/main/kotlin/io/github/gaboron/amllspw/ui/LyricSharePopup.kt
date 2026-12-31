@@ -2,12 +2,14 @@ package io.github.gaboron.amllspw.ui
 
 import io.github.gaboron.amllspw.diagnostics.AmllLog
 import androidx.compose.animation.AnimatedContent
-import androidx.compose.animation.ExitTransition
-import androidx.compose.animation.SizeTransform
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.togetherWith
+import androidx.compose.animation.expandVertically
+import androidx.compose.animation.shrinkVertically
+import androidx.compose.animation.fadeOut
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
-import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.*
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.*
@@ -27,7 +29,8 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.drawscope.withTransform
 import androidx.compose.ui.graphics.*
 import androidx.compose.ui.input.key.*
-import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.input.pointer.*
+import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalLocaleList
 import androidx.compose.ui.platform.LocalWindowInfo
@@ -83,11 +86,24 @@ private fun LyricSharePanel(song: LyricsPresentation, language: String, dismiss:
     }
     val translated = remember(translations) { translations.any { it.isNotBlank() } }
     var selected by remember(lines) { mutableStateOf(emptySet<Int>()) }
+    var anchor by remember(lines) { mutableStateOf<Int?>(null) }
+    var modifiers by remember { mutableStateOf(PointerKeyboardModifiers()) }
+    fun select(index: Int) {
+        val start = anchor
+        if (modifiers.isShiftPressed && start != null) {
+            val range = minOf(start, index)..maxOf(start, index)
+            selected = if (modifiers.isCtrlPressed) selected + range else range.toSet()
+        } else {
+            selected = if (index in selected) selected - index else selected + index
+            anchor = index
+        }
+    }
     var translate by remember(lines) { mutableStateOf(false) }
     var template by remember { mutableStateOf(ShareTemplate.CLASSIC) }
     var preview by remember { mutableStateOf(false) }
-    val selection = remember(song.document, selected) {
-        song.document.copy(lines = lines.filterIndexed { index, _ -> index in selected })
+    val rowIds = remember(selected) { selected.sorted() }
+    val selection = remember(song.document, rowIds) {
+        song.document.copy(lines = rowIds.map(lines::get))
     }
     val locales = LocalLocaleList.current
     val scroll = rememberLazyListState()
@@ -97,17 +113,17 @@ private fun LyricSharePanel(song: LyricsPresentation, language: String, dismiss:
 
     // Keep the last preview on screen, but only allow copying the current request.
     var displayed by remember(song.trackKey, song.document, selected.isEmpty()) {
-        mutableStateOf<ImageBitmap?>(null)
+        mutableStateOf<ShareCard?>(null)
     }
-    var card by remember(selection, translate, song, language, locales, template) {
-        mutableStateOf<Result<ImageBitmap>?>(null)
+    var card by remember(rowIds, translate, song, language, locales, template) {
+        mutableStateOf<Result<ShareCard>?>(null)
     }
-    LaunchedEffect(selection, translate, song, language, locales, template) {
+    LaunchedEffect(rowIds, translate, song, language, locales, template) {
         if (selected.isEmpty()) return@LaunchedEffect
-        delay(50)
+        delay(16)
         card = try {
             Result.success(withContext(Dispatchers.Default) {
-                renderLyricCard(song, selection, translate, language, locales, template)
+                layoutShareCard(song, selection, translate, language, locales, template, rowIds)
             })
         } catch (cancelled: CancellationException) {
             throw cancelled
@@ -138,10 +154,19 @@ private fun LyricSharePanel(song: LyricsPresentation, language: String, dismiss:
         .clip(RoundedCornerShape(24.dp)).background(Color(0xff202024))
         // Keep taps in empty panel space from reaching the scrim behind it.
         .pointerInput(Unit) { awaitCancellation() }
+        .onPreviewKeyEvent {
+            if (!copying && it.isCtrlPressed && it.key == Key.A) {
+                if (it.type == KeyEventType.KeyDown) {
+                    anchor = null
+                    selected = lines.indices.toSet()
+                }
+                true
+            } else false
+        }
         .padding(16.dp)) {
         val wide = maxWidth >= 660.dp
         val showList = wide || !preview
-        val image = card?.getOrNull()
+        val readyCard = card?.getOrNull()
         val issue = card?.exceptionOrNull()?.let { it.message ?: "图片生成失败，请重试" }
         Column {
             Row(verticalAlignment = Alignment.CenterVertically) {
@@ -157,6 +182,7 @@ private fun LyricSharePanel(song: LyricsPresentation, language: String, dismiss:
                         Row(verticalAlignment = Alignment.CenterVertically) {
                             val all = selected.size == lines.size
                             Action(if (all) "取消全选" else "全选", enabled = !copying) {
+                                anchor = null
                                 selected = if (all) emptySet() else lines.indices.toSet()
                             }
                             Spacer(Modifier.weight(1f))
@@ -170,12 +196,23 @@ private fun LyricSharePanel(song: LyricsPresentation, language: String, dismiss:
                         }
                         Spacer(Modifier.height(8.dp))
                         Box(Modifier.weight(1f)) {
-                            LazyColumn(Modifier.fillMaxSize().padding(end = 10.dp), state = scroll,
+                            LazyColumn(Modifier.fillMaxSize().padding(end = 10.dp)
+                                .pointerInput(Unit) {
+                                    awaitPointerEventScope {
+                                        while (true) {
+                                            val event = awaitPointerEvent(PointerEventPass.Initial)
+                                            if (event.type == PointerEventType.Press) modifiers = event.keyboardModifiers
+                                            if (event.type == PointerEventType.Release) {
+                                                awaitPointerEvent(PointerEventPass.Final)
+                                                modifiers = PointerKeyboardModifiers()
+                                            }
+                                        }
+                                    }
+                                }, state = scroll,
                                 verticalArrangement = Arrangement.spacedBy(3.dp)) {
                                 itemsIndexed(lines) { index, line ->
-                                    val translation = if (translate) translations[index] else ""
-                                    ShareRow(line, index in selected, translation, !copying) {
-                                        selected = if (it) selected + index else selected - index
+                                    ShareRow(line, index in selected, translations[index], translate, !copying) {
+                                        select(index)
                                     }
                                 }
                             }
@@ -186,15 +223,14 @@ private fun LyricSharePanel(song: LyricsPresentation, language: String, dismiss:
                 if (wide || preview) {
                     Box(Modifier.weight(1f).fillMaxHeight().clip(RoundedCornerShape(16.dp))
                         .background(Color.Black.copy(alpha = .22f)).padding(12.dp), contentAlignment = Alignment.Center) {
-                        val visibleCard = displayed
-                        if (visibleCard == null) {
-                            Label(when {
-                                selected.isEmpty() -> "勾选歌词后预览图片"
-                                issue != null -> issue
-                                else -> "正在生成图片…"
-                            }, color = Color.LightGray)
-                        } else {
-                            SharePreview(visibleCard)
+                        AnimatedContent(displayed, contentKey = { it != null }, contentAlignment = Alignment.Center,
+                            transitionSpec = { (fadeIn(tween(180)) togetherWith fadeOut(tween(120))).using(null) },
+                            label = "share preview visibility") { visibleCard ->
+                            if (visibleCard == null) {
+                                Label(issue ?: "勾选歌词后预览图片", color = Color.LightGray)
+                            } else {
+                                SharePreview(visibleCard)
+                            }
                         }
                     }
                     TemplatePicker(song, template, !copying) { template = it }
@@ -212,24 +248,12 @@ private fun LyricSharePanel(song: LyricsPresentation, language: String, dismiss:
                 Action("复制文本", Modifier.weight(1f), enabled = !copying && selected.isNotEmpty()) {
                     copy("文本") { copyText(selection.plainText(translate, language)) }
                 }
-                Action("复制歌词图片", Modifier.weight(1f), enabled = !copying && image != null, primary = true) {
-                    if (image != null) copy("图片") { copyImage(image) }
+                Action("复制歌词图片", Modifier.weight(1f), enabled = !copying && readyCard != null, primary = true) {
+                    if (readyCard != null) copy("图片") {
+                        copyImage(withContext(Dispatchers.Default) { readyCard.bitmap() })
+                    }
                 }
             }
-        }
-    }
-}
-
-@Composable
-private fun SharePreview(image: ImageBitmap) {
-    Column(Modifier.verticalScroll(rememberScrollState())) {
-        AnimatedContent(image, Modifier.fillMaxWidth().clip(RoundedCornerShape(16.dp)), transitionSpec = {
-            // Keep an opaque base under the incoming image to avoid a dip in brightness.
-            (fadeIn(tween(160)) togetherWith ExitTransition.KeepUntilTransitionsFinished)
-                .using(SizeTransform { _, _ -> tween(160) })
-        }, label = "lyric share preview") { card ->
-            Image(card, "歌词图片预览", Modifier.fillMaxWidth().aspectRatio(card.width.toFloat() / card.height),
-                filterQuality = FilterQuality.High)
         }
     }
 }
@@ -240,43 +264,57 @@ private fun TemplatePicker(song: LyricsPresentation, selected: ShareTemplate, en
     val shape = RoundedCornerShape(14.dp)
     BoxWithConstraints {
         val edge = (maxHeight / ShareTemplate.entries.size - 23.dp).coerceIn(44.dp, 58.dp)
-        Column(Modifier.selectableGroup().verticalScroll(rememberScrollState()),
-            verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            for (template in ShareTemplate.entries) {
-                val active = selected == template
-                Column(Modifier.clip(shape).selectable(active, enabled, Role.RadioButton) { select(template) },
-                    horizontalAlignment = Alignment.CenterHorizontally) {
-                    Canvas(Modifier.size(edge)
-                        .border(2.dp, if (active) Color.White else Color.Transparent, shape)
-                        .padding(4.dp).clip(RoundedCornerShape(10.dp))) {
-                        val ratio = size.width / CARD_WIDTH
-                        withTransform({
-                            scale(ratio, ratio, Offset.Zero)
-                            inset(0f, 0f, size.width - CARD_WIDTH, size.height - CARD_WIDTH)
-                        }) {
-                            drawShareThumbnail(template, song)
+        var itemHeight by remember { mutableIntStateOf(0) }
+        val position by animateFloatAsState(selected.ordinal.toFloat(), tween(260))
+        Box(Modifier.verticalScroll(rememberScrollState())) {
+            Column(Modifier.selectableGroup(),
+                verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                for (template in ShareTemplate.entries) {
+                    val active = selected == template
+                    Column(Modifier.onSizeChanged { itemHeight = it.height }.clip(shape)
+                        .selectable(active, enabled, Role.RadioButton) { select(template) },
+                        horizontalAlignment = Alignment.CenterHorizontally) {
+                        Canvas(Modifier.size(edge)
+                            .padding(4.dp).clip(RoundedCornerShape(10.dp))) {
+                            val ratio = size.width / CARD_WIDTH
+                            withTransform({
+                                scale(ratio, ratio, Offset.Zero)
+                                inset(0f, 0f, size.width - CARD_WIDTH, size.height - CARD_WIDTH)
+                            }) {
+                                drawShareThumbnail(template, song)
+                            }
                         }
+                        Label(template.label, size = 12, bold = active,
+                            color = if (active) Color.White else Color.LightGray)
                     }
-                    Label(template.label, size = 12, bold = active,
-                        color = if (active) Color.White else Color.LightGray)
                 }
             }
+            Box(Modifier.align(Alignment.TopCenter).offset {
+                IntOffset(0, ((itemHeight + 8.dp.roundToPx()) * position).toInt())
+            }.size(edge).border(2.dp, Color.White, shape))
         }
     }
 }
 
 @Composable
-private fun ShareRow(line: LyricLine, checked: Boolean, translation: String, enabled: Boolean, change: (Boolean) -> Unit) {
+private fun ShareRow(line: LyricLine, checked: Boolean, translation: String, translate: Boolean,
+    enabled: Boolean, change: () -> Unit) {
     Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp))
         .background(Color.White.copy(alpha = if (checked) .12f else 0f))
-        .toggleable(checked, enabled, Role.Checkbox, onValueChange = change).padding(10.dp),
+        .toggleable(checked, enabled, Role.Checkbox) { change() }.padding(10.dp),
         verticalAlignment = Alignment.CenterVertically) {
         CheckMark(checked)
         Column(Modifier.weight(1f).padding(start = 12.dp)) {
             val align = if (line.duet) TextAlign.Right else TextAlign.Left
             Label(line.text, Modifier.fillMaxWidth(), size = if (line.background) 14 else 17,
                 bold = !line.background, align = align)
-            if (translation.isNotBlank()) Label(translation, Modifier.fillMaxWidth(), color = Color.LightGray, align = align)
+            if (translation.isNotBlank()) {
+                AnimatedVisibility(translate,
+                    enter = expandVertically(tween(180), expandFrom = Alignment.Top) + fadeIn(tween(120, 120)),
+                    exit = fadeOut(tween(90)) + shrinkVertically(tween(170, 60), shrinkTowards = Alignment.Top)) {
+                    Label(translation, Modifier.fillMaxWidth(), color = Color.LightGray, align = align)
+                }
+            }
         }
     }
 }

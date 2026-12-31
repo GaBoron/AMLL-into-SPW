@@ -12,7 +12,7 @@ import io.github.gaboron.amllspw.host.LyricClipboard
 import io.github.gaboron.amllspw.lyrics.*
 import io.github.gaboron.amllspw.ui.LyricSharePopup
 import io.github.gaboron.amllspw.ui.LyricsPresentation
-import io.github.gaboron.amllspw.ui.renderLyricCard
+import io.github.gaboron.amllspw.ui.layoutShareCard
 import io.github.gaboron.amllspw.ui.ShareTemplate
 import kotlinx.coroutines.runBlocking
 import org.jetbrains.skia.Bitmap
@@ -43,13 +43,13 @@ internal fun verifyLyricShare() {
     verifyShareSelection(withCover, false)
     verifyShareSelection(withCover, true)
     runBlocking {
-        suspend fun render(rows: List<LyricLine>) = renderLyricCard(song, song.document.copy(lines = rows),
-            false, "en", LocaleList("en"))
+        suspend fun render(rows: List<LyricLine>) = layoutShareCard(song, song.document.copy(lines = rows),
+            false, "en", LocaleList("en")).bitmap()
         for (template in ShareTemplate.entries) {
-            val sample = renderLyricCard(withCover, song.document.copy(lines = lines.take(2)),
-                true, "en", LocaleList("en"), template)
-            val full = renderLyricCard(song, song.document.copy(lines = List(30) { lines[0].copy(group = it) }),
-                true, "en", LocaleList("en"), template)
+            val sample = layoutShareCard(withCover, song.document.copy(lines = lines.take(2)),
+                true, "en", LocaleList("en"), template).bitmap()
+            val full = layoutShareCard(song, song.document.copy(lines = List(30) { lines[0].copy(group = it) }),
+                true, "en", LocaleList("en"), template).bitmap()
             check(full.height > sample.height * 2 && full.width == 1080) { template }
         }
         val clipboard = Clipboard("share test")
@@ -80,10 +80,20 @@ private fun verifyShareSelection(song: LyricsPresentation, narrow: Boolean) {
     try {
         var time = 0L
         val previews = mutableListOf<List<Int>>()
+        val listFrames = mutableListOf<List<Int>>()
+        val borders = mutableListOf<Int>()
         var sampling = false
         fun frame() {
             scene.render(time.also { time += 16_666_667L }).use { rendered ->
                 if (sampling) Bitmap.makeFromImage(rendered).use { pixels ->
+                    if (!narrow) listFrames.add((165..212).map { y -> pixels.getColor(42, y) })
+                    val right = if (narrow) 332 else 836
+                    val border = (70..310).firstOrNull { y ->
+                        (right - 3..right).any { x ->
+                            (y until y + 14).all { pixels.getColor(x, it) == java.awt.Color.WHITE.rgb }
+                        }
+                    }
+                    if (border != null) borders.add(border)
                     val left = if (narrow) 70 else 490
                     previews.add((210..390 step 15).flatMap { y ->
                         (left..left + 140 step 10).map { x -> pixels.getColor(x, y) }
@@ -91,13 +101,14 @@ private fun verifyShareSelection(song: LyricsPresentation, narrow: Boolean) {
                 }
             }
         }
-        fun click(x: Int, y: Int) {
+        fun click(x: Int, y: Int, shift: Boolean = false, ctrl: Boolean = false) {
+            val keys = PointerKeyboardModifiers(isShiftPressed = shift, isCtrlPressed = ctrl)
             val point = Offset(x + 12f, y + 12f)
             scene.sendPointerEvent(PointerEventType.Press, point, timeMillis = time / 1_000_000,
-                buttons = PointerButtons(isPrimaryPressed = true), button = PointerButton.Primary)
+                buttons = PointerButtons(isPrimaryPressed = true), button = PointerButton.Primary, keyboardModifiers = keys)
             frame()
             scene.sendPointerEvent(PointerEventType.Release, point, timeMillis = time / 1_000_000,
-                buttons = PointerButtons(), button = PointerButton.Primary)
+                buttons = PointerButtons(), button = PointerButton.Primary, keyboardModifiers = keys)
             frame()
             frame()
         }
@@ -105,9 +116,13 @@ private fun verifyShareSelection(song: LyricsPresentation, narrow: Boolean) {
         click(80, 562)
         check(texts.isEmpty())
         click(42, 222)
-        click(42, 140)
+        click(42, 140, shift = true)
+        click(42, 180, ctrl = true)
         click(80, 562)
         check(texts.single() == "风吹过海岸\n你听见了吗") { texts }
+        click(42, 222, shift = true, ctrl = true)
+        click(80, 562)
+        check(texts.last() == "风吹过海岸\n回声\n你听见了吗") { texts }
         click(50, 86)
         click(if (narrow) 260 else 365, 86)
         click(80, 562)
@@ -119,7 +134,7 @@ private fun verifyShareSelection(song: LyricsPresentation, narrow: Boolean) {
             while (image == null && System.nanoTime() < deadline) {
                 Thread.sleep(15)
                 frame()
-                click(if (narrow) 240 else 620, 562)
+                if (image == null) click(if (narrow) 240 else 620, 562)
             }
             return checkNotNull(image).toAwtImage()
         }
@@ -129,6 +144,30 @@ private fun verifyShareSelection(song: LyricsPresentation, narrow: Boolean) {
             columns.count { x -> card.getRGB(x, y) == java.awt.Color.WHITE.rgb }
         }
         check(whiteInk(64..95) > 300 && whiteInk(368..419) > 300) { "Missing monochrome footer marks" }
+        if (!narrow) {
+            fun verifyReflow(x: Int, y: Int) {
+                previews.clear()
+                sampling = true
+                frame()
+                click(x, y)
+                repeat(32) {
+                    Thread.sleep(5)
+                    frame()
+                }
+                sampling = false
+                check(previews.distinct().size >= 5 && previews.takeLast(3).distinct().size == 1) {
+                    "Preview failed to reflow smoothly at $x, $y"
+                }
+            }
+            verifyReflow(365, 86)
+            check(listFrames.distinct().size >= 5) { "Translation collapsed without moving the next row" }
+            verifyReflow(42, 180)
+            verifyReflow(42, 180)
+            verifyReflow(365, 86)
+            previews.clear()
+        }
+        repeat(15) { frame() }
+        borders.clear()
         val pickerX = if (narrow) 294 else 796
         sampling = true
         frame()
@@ -138,14 +177,17 @@ private fun verifyShareSelection(song: LyricsPresentation, narrow: Boolean) {
         image = null
         click(if (narrow) 240 else 620, 562)
         val ticket = image?.toAwtImage() ?: copyCard()
-        repeat(15) { frame() }
+        repeat(23) { frame() }
         sampling = false
         check(previews.distinct().size >= 5 && previews.takeLast(3).distinct().size == 1) {
             "Expected intermediate preview frames followed by a stable image"
         }
+        check(borders.distinct().size >= 5 && borders.last() - borders.first() > 110) {
+            "Selection border did not travel across templates: $borders"
+        }
         val expected = runBlocking {
-            renderLyricCard(song, song.document.copy(lines = song.document.lines.take(4)),
-                true, "en", LocaleList("en"), ShareTemplate.TICKET).toAwtImage()
+            layoutShareCard(song, song.document.copy(lines = song.document.lines.take(4)),
+                true, "en", LocaleList("en"), ShareTemplate.TICKET).bitmap().toAwtImage()
         }
         check(ticket.width == expected.width && ticket.height == expected.height)
         check((0 until ticket.height step 5).all { y ->
@@ -154,7 +196,7 @@ private fun verifyShareSelection(song: LyricsPresentation, narrow: Boolean) {
         if (narrow) click(230, 34)
         click(50, 86)
         click(80, 562)
-        check(texts.size == 2)
+        check(texts.size == 3)
         image = null
         click(if (narrow) 240 else 620, 562)
         check(image == null) { "Copied stale preview after clearing the selection" }

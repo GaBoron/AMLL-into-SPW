@@ -4,6 +4,7 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.*
+import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.CanvasDrawScope
 import androidx.compose.ui.graphics.drawscope.drawIntoCanvas
 import androidx.compose.ui.graphics.drawscope.scale
@@ -22,9 +23,10 @@ private val saltMark by lazy { recordPlayerIcon("salt_mark") }
 private val amllMark by lazy { recordPlayerIcon("amll_mark") }
 
 /** Measure in export pixels, independent of monitor scaling and the size of the preview. */
-internal suspend fun renderLyricCard(song: LyricsPresentation, selection: LyricDocument,
+internal suspend fun layoutShareCard(song: LyricsPresentation, selection: LyricDocument,
     includeTranslation: Boolean, language: String, locales: LocaleList,
-    template: ShareTemplate = ShareTemplate.CLASSIC): ImageBitmap {
+    template: ShareTemplate = ShareTemplate.CLASSIC,
+    rowIds: List<Int> = selection.lines.indices.toList()): ShareCard {
     require(selection.lines.isNotEmpty())
     val density = Density(1f)
     val measurer = TextMeasurer(createFontFamilyResolver(), locales, density, LayoutDirection.Ltr, cacheSize = 32)
@@ -62,49 +64,73 @@ internal suspend fun renderLyricCard(song: LyricsPresentation, selection: LyricD
     val bodyHeight = ceil(groups.last().top + groups.last().rowHeights.sum()).toInt()
     require(bodyHeight <= 32_000) { "图片过长，请减少所选行数或复制文本" }
     val height = maxOf(CARD_WIDTH, template.top + template.bottom + bodyHeight)
-    val ratio = min(1f, 16_000f / height)
-    val bitmap = ImageBitmap(ceil(CARD_WIDTH * ratio).toInt(), ceil(height * ratio).toInt())
-    val ink = template.ink
-    val size = Size(CARD_WIDTH.toFloat(), height.toFloat())
-    CanvasDrawScope().draw(density, LayoutDirection.Ltr, Canvas(bitmap), size) {
-        scale(ratio, pivot = Offset.Zero) {
-            drawShareDesign(template, song)
-            val metaY = template.metadata(size.height, song.artwork != null).y
-            val headerTop = metaY - (title.size.height + artist.size.height + 6) / 2f
-            fun alignedX(layout: TextLayoutResult) = if (template.centered) metaX - layout.size.width / 2f else metaX
-            drawText(title, ink, Offset(alignedX(title), headerTop))
-            drawText(artist, ink.copy(alpha = .86f), Offset(alignedX(artist), headerTop + title.size.height + 6))
-            val bodyTop = (height + template.top - template.bottom - bodyHeight) / 2f
-            for (group in groups) {
-                context.ensureActive()
-                var y = bodyTop + group.top
-                group.rows.forEachIndexed { index, row ->
-                    val x = pad + row.inset
-                    drawText(row.main, ink, Offset(x, y))
-                    for (layer in row.content.auxiliary) {
-                        drawText(layer.layout, ink.copy(alpha = .78f), Offset(x, y + layer.top))
-                    }
-                    y += group.rowHeights[index]
-                }
+    val bodyTop = (height + template.top - template.bottom - bodyHeight) / 2f
+    val rows = buildMap {
+        for (group in groups) {
+            context.ensureActive()
+            var y = bodyTop + group.top
+            group.rows.forEachIndexed { index, row ->
+                put(rowIds[row.documentIndex], ShareRowLayout(row, pad + row.inset, y))
+                y += group.rowHeights[index]
             }
-            val center = height - 86f
-            val footerWidth = 44 + salt.size.width + 44 + cross.size.width + 64 + amll.size.width
-            val start = if (template.centered) (CARD_WIDTH - footerWidth) / 2f else pad
-            if (ink != Color.White) drawIntoCanvas {
-                it.saveLayer(Rect(0f, center - 44f, size.width, center + 44f),
-                    Paint().apply { colorFilter = ColorFilter.tint(ink) })
-            }
-            val saltX = start + 44f
-            val crossX = saltX + salt.size.width + 22f
-            val markX = crossX + cross.size.width + 22f
-            drawPlayerIcon(saltMark, start, center - 22f, Size(30.5f, 44f))
-            drawText(salt, Color.White, Offset(saltX, center - salt.size.height / 2f))
-            drawText(cross, Color.White, Offset(crossX, center - cross.size.height / 2f))
-            // The three bands occupy x=14..66, y=22..58 of the original 80px tile.
-            drawPlayerIcon(amllMark, markX - 14f, center - 40f, Size(80f, 80f))
-            drawText(amll, Color.White, Offset(markX + 64f, center - amll.size.height / 2f))
-            if (ink != Color.White) drawIntoCanvas { it.restore() }
         }
     }
-    return bitmap
+    val ink = template.ink
+    return ShareCard(template, height.toFloat(), rows) {
+        drawShareDesign(template, song)
+        val metaY = template.metadata(size.height, song.artwork != null).y
+        val headerTop = metaY - (title.size.height + artist.size.height + 6) / 2f
+        fun alignedX(layout: TextLayoutResult) = if (template.centered) metaX - layout.size.width / 2f else metaX
+        drawText(title, ink, Offset(alignedX(title), headerTop))
+        drawText(artist, ink.copy(alpha = .86f), Offset(alignedX(artist), headerTop + title.size.height + 6))
+        val center = size.height - 86f
+        val footerWidth = 44 + salt.size.width + 44 + cross.size.width + 64 + amll.size.width
+        val start = if (template.centered) (CARD_WIDTH - footerWidth) / 2f else pad
+        if (ink != Color.White) drawIntoCanvas {
+            it.saveLayer(Rect(0f, center - 44f, size.width, center + 44f),
+                Paint().apply { colorFilter = ColorFilter.tint(ink) })
+        }
+        val saltX = start + 44f
+        val crossX = saltX + salt.size.width + 22f
+        val markX = crossX + cross.size.width + 22f
+        drawPlayerIcon(saltMark, start, center - 22f, Size(30.5f, 44f))
+        drawText(salt, Color.White, Offset(saltX, center - salt.size.height / 2f))
+        drawText(cross, Color.White, Offset(crossX, center - cross.size.height / 2f))
+        // The three bands occupy x=14..66, y=22..58 of the original 80px tile.
+        drawPlayerIcon(amllMark, markX - 14f, center - 40f, Size(80f, 80f))
+        drawText(amll, Color.White, Offset(markX + 64f, center - amll.size.height / 2f))
+        if (ink != Color.White) drawIntoCanvas { it.restore() }
+    }
+}
+
+internal class ShareCard(
+    val template: ShareTemplate,
+    val height: Float,
+    val rows: Map<Int, ShareRowLayout>,
+    val drawFrame: DrawScope.() -> Unit,
+) {
+    suspend fun bitmap(): ImageBitmap {
+        val ratio = min(1f, 16_000f / height)
+        val bitmap = ImageBitmap(ceil(CARD_WIDTH * ratio).toInt(), ceil(height * ratio).toInt())
+        val context = currentCoroutineContext()
+        CanvasDrawScope().draw(Density(1f), LayoutDirection.Ltr, Canvas(bitmap), Size(CARD_WIDTH.toFloat(), height)) {
+            scale(ratio, pivot = Offset.Zero) {
+                drawFrame()
+                for (row in rows.values) {
+                    context.ensureActive()
+                    row.draw(this, template.ink)
+                }
+            }
+        }
+        return bitmap
+    }
+}
+
+internal class ShareRowLayout(val line: LineLayout, val x: Float, val y: Float) {
+    fun draw(scope: DrawScope, ink: Color, translationAlpha: Float = 1f) = with(scope) {
+        drawText(line.main, ink, Offset(x, y))
+        for (layer in line.content.auxiliary) {
+            drawText(layer.layout, ink.copy(alpha = .78f * ink.alpha * translationAlpha), Offset(x, y + layer.top))
+        }
+    }
 }
