@@ -32,23 +32,45 @@ impl Kernel {
         }
     }
 
-    // Transpose while writing. Both the horizontal and vertical passes can
-    // then read contiguous rows, including the fractional edge samples.
-    fn pass(&self, src: &[f32], dst: &mut [f32], width: usize, height: usize) {
-        for (y, row) in src.chunks_exact(width).enumerate() {
+    fn horizontal(&self, src: &[f32], dst: &mut [f32], width: usize) {
+        for (row, out) in src.chunks_exact(width).zip(dst.chunks_exact_mut(width)) {
             let mut sum = row.iter().take(self.radius + 1).sum::<f32>();
-            for x in 0..width {
+            for (x, pixel) in out.iter_mut().enumerate() {
                 let left = if x > self.radius {
                     row[x - self.radius - 1]
                 } else {
                     0.
                 };
                 let right = row.get(x + self.radius + 1).copied().unwrap_or(0.);
-                dst[x * height + y] = (sum + self.tail * (left + right)) * self.normalization;
+                *pixel = (sum + self.tail * (left + right)) * self.normalization;
                 sum += right;
                 if x >= self.radius {
                     sum -= row[x - self.radius];
                 }
+            }
+        }
+    }
+
+    // Advance all columns together so both passes write contiguous rows.
+    // Keep each column's add/subtract order identical to the horizontal pass.
+    fn vertical(&self, src: &[f32], dst: &mut [f32], width: usize, scratch: &mut [f32]) {
+        scratch.fill(0.);
+        let (sums, zero) = scratch.split_at_mut(width);
+        let rows = src.chunks_exact(width);
+        for row in rows.clone().take(self.radius + 1) {
+            for (sum, value) in sums.iter_mut().zip(row) {
+                *sum += value;
+            }
+        }
+        let row_at = |y: Option<usize>| y.and_then(|i| rows.clone().nth(i)).unwrap_or(zero);
+        for (y, out) in dst.chunks_exact_mut(width).enumerate() {
+            let top = row_at(y.checked_sub(self.radius + 1));
+            let bottom = row_at(Some(y + self.radius + 1));
+            let leaving = row_at(y.checked_sub(self.radius));
+            for x in 0..width {
+                out[x] = (sums[x] + self.tail * (top[x] + bottom[x])) * self.normalization;
+                sums[x] += bottom[x];
+                sums[x] -= leaving[x];
             }
         }
     }
@@ -59,6 +81,7 @@ struct Buffers {
     input: Vec<i8>,
     first: Vec<f32>,
     second: Vec<f32>,
+    columns: Vec<f32>,
     output: Vec<u8>,
 }
 
@@ -75,31 +98,22 @@ impl Buffers {
         let w = width.div_ceil(scale);
         let h = height.div_ceil(scale);
         self.first.resize(w * h, 0.);
-        self.second.resize(w * h, 0.);
         if scale == 1 {
             for (value, &alpha) in self.first.iter_mut().zip(&self.input) {
                 *value = f32::from(alpha as u8);
             }
+        } else if scale == 2 {
+            downsample::<2>(&self.input, &mut self.first, width);
         } else {
-            // Average full footprints before decimation. Missing texels are transparent.
-            for (y, rows) in self.input.chunks(width * scale).enumerate() {
-                for x in 0..w {
-                    let start = x * scale;
-                    let end = (start + scale).min(width);
-                    let sum = rows
-                        .chunks_exact(width)
-                        .flat_map(|row| &row[start..end])
-                        .map(|&v| u32::from(v as u8))
-                        .sum::<u32>();
-                    self.first[y * w + x] = sum as f32 / (scale * scale) as f32;
-                }
-            }
+            downsample::<4>(&self.input, &mut self.first, width);
         }
         if sigma > 0. {
             let kernel = Kernel::new(sigma, scale);
+            self.second.resize(w * h, 0.);
+            self.columns.resize(w * 2, 0.);
             for _ in 0..3 {
-                kernel.pass(&self.first, &mut self.second, w, h);
-                kernel.pass(&self.second, &mut self.first, h, w);
+                kernel.horizontal(&self.first, &mut self.second, w);
+                kernel.vertical(&self.second, &mut self.first, w, &mut self.columns);
             }
         }
         // Skia consumes premultiplied white RGBA_F16. Preserve weak gradients
@@ -114,7 +128,34 @@ impl Buffers {
     }
 }
 
+// Each footprint sums at most 16 bytes, exactly representable in f32.
+// Partial footprints retain the full divisor for transparent padding.
+fn downsample<const SCALE: usize>(input: &[i8], dst: &mut [f32], width: usize) {
+    for (rows, out) in input
+        .chunks(width * SCALE)
+        .zip(dst.chunks_mut(width.div_ceil(SCALE)))
+    {
+        out.fill(0.);
+        for row in rows.chunks_exact(width) {
+            let (blocks, tail) = row.as_chunks::<SCALE>();
+            for (pixel, block) in out.iter_mut().zip(blocks) {
+                *pixel += block.iter().map(|&v| u32::from(v as u8)).sum::<u32>() as f32;
+            }
+            if !tail.is_empty() {
+                out[blocks.len()] += tail.iter().map(|&v| u32::from(v as u8)).sum::<u32>() as f32;
+            }
+        }
+        for pixel in out {
+            *pixel /= (SCALE * SCALE) as f32;
+        }
+    }
+}
+
 static BUFFERS: Store<Buffers> = Store::new();
+
+#[cfg(test)]
+#[path = "../../../test/blur.rs"]
+mod tests;
 
 #[no_mangle]
 pub extern "system" fn Java_io_github_gaboron_amllspw_ui_NativeBlur_create(
