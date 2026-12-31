@@ -54,6 +54,11 @@ fn ambient(p: &[i32], bg: &[u8], field: &Field) -> Vec<i32> {
         plane[at][3] += w;
     }
     let mut temp = vec![[0.; 4]; plane.len()];
+    // Every level samples the same field coordinates. Keep the rounded colors
+    // packed so the four passes share a single interpolation per texel.
+    let backdrop: Vec<_> = (0..plane.len())
+        .map(|i| field.color(32 + 2 * (i % PLATE) as i32, 32 + 2 * (i / PLATE) as i32))
+        .collect();
     let mut out = Vec::with_capacity(plane.len() * 4);
     for (level, radius) in [4, 7, 13, 20].into_iter().enumerate() {
         for _ in 0..3 {
@@ -61,12 +66,11 @@ fn ambient(p: &[i32], bg: &[u8], field: &Field) -> Vec<i32> {
             blur(&temp, &mut plane, radius, PLATE);
         }
         let prior = 0.011 + 0.014 * level as f32;
-        for (i, c) in plane.iter().enumerate() {
-            let backdrop =
-                rgb(field.color(32 + 2 * (i % PLATE) as i32, 32 + 2 * (i / PLATE) as i32));
+        for (c, &color) in plane.iter().zip(&backdrop) {
+            let background = rgb(color);
             let scale = 1. / (c[3] + prior);
             out.push(pack(std::array::from_fn(|k| {
-                let linear = (c[k] + LINEAR[backdrop[k] as usize] * prior) * scale;
+                let linear = (c[k] + LINEAR[background[k] as usize] * prior) * scale;
                 ENCODE[((linear * STEPS as f32).round() as usize).min(STEPS)]
             })));
         }

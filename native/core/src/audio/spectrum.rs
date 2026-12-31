@@ -173,7 +173,6 @@ struct Analyzer {
     bands: Vec<Band>,
     bins: [Vec<f32>; 2],
     shape: Option<(i32, usize, usize)>,
-    ranked: Vec<f64>,
     exposure: f64,
     pulse: Pulse,
     output: Vec<f32>,
@@ -198,7 +197,6 @@ impl Analyzer {
             bands,
             bins: Default::default(),
             shape: None,
-            ranked: vec![0.; count],
             exposure: 0.06,
             pulse: Pulse::default(),
             output: vec![0.; count + 1],
@@ -235,7 +233,9 @@ impl Analyzer {
         let shape = (rate, full.len(), detail.len());
         let step = 400_f64.ln() / (self.bands.len() - 1) as f64;
         let mut peak: f64 = 0.;
-        for (band, ranked) in self.bands.iter_mut().zip(&mut self.ranked) {
+        // Exposure ignores the two strongest bands. Keep ties as separate bands.
+        let mut strongest = [0.; 3];
+        for band in &mut self.bands {
             let bins = if band.frequency < 250. { full } else { detail };
             if self.shape != Some(shape) {
                 band.filter
@@ -245,14 +245,25 @@ impl Analyzer {
             if band.frequency <= 125. {
                 peak = peak.max(band.magnitude);
             }
-            *ranked = band.magnitude;
+            let mut value = band.magnitude;
+            if value > strongest[2] {
+                for slot in &mut strongest {
+                    if value > *slot {
+                        std::mem::swap(slot, &mut value);
+                    }
+                }
+            }
         }
         self.shape = Some(shape);
         if bass {
             self.pulse.accept(peak, dt);
         }
-        self.ranked.sort_unstable_by(f64::total_cmp);
-        let desired = (self.ranked[self.ranked.len().saturating_sub(3)] * 1.8).max(0.018);
+        let reference = if self.bands.len() == 2 {
+            strongest[1]
+        } else {
+            strongest[2]
+        };
+        let desired = (reference * 1.8).max(0.018);
         let response = if desired > self.exposure { 0.35 } else { 2.8 };
         self.exposure += (desired - self.exposure) * -(-dt / response).exp_m1();
         for band in &mut self.bands {
