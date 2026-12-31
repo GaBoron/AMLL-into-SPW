@@ -15,6 +15,7 @@ import io.github.gaboron.amllspw.ui.LyricsPresentation
 import io.github.gaboron.amllspw.ui.renderLyricCard
 import io.github.gaboron.amllspw.ui.ShareTemplate
 import kotlinx.coroutines.runBlocking
+import org.jetbrains.skia.Bitmap
 import java.awt.datatransfer.Clipboard
 import java.awt.datatransfer.DataFlavor
 import java.awt.image.BufferedImage
@@ -78,7 +79,18 @@ private fun verifyShareSelection(song: LyricsPresentation, narrow: Boolean) {
     }
     try {
         var time = 0L
-        fun frame() = scene.render(time.also { time += 16_666_667L }).close()
+        val previews = mutableListOf<List<Int>>()
+        var sampling = false
+        fun frame() {
+            scene.render(time.also { time += 16_666_667L }).use { rendered ->
+                if (sampling) Bitmap.makeFromImage(rendered).use { pixels ->
+                    val left = if (narrow) 70 else 490
+                    previews.add((210..390 step 15).flatMap { y ->
+                        (left..left + 140 step 10).map { x -> pixels.getColor(x, y) }
+                    })
+                }
+            }
+        }
         fun click(x: Int, y: Int) {
             val point = Offset(x + 12f, y + 12f)
             scene.sendPointerEvent(PointerEventType.Press, point, timeMillis = time / 1_000_000,
@@ -118,11 +130,19 @@ private fun verifyShareSelection(song: LyricsPresentation, narrow: Boolean) {
         }
         check(whiteInk(64..95) > 300 && whiteInk(368..419) > 300) { "Missing monochrome footer marks" }
         val pickerX = if (narrow) 294 else 796
+        sampling = true
+        frame()
         click(pickerX, 162)
+        check(previews.first() == previews[2]) { "Preview disappeared while switching templates" }
         click(pickerX, 230)
         image = null
         click(if (narrow) 240 else 620, 562)
         val ticket = image?.toAwtImage() ?: copyCard()
+        repeat(15) { frame() }
+        sampling = false
+        check(previews.distinct().size >= 5 && previews.takeLast(3).distinct().size == 1) {
+            "Expected intermediate preview frames followed by a stable image"
+        }
         val expected = runBlocking {
             renderLyricCard(song, song.document.copy(lines = song.document.lines.take(4)),
                 true, "en", LocaleList("en"), ShareTemplate.TICKET).toAwtImage()

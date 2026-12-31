@@ -1,6 +1,13 @@
 package io.github.gaboron.amllspw.ui
 
 import io.github.gaboron.amllspw.diagnostics.AmllLog
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.ExitTransition
+import androidx.compose.animation.SizeTransform
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.*
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.*
@@ -88,13 +95,16 @@ private fun LyricSharePanel(song: LyricsPresentation, language: String, dismiss:
     var copying by remember { mutableStateOf(false) }
     var notice by remember(selection, translate, template) { mutableStateOf("") }
 
-    // Reset the previous image immediately so a rapid click cannot copy stale lyrics.
+    // Keep the last preview on screen, but only allow copying the current request.
+    var displayed by remember(song.trackKey, song.document, selected.isEmpty()) {
+        mutableStateOf<ImageBitmap?>(null)
+    }
     var card by remember(selection, translate, song, language, locales, template) {
         mutableStateOf<Result<ImageBitmap>?>(null)
     }
     LaunchedEffect(selection, translate, song, language, locales, template) {
         if (selected.isEmpty()) return@LaunchedEffect
-        delay(90)
+        delay(50)
         card = try {
             Result.success(withContext(Dispatchers.Default) {
                 renderLyricCard(song, selection, translate, language, locales, template)
@@ -105,6 +115,7 @@ private fun LyricSharePanel(song: LyricsPresentation, language: String, dismiss:
             AmllLog.error("歌词分享图片生成失败", failure)
             Result.failure(failure)
         }
+        displayed = card?.getOrNull()
     }
     fun copy(label: String, action: suspend () -> Unit) {
         copying = true
@@ -175,18 +186,15 @@ private fun LyricSharePanel(song: LyricsPresentation, language: String, dismiss:
                 if (wide || preview) {
                     Box(Modifier.weight(1f).fillMaxHeight().clip(RoundedCornerShape(16.dp))
                         .background(Color.Black.copy(alpha = .22f)).padding(12.dp), contentAlignment = Alignment.Center) {
-                        if (image == null) {
+                        val visibleCard = displayed
+                        if (visibleCard == null) {
                             Label(when {
                                 selected.isEmpty() -> "勾选歌词后预览图片"
                                 issue != null -> issue
                                 else -> "正在生成图片…"
                             }, color = Color.LightGray)
                         } else {
-                            Column(Modifier.verticalScroll(rememberScrollState())) {
-                                Image(image, "歌词图片预览", Modifier.fillMaxWidth()
-                                    .aspectRatio(image.width.toFloat() / image.height).clip(RoundedCornerShape(16.dp)),
-                                    filterQuality = FilterQuality.High)
-                            }
+                            SharePreview(visibleCard)
                         }
                     }
                     TemplatePicker(song, template, !copying) { template = it }
@@ -208,6 +216,20 @@ private fun LyricSharePanel(song: LyricsPresentation, language: String, dismiss:
                     if (image != null) copy("图片") { copyImage(image) }
                 }
             }
+        }
+    }
+}
+
+@Composable
+private fun SharePreview(image: ImageBitmap) {
+    Column(Modifier.verticalScroll(rememberScrollState())) {
+        AnimatedContent(image, Modifier.fillMaxWidth().clip(RoundedCornerShape(16.dp)), transitionSpec = {
+            // Keep an opaque base under the incoming image to avoid a dip in brightness.
+            (fadeIn(tween(160)) togetherWith ExitTransition.KeepUntilTransitionsFinished)
+                .using(SizeTransform { _, _ -> tween(160) })
+        }, label = "lyric share preview") { card ->
+            Image(card, "歌词图片预览", Modifier.fillMaxWidth().aspectRatio(card.width.toFloat() / card.height),
+                filterQuality = FilterQuality.High)
         }
     }
 }
@@ -276,11 +298,12 @@ private fun CheckMark(checked: Boolean) {
 private fun Action(text: String, modifier: Modifier = Modifier, enabled: Boolean = true, primary: Boolean = false,
     click: () -> Unit) {
     val fill = if (primary) Color.White else Color(0xff39393e)
-    Box(modifier.clip(RoundedCornerShape(50)).background(fill.copy(alpha = if (enabled) 1f else .34f))
+    val emphasis by animateFloatAsState(if (enabled) 1f else 0f, tween(150))
+    Box(modifier.clip(RoundedCornerShape(50)).background(fill.copy(alpha = .34f + .66f * emphasis))
         .clickable(enabled = enabled, role = Role.Button, onClick = click).padding(horizontal = 14.dp, vertical = 10.dp),
         contentAlignment = Alignment.Center) {
         val color = if (primary) Color.Black else Color.White
-        Label(text, color = color.copy(alpha = if (enabled) 1f else .5f), bold = true)
+        Label(text, color = color.copy(alpha = .5f + .5f * emphasis), bold = true)
     }
 }
 
