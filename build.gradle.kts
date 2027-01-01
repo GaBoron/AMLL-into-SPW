@@ -132,7 +132,7 @@ val sourceArchive = tasks.register<Zip>("sourceArchive") {
     from("gradle") { into("gradle") }
     from("native/ffmpeg") { into("native/ffmpeg") }
     from(engine) {
-        include("Cargo.toml", "Cargo.lock", "src/**")
+        include("Cargo.toml", "Cargo.lock", "src/**", "vendor/**")
         into("native/core")
     }
     from("docs") { into("docs") }

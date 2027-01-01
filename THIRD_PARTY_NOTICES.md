@@ -53,7 +53,7 @@ ASM 位于 `classes/org/objectweb/asm/`，Gson 位于 `classes/com/google/gson/`
 
 Rust 核心位于 `classes/native/core/`。插件的 `licenses/rust.zip` 按构建目标收录依赖清单、版本、来源及各 crate 随附的许可和声明。可在 [Cargo.toml](native/core/Cargo.toml) 查看直接依赖，在 [Cargo.lock](native/core/Cargo.lock) 查看锁定版本。
 
-日语分词使用 [mecab_rs](https://crates.io/crates/mecab_rs) 和 [mecab_dict_ipadic](https://crates.io/crates/mecab_dict_ipadic) 内置的 IPADIC 词典。词典的作者和 NAIST 许可见 `licenses/rust.zip` 内 `mecab_dict_ipadic-0.1.1/licenses/` 下的 `AUTHORS` 和 `COPYING`。
+日语分词使用随仓库内置于 `native/core/vendor/` 的 `mecab_rs 0.1.3`（BSD-3-Clause）和 `mecab_dict_ipadic 0.1.1`（BSD-3-Clause 与 NAIST-2003，内置 IPADIC 2.7.0-20070801 词典）。两者的 BSD-3-Clause 许可与 IPADIC 词典的作者及 NAIST 许可均保留在对应源码目录，并随包收录于 `licenses/rust.zip`（`mecab_rs-0.1.3/LICENSE`、`mecab_dict_ipadic-0.1.1/LICENSE` 及 `mecab_dict_ipadic-0.1.1/licenses/` 下的 `AUTHORS` 和 `COPYING`）。
 
 SPW 提供 [Workshop API 0.1.0-dev24](https://github.com/Moriafly/spw-workshop-api/tree/0.1.0-dev24)、PF4J、Kotlin 标准库、Compose Desktop、Skia 和 [Salt UI 3.1.0-alpha02](https://github.com/Moriafly/SaltUI/tree/3.1.0-alpha02)。源码归档附带 [Gradle Wrapper](https://docs.gradle.org/current/userguide/gradle_wrapper.html)，适用 [Apache-2.0](licenses/Apache-2.0.txt)。
 

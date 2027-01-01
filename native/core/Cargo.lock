@@ -587,14 +587,10 @@ dependencies = [
 [[package]]
 name = "mecab_dict_ipadic"
 version = "0.1.1"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "d5f2ef730cbe22e8f66cb707b4068b279c09f9e23877a2291006be525cf52f50"
 
 [[package]]
 name = "mecab_rs"
 version = "0.1.3"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "94ce97897eb2a3398957941c6587dd680ca9a42ca44f940289e3aae03d523670"
 dependencies = [
  "dirs",
  "lzma-rust2",
