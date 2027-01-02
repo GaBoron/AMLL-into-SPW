@@ -59,11 +59,19 @@ private fun burst(center: Offset, radius: Float, points: Int) = Path().apply {
     close()
 }
 
+private val comicBackingBase by lazy { burst(stageCenter, 479f, 14) }
+private val comicStickerPos = Offset(813f, 769f)
+private val comicStickerStar by lazy { burst(comicStickerPos, 157f, 12) }
+private val comicStroke10 = Stroke(10f)
+private val comicStroke13 = Stroke(13f, cap = StrokeCap.Round)
+
 internal fun DrawScope.drawComicCover(art: ImageBitmap?, ms: Long) {
     val beat = sin(ms.mod(2000) * .0031415927f)
-    val backing = burst(stageCenter, 479f + 15f * beat, 14)
-    drawPath(backing, aqua)
-    drawPath(backing, comicInk, style = Stroke(9f))
+    val factor = (479f + 15f * beat) / 479f
+    scale(factor, factor, stageCenter) {
+        drawPath(comicBackingBase, aqua)
+        drawPath(comicBackingBase, comicInk, style = Stroke(9f / factor))
+    }
     rotate(7f, stageCenter) {
         drawRect(comicInk, Offset(149f, 149f), Size(702f, 702f))
         drawRect(comicPink, Offset(161f, 161f), Size(678f, 678f))
@@ -74,15 +82,14 @@ internal fun DrawScope.drawComicCover(art: ImageBitmap?, ms: Long) {
         drawRect(comicInk, Offset(180f, 184f), Size(650f, 650f))
         drawJacket(art, 189, 193, 632)
     }
-    val sticker = Offset(813f, 769f)
+    val sticker = comicStickerPos
     rotate(13f + 6f * beat, sticker) {
-        val star = burst(sticker, 157f, 12)
-        drawPath(star, Color(0xffffed52))
-        drawPath(star, comicInk, style = Stroke(10f))
+        drawPath(comicStickerStar, Color(0xffffed52))
+        drawPath(comicStickerStar, comicInk, style = comicStroke10)
         drawOval(comicInk, sticker - Offset(47f, 58f), Size(24f, 52f))
         drawLine(comicInk, sticker + Offset(18f, -24f), sticker + Offset(51f, -42f), 15f, StrokeCap.Round)
         drawArc(comicInk, 12f, 156f, false, sticker - Offset(57f, 41f), Size(114f, 106f),
-            style = Stroke(13f, cap = StrokeCap.Round))
+            style = comicStroke13)
     }
     rotate(-10f, Offset(184f, 140f)) {
         repeat(3) { i ->

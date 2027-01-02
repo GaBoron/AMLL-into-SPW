@@ -46,18 +46,30 @@ impl Cursor {
     }
 
     pub fn due(&mut self, grid: Option<Grid>, frame: i64, rate: i64) -> bool {
+        self.sync_grid(grid, frame, rate);
+        self.due_synced(frame, rate)
+    }
+
+    pub fn sync_grid(&mut self, grid: Option<Grid>, frame: i64, rate: i64) {
         if grid != self.grid {
             self.grid = grid;
             if let Some(last) = self.last {
                 self.next = self.schedule(frame, last, rate);
             }
         }
+    }
+
+    pub fn due_synced(&mut self, frame: i64, rate: i64) -> bool {
         if frame < self.next {
             return false;
         }
         self.last = Some(frame);
         self.next = self.schedule(frame, frame, rate);
         true
+    }
+
+    pub fn next_frame(&self) -> i64 {
+        self.next
     }
 }
 
@@ -130,16 +142,19 @@ impl Scan {
         if !self.input.len().is_multiple_of(channels) {
             return Err("incomplete decoded frame".into());
         }
+        let mask = self.window.len() - 1;
+        let hop_mask = self.hop - 1;
         for offset in (0..self.input.len()).step_by(channels) {
+            let head = self.head;
             for (index, history) in self.history.iter_mut().enumerate() {
                 let value = self.input[offset + index];
                 if !value.is_finite() {
                     return Err("nonfinite PCM input".into());
                 }
-                history[self.head] = value;
+                history[head] = value;
             }
-            self.head = (self.head + 1) % self.window.len();
-            if self.head.is_multiple_of(self.hop) {
+            self.head = (head + 1) & mask;
+            if (self.head & hop_mask) == 0 {
                 let strength = self.flux()?;
                 self.attacks.push(strength);
                 if self.attacks.len() == self.limit {
@@ -154,11 +169,18 @@ impl Scan {
         self.power.fill(0.);
         for history in &self.history {
             let (end, start) = history.split_at(self.head);
-            for ((out, &window), &sample) in self
-                .real
+            let split = start.len();
+            for ((out, &window), &sample) in self.real[..split]
                 .iter_mut()
-                .zip(&self.window)
-                .zip(start.iter().chain(end))
+                .zip(&self.window[..split])
+                .zip(start)
+            {
+                *out = f64::from(sample) * window;
+            }
+            for ((out, &window), &sample) in self.real[split..]
+                .iter_mut()
+                .zip(&self.window[split..])
+                .zip(end)
             {
                 *out = f64::from(sample) * window;
             }
@@ -170,9 +192,11 @@ impl Scan {
             }
         }
         let mut flux = 0.;
+        let scale100 = 100. * self.scale;
+        let last_idx = self.power.len() - 1;
         for i in 1..self.power.len() {
-            let magnitude = (100. * self.scale * self.power[i].sqrt()).ln_1p();
-            let baseline = if i <= 4 || i + 1 == self.power.len() {
+            let magnitude = (scale100 * self.power[i].sqrt()).ln_1p();
+            let baseline = if i <= 4 || i == last_idx {
                 self.previous[i]
             } else {
                 self.previous[i - 1]

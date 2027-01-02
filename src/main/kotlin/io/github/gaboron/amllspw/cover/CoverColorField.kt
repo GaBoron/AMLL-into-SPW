@@ -4,7 +4,6 @@ import org.jetbrains.skia.Rect
 
 // Texture sizes and channel order shared by the Rust generator and Skia shaders.
 internal const val COVER_SAMPLE_SIZE = 128
-internal const val COVER_PLATE_SIZE = COVER_SAMPLE_SIZE * 3
 internal const val COVER_SURROUND_SIZE = 96
 internal const val COVER_AMBIENT_SOURCE = COVER_SAMPLE_SIZE / 2
 internal const val COVER_AMBIENT_PLATE = 160

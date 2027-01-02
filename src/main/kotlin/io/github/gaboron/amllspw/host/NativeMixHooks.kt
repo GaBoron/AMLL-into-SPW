@@ -6,7 +6,6 @@ import io.github.gaboron.amllspw.diagnostics.AmllLog
 import com.xuncorp.spw.workshop.api.UnstableSpwWorkshopApi
 import com.xuncorp.spw.workshop.api.WorkshopApi
 import com.xuncorp.spw.workshop.api.hook.MethodHookParam
-import java.io.File
 import java.lang.reflect.Method
 
 /** Pisces uses separate mixer callbacks for starting, presenting and completing an overlap. */
@@ -14,11 +13,6 @@ import java.lang.reflect.Method
 internal class NativeMixHooks private constructor(
     resolved: MixTargets.ResolvedMix,
 ) : AutoCloseable {
-    constructor(
-        loader: ClassLoader = WorkshopApi::class.java.classLoader,
-        host: File = MixTargets.archive(loader),
-    ) : this(MixTargets.resolve(host, loader))
-
     companion object {
         fun fromResolved(resolved: MixTargets.ResolvedMix): NativeMixHooks = NativeMixHooks(resolved)
     }

@@ -19,9 +19,20 @@ import org.jetbrains.skia.ImageFilter
 import org.jetbrains.skia.RRect
 
 /** Draw after the lyric fade so only the pixels behind the timestamp are blurred. */
-internal class LyricTimeHintPainter(private val measurer: TextMeasurer) {
+internal class LyricTimeHintPainter(private val measurer: TextMeasurer) : AutoCloseable {
     private var lastPosition = -1L
     private lateinit var label: TextLayoutResult
+    private var blurSigma = Float.NaN
+    private var blurFilter: ImageFilter? = null
+
+    private fun blur(sigma: Float): ImageFilter {
+        if (blurSigma == sigma) blurFilter?.let { return it }
+        blurFilter?.close()
+        return ImageFilter.makeBlur(sigma, sigma, FilterTileMode.CLAMP).also {
+            blurFilter = it
+            blurSigma = sigma
+        }
+    }
 
     fun DrawScope.paint(point: Offset, positionMs: Long, lyricColor: Color) {
         if (lastPosition != positionMs) {
@@ -42,10 +53,8 @@ internal class LyricTimeHintPainter(private val measurer: TextMeasurer) {
         canvas.save()
         try {
             canvas.clipRRect(bounds, true)
-            ImageFilter.makeBlur(sigma, sigma, FilterTileMode.CLAMP).use { blur ->
-                canvas.saveLayer(Canvas.SaveLayerRec(bounds = bounds, backdrop = blur))
-                canvas.restore()
-            }
+            canvas.saveLayer(Canvas.SaveLayerRec(bounds = bounds, backdrop = blur(sigma)))
+            canvas.restore()
         } finally {
             canvas.restore()
         }
@@ -56,5 +65,11 @@ internal class LyricTimeHintPainter(private val measurer: TextMeasurer) {
             style = Stroke(1.dp.toPx()))
         drawText(label, ink, origin + Offset(PlayerBubbleStyle.padding.toPx(), (height - label.size.height) / 2),
             shadow = Shadow(contrast.copy(alpha = .45f), blurRadius = 3.dp.toPx()))
+    }
+
+    override fun close() {
+        blurFilter?.close()
+        blurFilter = null
+        blurSigma = Float.NaN
     }
 }

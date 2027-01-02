@@ -76,6 +76,8 @@ internal class LyricContentTransition(initial: RenderOptions) {
     private val translation = ContentVisibility(initial.translation)
     private val romanization = ContentVisibility(initial.romanization)
     private val footer = ContentVisibility(!initial.hideFooter)
+    private var settledKey: LyricContentKey? = null
+    private var settledWeights: List<LyricContentWeight>? = null
     val footerVisibility: Float get() = footer.opacity
     val footerExpansion: Float get() = footer.expansion
 
@@ -93,22 +95,38 @@ internal class LyricContentTransition(initial: RenderOptions) {
         translation.update(options.translation, dt, options)
         romanization.update(options.romanization, dt, options)
         footer.update(!options.hideFooter, dt, options)
+        if (translation.settled(options.translation) && romanization.settled(options.romanization)) {
+            val key = settledKey
+            if (key != null && key.translation == options.translation && key.romanization == options.romanization) {
+                settledWeights?.let { return it }
+            }
+            val nextKey = LyricContentKey(options.translation, options.romanization)
+            val result = listOf(LyricContentWeight(nextKey, 1f, 1f, 1f))
+            settledKey = nextKey
+            settledWeights = result
+            return result
+        }
         val translationSlot = translation.expansion.coerceAtLeast(0f)
         val romanizationSlot = romanization.expansion.coerceAtLeast(0f)
-        return buildList {
-            for (showTranslation in listOf(false, true)) for (showRomanization in listOf(false, true)) {
-                val opacity = (if (showTranslation) translation.opacity else 1f - translation.opacity) *
-                    (if (showRomanization) romanization.opacity else 1f - romanization.opacity)
-                val layoutWeight = (if (showTranslation) translation.expansion else 1f - translation.expansion) *
-                    (if (showRomanization) romanization.expansion else 1f - romanization.expansion)
-                val contentWeight = (if (showTranslation) translationSlot else 1f - translationSlot) *
-                    (if (showRomanization) romanizationSlot else 1f - romanizationSlot)
+        val result = ArrayList<LyricContentWeight>(4)
+        for (ti in 0..1) {
+            val showTranslation = ti == 1
+            val tOp = if (showTranslation) translation.opacity else 1f - translation.opacity
+            val tLay = if (showTranslation) translation.expansion else 1f - translation.expansion
+            val tCon = if (showTranslation) translationSlot else 1f - translationSlot
+            for (ri in 0..1) {
+                val showRomanization = ri == 1
+                val opacity = tOp * (if (showRomanization) romanization.opacity else 1f - romanization.opacity)
+                val layoutWeight = tLay * (if (showRomanization) romanization.expansion else 1f - romanization.expansion)
                 // A zero-alpha variant can still provide geometry for the spring's overshoot.
-                if (opacity > 0f || layoutWeight != 0f)
-                    add(LyricContentWeight(LyricContentKey(showTranslation, showRomanization), opacity,
+                if (opacity > 0f || layoutWeight != 0f) {
+                    val contentWeight = tCon * (if (showRomanization) romanizationSlot else 1f - romanizationSlot)
+                    result.add(LyricContentWeight(LyricContentKey(showTranslation, showRomanization), opacity,
                         layoutWeight, contentWeight))
+                }
             }
         }
+        return result
     }
 }
 

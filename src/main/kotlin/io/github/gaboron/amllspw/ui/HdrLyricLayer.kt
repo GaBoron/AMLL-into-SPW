@@ -31,28 +31,31 @@ internal fun DrawScope.drawLyricRow(layer: HdrLyricLayer?, bounds: Rect, em: Flo
         withTransform(transform, content)
         return
     }
-    val viewport = SkiaRect.makeWH(size.width, size.height)
-    PictureRecorder().use { recorder ->
-        val canvas = recorder.beginRecording(viewport)
-        CanvasDrawScope().draw(this, layoutDirection, canvas.asComposeCanvas(), size) {
-            withTransform(transform, content)
-        }
-        val picture = recorder.finishRecordingAsPicture()
-        layer.add(picture, bounds.top - em, bounds.bottom + em)
-        drawContext.canvas.skiaCanvas.drawPicture(picture)
-    }
+    val picture = layer.record(this, size, transform, content)
+    layer.add(picture, bounds.top - em, bounds.bottom + em)
+    drawContext.canvas.skiaCanvas.drawPicture(picture)
 }
 
 internal class HdrLyricLayer(
     private val display: HdrDisplay,
     private val output: HdrOutput,
 ) : AutoCloseable {
+    private val recorder = PictureRecorder()
+    private val drawScope = CanvasDrawScope()
     private val rows = ArrayList<Picture>()
     private var top = Float.POSITIVE_INFINITY
     private var bottom = Float.NEGATIVE_INFINITY
     private var raster: HdrLyricRaster? = null
     var available = true
         private set
+
+    fun record(scope: DrawScope, size: Size, transform: DrawTransform.() -> Unit, content: DrawScope.() -> Unit): Picture {
+        val canvas = recorder.beginRecording(SkiaRect.makeWH(size.width, size.height))
+        drawScope.draw(scope, scope.layoutDirection, canvas.asComposeCanvas(), size) {
+            withTransform(transform, content)
+        }
+        return recorder.finishRecordingAsPicture()
+    }
 
     fun add(picture: Picture, start: Float, end: Float) {
         rows.add(picture)
@@ -117,6 +120,7 @@ internal class HdrLyricLayer(
         if (!available) return
         available = false
         clearRows()
+        recorder.close()
         raster?.close()
         runCatching { output.close() }.onFailure { AmllLog.warn("HDR 输出释放失败", it) }
     }

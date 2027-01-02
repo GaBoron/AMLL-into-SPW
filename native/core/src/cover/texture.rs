@@ -14,27 +14,67 @@ static ENCODE: LazyLock<Vec<i32>> = LazyLock::new(|| {
         .collect()
 });
 
-fn blur(input: &[Signal], output: &mut [Signal], radius: usize, pitch: usize) {
+fn blur_horizontal(input: &[Signal], output: &mut [Signal], radius: usize) {
     let normalizer = 1. / (2 * radius + 1) as f32;
-    for line in 0..PLATE {
-        let origin = line * (PLATE / pitch);
-        let mut sum = [0.; 4];
-        for i in 0..=radius {
-            for (k, c) in sum.iter_mut().enumerate() {
-                *c += input[origin + i * pitch][k];
+    for (row, out) in input
+        .as_chunks::<PLATE>()
+        .0
+        .iter()
+        .zip(output.as_chunks_mut::<PLATE>().0.iter_mut())
+    {
+        let mut sum = [0f32; 4];
+        for v in &row[..=radius] {
+            for k in 0..4 {
+                sum[k] += v[k];
             }
         }
         for i in 0..PLATE {
-            let at = origin + i * pitch;
-            output[at] = sum.map(|c| c * normalizer);
+            out[i] = sum.map(|c| c * normalizer);
             if i >= radius {
-                for (k, c) in sum.iter_mut().enumerate() {
-                    *c -= input[at - radius * pitch][k];
+                let leave = row[i - radius];
+                for k in 0..4 {
+                    sum[k] -= leave[k];
                 }
             }
             if i + radius + 1 < PLATE {
-                for (k, c) in sum.iter_mut().enumerate() {
-                    *c += input[at + (radius + 1) * pitch][k];
+                let enter = row[i + radius + 1];
+                for k in 0..4 {
+                    sum[k] += enter[k];
+                }
+            }
+        }
+    }
+}
+
+fn blur_vertical(input: &[Signal], output: &mut [Signal], radius: usize) {
+    let normalizer = 1. / (2 * radius + 1) as f32;
+    let mut sums = [[0f32; 4]; PLATE];
+    for y in 0..=radius {
+        let row = &input[y * PLATE..(y + 1) * PLATE];
+        for (sum, v) in sums.iter_mut().zip(row) {
+            for k in 0..4 {
+                sum[k] += v[k];
+            }
+        }
+    }
+    for y in 0..PLATE {
+        let out = &mut output[y * PLATE..(y + 1) * PLATE];
+        for (dst, sum) in out.iter_mut().zip(&sums) {
+            *dst = sum.map(|c| c * normalizer);
+        }
+        if y >= radius {
+            let leave = &input[(y - radius) * PLATE..(y - radius + 1) * PLATE];
+            for (sum, v) in sums.iter_mut().zip(leave) {
+                for k in 0..4 {
+                    sum[k] -= v[k];
+                }
+            }
+        }
+        if y + radius + 1 < PLATE {
+            let enter = &input[(y + radius + 1) * PLATE..(y + radius + 2) * PLATE];
+            for (sum, v) in sums.iter_mut().zip(enter) {
+                for k in 0..4 {
+                    sum[k] += v[k];
                 }
             }
         }
@@ -62,8 +102,8 @@ fn ambient(p: &[i32], bg: &[u8], field: &Field) -> Vec<i32> {
     let mut out = Vec::with_capacity(plane.len() * 4);
     for (level, radius) in [4, 7, 13, 20].into_iter().enumerate() {
         for _ in 0..3 {
-            blur(&plane, &mut temp, radius, 1);
-            blur(&temp, &mut plane, radius, PLATE);
+            blur_horizontal(&plane, &mut temp, radius);
+            blur_vertical(&temp, &mut plane, radius);
         }
         let prior = 0.011 + 0.014 * level as f32;
         for (c, &color) in plane.iter().zip(&backdrop) {
@@ -103,27 +143,38 @@ fn adaptive(p: &[i32], bg: &[u8]) -> Vec<i32> {
             0.2126 * r + 0.7152 * g + 0.0722 * b
         })
         .collect();
-    let mut out = Vec::new();
+    let mut out = Vec::with_capacity(SIZE * 4);
+    const SPAN: usize = SIZE + 14;
+    let mut energy_col = [0f32; SPAN];
+    let mut count_col = [0usize; SPAN];
     for s in 0..4 {
         let at = |d, i: i32| side(s, d, i.clamp(0, (SIZE - 1) as i32) as usize);
-        for i in 0..SIZE as i32 {
-            let (mut energy, mut count) = (0., 0usize);
-            for d in 2..=9 {
-                for offset in i - 7..=i + 7 {
-                    let center = at(d, offset);
-                    if bg[center] == 0 {
-                        continue;
-                    }
-                    let cross = luminance[at(d + 1, offset)] + luminance[at(d - 1, offset)]
-                        - 2. * luminance[center];
-                    let along = luminance[at(d, offset + 1)] + luminance[at(d, offset - 1)]
-                        - 2. * luminance[center];
-                    let variation = cross.abs().min(along.abs());
-                    if variation < 34. {
-                        energy += variation;
-                        count += 1;
-                    }
+        energy_col.fill(0.);
+        count_col.fill(0);
+        for d in 2..=9 {
+            for idx in 0..SPAN {
+                let offset = idx as i32 - 7;
+                let center = at(d, offset);
+                if bg[center] == 0 {
+                    continue;
                 }
+                let cross = luminance[at(d + 1, offset)] + luminance[at(d - 1, offset)]
+                    - 2. * luminance[center];
+                let along = luminance[at(d, offset + 1)] + luminance[at(d, offset - 1)]
+                    - 2. * luminance[center];
+                let variation = cross.abs().min(along.abs());
+                if variation < 34. {
+                    energy_col[idx] += variation;
+                    count_col[idx] += 1;
+                }
+            }
+        }
+        for i in 0..SIZE {
+            let mut energy = 0f32;
+            let mut count = 0usize;
+            for idx in i..=i + 14 {
+                energy += energy_col[idx];
+                count += count_col[idx];
             }
             let grain = ramp(1., 10., energy / count.max(1) as f32);
             let confidence = ramp(18., 88., count as f32);

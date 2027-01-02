@@ -18,6 +18,32 @@ private val lamp = Color(0xffffb777)
 private val night = Color(0xff060f25)
 private const val WATER = .63f
 
+private val harborRandomSeeds = Random(65).let { rng ->
+    val rippleDepth = FloatArray(270)
+    val rippleJitter = FloatArray(270)
+    for (i in 0 until 270) {
+        rippleDepth[i] = rng.nextFloat()
+        rippleJitter[i] = rng.nextFloat() - .5f
+    }
+    val rainPhase = FloatArray(148)
+    val rainX = FloatArray(148)
+    val rainLen = FloatArray(148)
+    for (i in 0 until 148) {
+        rainPhase[i] = rng.nextFloat()
+        rainX[i] = rng.nextFloat()
+        rainLen[i] = .5f + rng.nextFloat()
+    }
+    HarborSeeds(rippleDepth, rippleJitter, rainPhase, rainX, rainLen)
+}
+
+private class HarborSeeds(
+    val rippleDepth: FloatArray,
+    val rippleJitter: FloatArray,
+    val rainPhase: FloatArray,
+    val rainX: FloatArray,
+    val rainLen: FloatArray,
+)
+
 @Composable
 internal fun HarborBackdrop(position: () -> Long) {
     Canvas(Modifier.fillMaxSize().graphicsLayer()) {
@@ -51,27 +77,31 @@ internal fun HarborBackdrop(position: () -> Long) {
         val w = size.width
         val h = size.height
         val ms = position()
-        val random = Random(65)
-        repeat(270) { i ->
+        val seeds = harborRandomSeeds
+        val rippleBasePhase = ms.mod(4800) * .001309f
+        val rippleStroke = maxOf(1f, h * .0019f)
+        for (i in 0 until 270) {
             val strip = i % 12
-            val depth = random.nextFloat()
-            val x = w * (strip + .5f) / 12 + (random.nextFloat() - .5f) * w * (.019f + depth * .07f)
+            val depth = seeds.rippleDepth[i]
+            val x = w * (strip + .5f) / 12 + seeds.rippleJitter[i] * w * (.019f + depth * .07f)
             val y = h * (WATER + depth * depth * (1f - WATER))
-            val wave = sin(ms.mod(4800) * .001309f + i * .69f)
+            val wave = sin(rippleBasePhase + i * .69f)
             val span = w * (.002f + .013f * depth) * (1f + wave * .65f)
             val color = if (strip % 3 == 1) lamp else harborLight
             val alpha = (.22f + .2f * wave) * (1f - .83f * depth)
             drawLine(color.copy(alpha = alpha), Offset(x - span, y), Offset(x + span, y),
-                maxOf(1f, h * .0019f), StrokeCap.Round)
+                rippleStroke, StrokeCap.Round)
         }
-        repeat(148) { i ->
+        val rainStroke = maxOf(.8f, h * .0012f)
+        for (i in 0 until 148) {
             val layer = i % 4
-            val y = ((ms.mod(1750 - layer * 310) / (1750f - layer * 310) + random.nextFloat()) % 1f)
-            val x = random.nextFloat() * (w + .17f * h) - y * h * .17f
+            val period = 1750 - layer * 310
+            val y = ((ms.mod(period) / period.toFloat() + seeds.rainPhase[i]) % 1f)
+            val x = seeds.rainX[i] * (w + .17f * h) - y * h * .17f
             val top = Offset(x, y * h * 1.08f - h * .08f)
-            val length = h * (.013f + layer * .009f) * (.5f + random.nextFloat())
+            val length = h * (.013f + layer * .009f) * seeds.rainLen[i]
             drawLine(Color.White.copy(alpha = .042f + layer * .021f), top, top + Offset(-length * .17f, length),
-                maxOf(.8f, h * .0012f))
+                rainStroke)
         }
     }
 }

@@ -10,7 +10,7 @@ internal fun immersiveUnsungOpacity(highlight: Float) = .33f + .15f * highlight
 
 internal class LyricLinePainter(private val measurer: TextMeasurer) : AutoCloseable {
     private var closed = false
-    private val textBlur = LyricTextBlur()
+    internal val textBlur = LyricTextBlur()
     private val words = WordHighlightPainter()
     private val ruby = LyricRubyPainter()
     private var rainbow: RainbowLyrics? = null
@@ -91,11 +91,9 @@ internal class LyricLinePainter(private val measurer: TextMeasurer) : AutoClosea
                     adaptiveInk -> immersiveUnsungOpacity(highlight)
                     else -> .2f + .2f * highlight
                 }
-                for (region in layout.words) {
-                    with(words) {
-                        paint(layout, region, positionMs, highlight, options, mainInk, wordOpacity, glowColor, unsung,
-                            flight, unsungColor = if (sunlit) color else mainInk)
-                    }
+                with(words) {
+                    paintLine(layout, positionMs, highlight, options, mainInk, wordOpacity, glowColor, unsung,
+                        flight, unsungColor = if (sunlit) color else mainInk)
                 }
             }
             if (layout.rubyRuns.isNotEmpty())

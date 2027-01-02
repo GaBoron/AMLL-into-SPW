@@ -73,6 +73,7 @@ struct Sample {
     y: f32,
     color: Triple,
     support: f32,
+    evidence_delta: f32,
 }
 
 impl Field {
@@ -183,11 +184,13 @@ impl Field {
                         count += 1.;
                     }
                 }
+                let support = support / count;
                 samples.push(Sample {
                     x: coordinate(x, GRID),
                     y: coordinate(y, GRID),
                     color,
-                    support: support / count,
+                    support,
+                    evidence_delta: 0.42 + 1.26 * support - 1.,
                 });
             }
         }
@@ -214,10 +217,21 @@ impl Field {
                 let radius = 0.108 + 0.21 * ramp(0.12, 1.02, d);
                 let preference = ramp(0.10, 0.65, d);
                 let scale = -0.5 / (radius * radius);
-                let color = weighted(&samples, px, py, |distance, support| {
-                    let evidence = 0.42 + 1.26 * support;
-                    ((distance - d * d) * scale).exp() * (1. + (evidence - 1.) * preference)
-                });
+                let d2 = d * d;
+                let mut sum = 0f32;
+                let mut acc = [0f32; 3];
+                for point in &samples {
+                    let dx = point.x - px;
+                    let dy = point.y - py;
+                    let w = ((dx * dx + dy * dy - d2) * scale).exp()
+                        * (1. + point.evidence_delta * preference);
+                    acc[0] += point.color[0] * w;
+                    acc[1] += point.color[1] * w;
+                    acc[2] += point.color[2] * w;
+                    sum += w;
+                }
+                let inv_sum = 1. / sum;
+                let color = [acc[0] * inv_sum, acc[1] * inv_sum, acc[2] * inv_sum];
                 let local = rgb(near).map(|c| c as f32);
                 pixels.push(pack(std::array::from_fn(|k| {
                     (local[k] + (color[k] - local[k]) * blend)
@@ -277,7 +291,42 @@ bridge!(fieldPixels, |env, f: JFloatArray| -> jintArray {
 });
 
 bridge!(fieldColor, |env, f: JFloatArray, x: i32, y: i32| -> i32 {
-    Ok(Field::read(env, &f)?.color(x, y))
+    if env.get_array_length(&f)? as usize != GRID * GRID * 3 {
+        return Err("invalid color field".into());
+    }
+    let axis = |v: i32| ((v as f32 + 0.5) / CELL as f32 - 0.5).clamp(0., (GRID - 1) as f32);
+    let (fx, fy) = (axis(x), axis(y));
+    let (ix, iy) = (fx as usize, fy as usize);
+    let ix1 = (ix + 1).min(GRID - 1);
+    let iy1 = (iy + 1).min(GRID - 1);
+    let mut c00 = [0f32; 3];
+    let mut c10 = [0f32; 3];
+    let mut c01 = [0f32; 3];
+    let mut c11 = [0f32; 3];
+    env.get_float_array_region(&f, ((iy * GRID + ix) * 3) as i32, &mut c00)?;
+    if ix1 == ix {
+        c10 = c00;
+    } else {
+        env.get_float_array_region(&f, ((iy * GRID + ix1) * 3) as i32, &mut c10)?;
+    }
+    if iy1 == iy {
+        c01 = c00;
+        c11 = c10;
+    } else {
+        env.get_float_array_region(&f, ((iy1 * GRID + ix) * 3) as i32, &mut c01)?;
+        if ix1 == ix {
+            c11 = c01;
+        } else {
+            env.get_float_array_region(&f, ((iy1 * GRID + ix1) * 3) as i32, &mut c11)?;
+        }
+    }
+    let tx = fx - ix as f32;
+    let ty = fy - iy as f32;
+    Ok(pack(std::array::from_fn(|k| {
+        let a = c00[k] + (c10[k] - c00[k]) * tx;
+        let b = c01[k] + (c11[k] - c01[k]) * tx;
+        (a + (b - a) * ty).round().clamp(0., 255.) as i32
+    })))
 });
 
 bridge!(surround, |env, f: JFloatArray| -> jintArray {

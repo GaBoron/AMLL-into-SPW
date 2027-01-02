@@ -3,18 +3,20 @@
 
 uniform float2 u_resolution;
 
-uniform float u_colorTime;
-uniform float u_flowTime;
-uniform float u_flowSpeed;
+uniform float u_colorPhase;
 uniform float3 u_colors[4];
 uniform float3 u_seed;
-uniform float3 u_crestMotion;
+uniform float2 u_crestPhase;
+uniform float u_crestOffset;
 uniform float2 u_grainOffset;
 uniform float u_aspect;
 uniform float4 u_metal;
-uniform float u_lyricScrim;
 uniform float u_lowFreq;
 uniform int u_enableDithering;
+uniform float3 u_lightDir;
+uniform float3 u_halfDir;
+uniform float2 u_flowVec;
+uniform float2 u_pixelsPerCell;
 
 const float3 LUMA_WEIGHT = float3(0.2126, 0.7152, 0.0722);
 const float3 TITANIUM_TINT = float3(1.02, 1.0, 0.97);
@@ -67,50 +69,46 @@ const float BRIGHT_FACE_RAMP_END = 0.6;
 
 float4 sampleSandLayer(
     float2 point,
-    float scale,
+    float2 warped,
+    float scaleCells,
+    float pixelsPerCell,
     float2 shift,
     float2 flowOffset,
     float3 surfaceNormal,
-    float3 halfDir,
     float gate
 ) {
-    float2 warped =
-        point +
-        0.08 *
-            float2(
-                sin(point.y * 2.7 + u_seed.x * 3.0),
-                cos(point.x * 2.3 + u_seed.y * 2.0)
-            );
-    float2 base = warped * (scale * MICRO_CELLS);
+    float2 base = warped * scaleCells;
     base +=
         float2(sin(base.y * 0.11 + u_seed.x), cos(base.x * 0.09 + u_seed.y)) * 0.6;
     float2 grid =
         base +
         shift +
-        mod(flowOffset * (scale * MICRO_CELLS), float2(HASH_PERIOD));
+        mod(flowOffset * scaleCells, float2(HASH_PERIOD));
     float2 cell = floor(grid);
     float2 local = fract(grid);
     float4 rnd = hashGrid(mod(cell, HASH_PERIOD));
-    float brightness = rnd.z;
     float presentRand = rnd.w;
-    float sparkleRand = fract(rnd.z * 43.1 + rnd.w * 91.7);
-
     float threshold = mix(0.73, 0.37, gate);
+    if (presentRand <= threshold) return float4(0.0);
+
     float present = smoothstep(threshold, threshold + 0.14, presentRand);
+    float brightness = rnd.z;
     float2 offset = (rnd.xy - 0.5) * 0.6;
     float radius = (0.3 + 0.3 * brightness) * mix(0.55, 1.0, gate);
     float distanceToCenter =
         length(local - 0.5 - offset) / max(radius, 1e-3);
+    if (distanceToCenter >= 1.0) return float4(0.0);
+
     float mask = smoothstep(1.0, 0.5, distanceToCenter) * present;
-    float pixelsPerCell = u_resolution.y / (scale * MICRO_CELLS);
     mask *= clamp(radius * pixelsPerCell, 0.2, 1.0);
+    float sparkleRand = fract(brightness * 43.1 + presentRand * 91.7);
     float4 posRand = hashGrid(floor(point * GLINT_CELLS + shift * 97.0));
     float3 grainNormal = normalize(
         surfaceNormal +
         float3((rnd.xy - 0.5) * 0.8 + (posRand.xy - 0.5) * 1.4, 0.0)
     );
     float sparkle = step(SPARKLE_THRESHOLD, sparkleRand);
-    float alignment = dot(grainNormal, halfDir);
+    float alignment = dot(grainNormal, u_halfDir);
     float light = smoothstep(
         mix(0.74, 0.42, sparkle),
         mix(0.94, 0.8, sparkle),
@@ -125,12 +123,11 @@ half4 main(float2 positionPx) {
     float2 frag = float2(positionPx.x, u_resolution.y - positionPx.y);
     float2 uv = frag / u_resolution;
     float2 point = float2((uv.x - 0.5) * u_aspect, uv.y - 0.5);
-    float colorPhase = u_colorTime * 6.28318530718;
 
     float2 warp =
         float2(
-            sin(point.y * 1.7 + colorPhase + u_seed.x),
-            cos(point.x * 1.4 - colorPhase * 2.0 + u_seed.y)
+            sin(point.y * 1.7 + u_colorPhase + u_seed.x),
+            cos(point.x * 1.4 - u_colorPhase * 2.0 + u_seed.y)
         ) * 0.08;
     float2 blended = point + warp;
     float blendX = smoothstep(-0.6, 0.6, blended.x);
@@ -146,41 +143,32 @@ half4 main(float2 positionPx) {
     base += TITANIUM_TINT * 0.02 * u_metal.z;
     float3 color = mix(base, float3(luma) * TITANIUM_TINT, u_metal.w);
 
-    float3 lightDir = normalize(
-        float3(0.18 + 0.3 * sin(colorPhase), 0.8, 0.55)
-    );
-    float3 halfDir = normalize(lightDir + float3(0.0, 0.0, 1.0));
-
-    float f1 =
-        point.y -
-        (
-            0.45 * sin(point.x * 1.6 + u_seed.x + u_crestMotion.x) +
-            0.10 * sin(point.x * 3.4 + u_seed.y + u_crestMotion.y)
-        ) -
-        u_crestMotion.z;
-    float slope1 =
-        -0.45 * 1.6 * cos(point.x * 1.6 + u_seed.x + u_crestMotion.x) -
-        0.10 * 3.4 * cos(point.x * 3.4 + u_seed.y + u_crestMotion.y);
+    float p1 = point.x * 1.6 + u_crestPhase.x;
+    float p2 = point.x * 3.4 + u_crestPhase.y;
+    float f1 = point.y - (0.45 * sin(p1) + 0.10 * sin(p2)) - u_crestOffset;
+    float slope1 = -0.72 * cos(p1) - 0.34 * cos(p2);
 
     float crest = f1;
-    float crestProximity = exp(-crest * crest * 6.0);
+    float crestSq = crest * crest;
+    float crestProximity = exp(-crestSq * 6.0);
 
-    const float RIDGE_WIDTH = 0.018;
+    const float RIDGE_WIDTH_SQ = 0.018 * 0.018;
     float ridgeHeight =
         0.55 + 0.15 * sin(point.x * 1.1 + u_seed.z * 4.0);
     float ridgeSlope =
         -ridgeHeight * crest /
-        sqrt(crest * crest + RIDGE_WIDTH * RIDGE_WIDTH);
+        sqrt(crestSq + RIDGE_WIDTH_SQ);
     float duneX = point.x * 1.8 + u_seed.x * 3.0;
     float duneY = point.y * 2.4 + point.x * 0.6 + u_seed.y * 5.0;
+    float cosDuneY = cos(duneY);
     float dhdx =
         ridgeSlope * (-slope1) +
-        0.10 * 1.8 * cos(duneX) +
-        0.10 * 0.6 * cos(duneY);
-    float dhdy = ridgeSlope + 0.10 * 2.4 * cos(duneY);
+        0.18 * cos(duneX) +
+        0.06 * cosDuneY;
+    float dhdy = ridgeSlope + 0.24 * cosDuneY;
     float3 surfaceNormal = normalize(float3(-dhdx, -dhdy, 1.0));
 
-    float diffuse = max(dot(surfaceNormal, lightDir), 0.0);
+    float diffuse = max(dot(surfaceNormal, u_lightDir), 0.0);
     color *= 0.16 + 0.95 * diffuse;
     color *= mix(1.0, mix(0.48, 1.0, crestProximity), diffuse);
     color += TITANIUM_TINT * (diffuse * 0.05 + (1.0 - diffuse) * 0.015) * u_metal.z;
@@ -192,31 +180,36 @@ half4 main(float2 positionPx) {
     float grainGate = 0.1 + 0.9 * lightLevel * lightLevel;
     grainGate *= mix(0.7, 1.0, smoothstep(0.06, 0.45, luma));
 
-    float centerSlope =
-        -0.45 * 1.6 * cos(u_seed.x) - 0.10 * 3.4 * cos(u_seed.y);
-    float2 tangent = normalize(float2(1.0, -centerSlope));
     float directionSign = step(0.0, f1) * 2.0 - 1.0;
     const float FINE_SPEED = 1.35;
-    float2 flowOffset =
-        tangent * directionSign * (u_flowTime * u_flowSpeed);
+    float2 flowOffset = u_flowVec * directionSign;
     float2 grainPoint = point + u_grainOffset;
+    float2 grainWarped =
+        grainPoint +
+        0.08 *
+            float2(
+                sin(grainPoint.y * 2.7 + u_seed.x * 3.0),
+                cos(grainPoint.x * 2.3 + u_seed.y * 2.0)
+            );
 
     float4 coarse = sampleSandLayer(
         grainPoint,
-        0.9,
+        grainWarped,
+        0.9 * MICRO_CELLS,
+        u_pixelsPerCell.x,
         float2(0.0),
         flowOffset,
         surfaceNormal,
-        halfDir,
         grainGate
     );
     float4 fine = sampleSandLayer(
         grainPoint,
-        2.9,
+        grainWarped,
+        2.9 * MICRO_CELLS,
+        u_pixelsPerCell.y,
         float2(0.37, 0.61),
         flowOffset * FINE_SPEED,
         surfaceNormal,
-        halfDir,
         grainGate
     );
     float sandMask = max(coarse.x, fine.x);
@@ -227,7 +220,6 @@ half4 main(float2 positionPx) {
     float grainGain =
         mix(0.34, 1.0, smoothstep(0.0, 0.6, diffuse)) *
         mix(0.32, 1.0, crestProximity);
-    grainGain *= mix(1.0, 0.7, u_lyricScrim);
 
     float brightFaceGain = mix(
         1.0,
@@ -239,29 +231,26 @@ half4 main(float2 positionPx) {
         )
     );
 
+    float particleGain = grainGain * brightFaceGain;
     color +=
         HIGHLIGHT_COLOR *
         sandMask *
         (0.015 + 0.04 * grainBrightness) *
         u_metal.x *
-        grainGain *
-        brightFaceGain;
+        particleGain;
     color +=
         HIGHLIGHT_COLOR *
         glint *
         (0.65 + 0.35 * grainBrightness) *
         (0.35 + 0.65 * diffuse) *
         u_metal.y *
-        grainGain *
-        brightFaceGain;
+        particleGain;
 
     color *= 1.0 + (grainBrightness - 0.5) * 0.04 * u_metal.x;
 
-    color *= mix(1.0, 0.86, u_lyricScrim);
-
     color *= 1.0 - 0.08 * u_lowFreq;
 
-    color = color / (1.0 + max(color, 0.0) * (0.28 + 0.35 * u_lyricScrim));
+    color = color / (1.0 + max(color, 0.0) * 0.28);
 
     if (u_enableDithering != 0) {
         float dither = interleavedGradientNoise(frag) - 0.5;

@@ -87,7 +87,7 @@ impl Band {
         let attack = (self.magnitude - self.background * 1.15).max(0.);
         self.background += (self.magnitude - self.background) * decay;
         let amplitude = (self.magnitude + attack * 0.8 - 0.0004).max(0.) / exposure;
-        let contrast = amplitude.powf(1.25);
+        let contrast = amplitude * amplitude.sqrt().sqrt();
         self.target.accept(if contrast <= 0.8 {
             contrast
         } else {
@@ -101,30 +101,40 @@ impl Band {
             || (target.remaining > 0. && target.peak - self.value > 0.0001)
     }
 
-    fn advance(&mut self, dt: f32, present: bool) {
+    fn advance(&mut self, dt: f32, present: bool, idle_alpha: f32) {
         let held = dt.min(self.target.remaining);
         if held > 0. {
-            self.follow(self.target.peak.max(self.target.value), held, present);
+            self.follow(self.target.peak.max(self.target.value), held, present, None);
             self.target.remaining -= held;
         }
         if dt > held {
-            self.follow(self.target.value, dt - held, present);
+            let fixed = if held == 0. && !present {
+                Some(idle_alpha)
+            } else {
+                None
+            };
+            self.follow(self.target.value, dt - held, present, fixed);
         }
         if self.target.remaining == 0. {
             self.target.peak = self.target.value;
         }
     }
 
-    fn follow(&mut self, target: f32, seconds: f32, present: bool) {
+    fn follow(&mut self, target: f32, seconds: f32, present: bool, fixed_alpha: Option<f32>) {
         let change = target - self.value;
-        let response = if present {
-            let urgency = smooth((change.abs() - 0.015) / 0.105);
-            let quick = if change > 0. { 0.012 } else { self.release };
-            0.14 + (quick - 0.14) * urgency
+        let alpha = if let Some(a) = fixed_alpha {
+            a
         } else {
-            0.32
+            let response = if present {
+                let urgency = smooth((change.abs() - 0.015) / 0.105);
+                let quick = if change > 0. { 0.012 } else { self.release };
+                0.14 + (quick - 0.14) * urgency
+            } else {
+                0.32
+            };
+            -(-seconds / response).exp_m1()
         };
-        self.value += change * -(-seconds / response).exp_m1();
+        self.value += change * alpha;
     }
 }
 
@@ -231,16 +241,20 @@ impl Analyzer {
         }
         let rate = if rate == 0 { 48000 } else { rate };
         let shape = (rate, full.len(), detail.len());
-        let step = 400_f64.ln() / (self.bands.len() - 1) as f64;
+        if self.shape != Some(shape) {
+            let step = 400_f64.ln() / (self.bands.len() - 1) as f64;
+            let rate_f64 = f64::from(rate);
+            for band in &mut self.bands {
+                let bins = if band.frequency < 250. { full } else { detail };
+                band.filter.build(bins.len(), rate_f64, band.frequency, step);
+            }
+            self.shape = Some(shape);
+        }
         let mut peak: f64 = 0.;
         // Exposure ignores the two strongest bands. Keep ties as separate bands.
         let mut strongest = [0.; 3];
         for band in &mut self.bands {
             let bins = if band.frequency < 250. { full } else { detail };
-            if self.shape != Some(shape) {
-                band.filter
-                    .build(bins.len(), f64::from(rate), band.frequency, step);
-            }
             band.magnitude = band.filter.energy(bins) * band.gain;
             if band.frequency <= 125. {
                 peak = peak.max(band.magnitude);
@@ -254,7 +268,6 @@ impl Analyzer {
                 }
             }
         }
-        self.shape = Some(shape);
         if bass {
             self.pulse.accept(peak, dt);
         }
@@ -272,8 +285,13 @@ impl Analyzer {
     }
 
     fn advance(&mut self, dt: f32) {
+        let idle_alpha = if self.present {
+            0.
+        } else {
+            -(-dt / 0.32).exp_m1()
+        };
         for (band, output) in self.bands.iter_mut().zip(&mut self.output) {
-            band.advance(dt, self.present);
+            band.advance(dt, self.present, idle_alpha);
             *output = band.value.clamp(0., 1.);
         }
         self.pulse.advance(dt);

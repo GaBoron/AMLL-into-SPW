@@ -42,32 +42,37 @@ pub fn matches(values: &[String]) -> bool {
 }
 
 pub fn analyze(text: &str) -> Vec<Reading> {
-    let chars: Vec<_> = text.chars().collect();
+    let chars: Vec<(usize, char)> = text.char_indices().collect();
     let mut out = vec![];
     let mut i = 0;
     let mut pos = 0;
     while i < chars.len() {
-        if !han(chars[i]) {
-            let c = chars[i];
+        let (byte_start, c) = chars[i];
+        if !han(c) {
             let end = pos + c.len_utf16();
             if c.is_alphanumeric() {
-                out.push(Reading::literal(pos, end, &c.to_string()));
+                out.push(Reading::literal(pos, end, &text[byte_start..byte_start + c.len_utf8()]));
             }
             i += 1;
             pos = end;
             continue;
         }
-        let limit = chars[i..].iter().take(6).take_while(|c| han(**c)).count();
+        let limit = chars[i..]
+            .iter()
+            .take(6)
+            .take_while(|(_, ch)| han(*ch))
+            .count();
         let (count, chosen) = (1..=limit)
             .rev()
             .find_map(|n| {
-                let word = chars[i..i + n].iter().collect::<String>();
-                Some((n, *DICTIONARY.get(word.as_str())?.first()?))
+                let (last_b, last_c) = chars[i + n - 1];
+                let word = &text[byte_start..last_b + last_c.len_utf8()];
+                Some((n, *DICTIONARY.get(word)?.first()?))
             })
             .unwrap_or((1, ""));
         let mut values = chosen.split(' ');
-        for c in &chars[i..i + count] {
-            let end = pos + c.len_utf16();
+        for &(_, ch) in &chars[i..i + count] {
+            let end = pos + ch.len_utf16();
             out.push(Reading::new(pos, end, values.next().unwrap_or("")));
             pos = end;
         }
@@ -110,22 +115,30 @@ pub fn align(text: &str, spans: &[Reading], value: &str) -> Option<Vec<Annotatio
         })
         .collect::<HashMap<_, _>>();
     let mut states = std::collections::BTreeMap::from([(0usize, vec![])]);
+    let mut char_buf = [0u8; 4];
     for span in spans {
-        let mut candidates = vec![span.roman.as_str()];
+        let mut raw_candidates = vec![span.roman.as_str()];
         if span.annotate {
-            if let Some(values) = DICTIONARY.get(chars[&span.start].to_string().as_str()) {
-                candidates.extend(values);
+            let key = chars[&span.start].encode_utf8(&mut char_buf);
+            if let Some(values) = DICTIONARY.get(key) {
+                raw_candidates.extend(values);
             }
         }
-        let mut next = std::collections::BTreeMap::new();
-        for (cursor, history) in &states {
-            for variant in &candidates {
-                let form = variant
-                    .to_ascii_lowercase()
+        let forms: Vec<String> = raw_candidates
+            .into_iter()
+            .map(|variant| {
+                variant
                     .chars()
                     .filter(|c| *c != ' ' && (numbered || !c.is_ascii_digit()))
-                    .collect::<String>();
-                if form.is_empty() || !source[*cursor..].starts_with(&form) {
+                    .map(|c| c.to_ascii_lowercase())
+                    .collect::<String>()
+            })
+            .filter(|form| !form.is_empty())
+            .collect();
+        let mut next = std::collections::BTreeMap::new();
+        for (cursor, history) in &states {
+            for form in &forms {
+                if !source[*cursor..].starts_with(form.as_str()) {
                     continue;
                 }
                 let end = cursor + form.len();

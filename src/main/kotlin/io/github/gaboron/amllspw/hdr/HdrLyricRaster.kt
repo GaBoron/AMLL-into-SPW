@@ -14,6 +14,8 @@ import kotlin.math.pow
 internal class HdrLyricRaster(val width: Int, val height: Int) : AutoCloseable {
     private val ink = Surface.makeRaster(ImageInfo(width, height, ColorType.RGBA_8888, ColorAlphaType.PREMUL))
     private val light = Surface.makeRaster(ImageInfo(width, height, ColorType.RGBA_F16, ColorAlphaType.PREMUL))
+    private val sourcePixmap = Pixmap()
+    private val targetPixmap = Pixmap()
 
     fun draw(top: Int, viewportHeight: Float, level: Float, paintInk: (Canvas) -> Unit,
         whiteInk: Boolean = false, submit: (Pixmap) -> Unit) {
@@ -26,13 +28,9 @@ internal class HdrLyricRaster(val width: Int, val height: Int) : AutoCloseable {
         } finally {
             canvas.restore()
         }
-        Pixmap().use { source ->
-            Pixmap().use { target ->
-                check(ink.peekPixels(source) && light.peekPixels(target))
-                convert(source, target, top, viewportHeight, level, whiteInk)
-                submit(target)
-            }
-        }
+        check(ink.peekPixels(sourcePixmap) && light.peekPixels(targetPixmap))
+        convert(sourcePixmap, targetPixmap, top, viewportHeight, level, whiteInk)
+        submit(targetPixmap)
     }
 
     // Both surfaces are CPU-owned. Borrow their buffers only until the next draw.
@@ -77,6 +75,8 @@ internal class HdrLyricRaster(val width: Int, val height: Int) : AutoCloseable {
     }
 
     override fun close() {
+        sourcePixmap.close()
+        targetPixmap.close()
         light.close()
         ink.close()
     }

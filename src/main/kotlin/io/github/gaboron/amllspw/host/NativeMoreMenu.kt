@@ -11,7 +11,6 @@ import androidx.compose.ui.platform.awtClipboard
 import com.moriafly.salt.ui.Text
 import com.moriafly.salt.ui.popup.PopupMenuScope
 import kotlinx.coroutines.flow.Flow
-import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.flowOf
 import java.lang.reflect.Method
 

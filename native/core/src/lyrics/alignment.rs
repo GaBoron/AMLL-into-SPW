@@ -14,24 +14,40 @@ struct Source {
 }
 impl Source {
     fn new(text: &str) -> Self {
-        let mut letters = String::new();
-        let mut indices = vec![];
+        let mut letters = String::with_capacity(text.len());
+        let mut indices = Vec::with_capacity(text.len());
+        let mut utf8_buf = [0u8; 4];
         for (i, c) in text.char_indices() {
-            let expansion = match c.to_lowercase().next().unwrap_or(c) {
-                'ā' => "aa".into(),
-                'ī' => "ii".into(),
-                'ū' => "uu".into(),
-                'ē' => "ee".into(),
-                'ō' => "ou".into(),
-                _ => c
-                    .to_string()
-                    .nfkc()
-                    .filter(char::is_ascii_alphanumeric)
-                    .collect::<String>()
-                    .to_ascii_lowercase(),
+            if c.is_ascii() {
+                if c.is_ascii_alphanumeric() {
+                    letters.push(c.to_ascii_lowercase());
+                    indices.push(i..i + 1);
+                }
+                continue;
+            }
+            let lower = c.to_lowercase().next().unwrap_or(c);
+            let mapped = match lower {
+                'ā' => Some("aa"),
+                'ī' => Some("ii"),
+                'ū' => Some("uu"),
+                'ē' => Some("ee"),
+                'ō' => Some("ou"),
+                _ => None,
             };
-            letters.push_str(&expansion);
-            indices.extend(std::iter::repeat_n(i..i + c.len_utf8(), expansion.len()));
+            if let Some(exp) = mapped {
+                letters.push_str(exp);
+                indices.extend(std::iter::repeat_n(i..i + c.len_utf8(), exp.len()));
+            } else {
+                let s = c.encode_utf8(&mut utf8_buf);
+                let start_len = letters.len();
+                for nc in s.nfkc().filter(char::is_ascii_alphanumeric) {
+                    letters.push(nc.to_ascii_lowercase());
+                }
+                let added = letters.len() - start_len;
+                if added > 0 {
+                    indices.extend(std::iter::repeat_n(i..i + c.len_utf8(), added));
+                }
+            }
         }
         for (from, to) in [
             ("shi", "si"),
@@ -94,6 +110,10 @@ pub fn exact(spans: &[Reading], value: &str) -> Option<Vec<Annotation>> {
         return None;
     }
     let source = Source::new(value);
+    exact_with_source(spans, value, &source)
+}
+
+fn exact_with_source(spans: &[Reading], value: &str, source: &Source) -> Option<Vec<Annotation>> {
     let mut states = vec![vec![]; spans.len() + 1];
     states[0].push((0usize, Vec::<Annotation>::new()));
     for (i, r) in spans.iter().enumerate() {
@@ -213,6 +233,15 @@ pub fn partial(text: &str, spans: &[Reading], value: &str) -> Vec<Annotation> {
         return vec![];
     }
     let source = Source::new(value);
+    partial_with_source(text, spans, value, &source)
+}
+
+fn partial_with_source(
+    text: &str,
+    spans: &[Reading],
+    value: &str,
+    source: &Source,
+) -> Vec<Annotation> {
     let m = source.letters.len();
     let n = spans.len();
     if m == 0 || n == 0 || (n + 1) * (m + 1) > 300_000 {
@@ -337,17 +366,26 @@ fn remainder(out: &mut Vec<Annotation>, base: &[u16], start: usize, end: usize, 
 }
 
 pub fn matches(text: &str, spans: &[Reading], value: &str) -> bool {
-    if exact(spans, value).is_some() || phonetic(spans, value, false) {
+    if value.len() > 16384 {
+        return false;
+    }
+    let source = Source::new(value);
+    let can_exact = !spans.is_empty()
+        && !value.contains('\n')
+        && !spans.iter().any(|s| s.roman.is_empty());
+    if (can_exact && exact_with_source(spans, value, &source).is_some())
+        || phonetic(spans, value, false)
+    {
         return true;
     }
-    let partial = partial(text, spans, value);
+    let partial = partial_with_source(text, spans, value, &source);
     let matched = partial
         .iter()
         .filter(|r| !r.distribute)
         .flat_map(|a| &a.syllables)
         .map(|s| Source::new(&s.text).letters.len())
         .sum::<usize>();
-    let mut remaining = Source::new(value).letters;
+    let mut remaining = source.letters;
     let len = remaining.len();
     for literal in spans.iter().filter(|r| !r.annotate) {
         let word = Source::new(&literal.roman).letters;

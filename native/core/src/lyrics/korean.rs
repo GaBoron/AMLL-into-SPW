@@ -3,8 +3,14 @@ use regex::Regex;
 use std::sync::LazyLock;
 use unicode_normalization::UnicodeNormalization;
 
-const INITIALS: &str = "ㄱㄲㄴㄷㄸㄹㅁㅂㅃㅅㅆㅇㅈㅉㅊㅋㅌㅍㅎ";
-const FINALS: &str = " ㄱㄲㄳㄴㄵㄶㄷㄹㄺㄻㄼㄽㄾㄿㅀㅁㅂㅄㅅㅆㅇㅈㅊㅋㅌㅍㅎ";
+const INITIALS: [char; 19] = [
+    'ㄱ', 'ㄲ', 'ㄴ', 'ㄷ', 'ㄸ', 'ㄹ', 'ㅁ', 'ㅂ', 'ㅃ', 'ㅅ', 'ㅆ', 'ㅇ', 'ㅈ', 'ㅉ', 'ㅊ', 'ㅋ',
+    'ㅌ', 'ㅍ', 'ㅎ',
+];
+const FINALS: [char; 28] = [
+    ' ', 'ㄱ', 'ㄲ', 'ㄳ', 'ㄴ', 'ㄵ', 'ㄶ', 'ㄷ', 'ㄹ', 'ㄺ', 'ㄻ', 'ㄼ', 'ㄽ', 'ㄾ', 'ㄿ', 'ㅀ',
+    'ㅁ', 'ㅂ', 'ㅄ', 'ㅅ', 'ㅆ', 'ㅇ', 'ㅈ', 'ㅊ', 'ㅋ', 'ㅌ', 'ㅍ', 'ㅎ',
+];
 const VOWELS: [&str; 21] = [
     "a", "ae", "ya", "yae", "eo", "e", "yeo", "ye", "o", "wa", "wae", "oe", "yo", "u", "wo", "we",
     "wi", "yu", "eu", "ui", "i",
@@ -138,6 +144,8 @@ pub fn analyze(text: &str, contextual: bool) -> Vec<Reading> {
             .unwrap()
     });
     let mut units = vec![];
+    let mut byte_cursor = 0usize;
+    let mut utf16_cursor = 0usize;
     for c in CLUSTERS.find_iter(text) {
         let mut normalized = c.as_str().nfc();
         let Some(point) = normalized.next().filter(|p| ('가'..='힣').contains(p)) else {
@@ -147,13 +155,17 @@ pub fn analyze(text: &str, contextual: bool) -> Vec<Reading> {
             continue;
         }
         let value = point as usize - 0xac00;
-        let start = text[..c.start()].encode_utf16().count();
+        utf16_cursor += text[byte_cursor..c.start()].encode_utf16().count();
+        let start = utf16_cursor;
+        let len_utf16 = c.as_str().encode_utf16().count();
+        byte_cursor = c.end();
+        utf16_cursor += len_utf16;
         units.push(Syllable {
             start,
-            end: start + c.as_str().encode_utf16().count(),
-            head: INITIALS.chars().nth(value / 588).unwrap(),
+            end: start + len_utf16,
+            head: INITIALS[value / 588],
             vowel: value / 28 % 21,
-            tail: FINALS.chars().nth(value % 28).unwrap(),
+            tail: FINALS[value % 28],
         });
     }
     if contextual {
@@ -182,12 +194,12 @@ pub fn analyze(text: &str, contextual: bool) -> Vec<Reading> {
         {
             "l"
         } else {
-            ONSETS[INITIALS.chars().position(|c| c == s.head).unwrap_or(11)]
+            ONSETS[INITIALS.iter().position(|&c| c == s.head).unwrap_or(11)]
         };
         let tail = if contextual {
             spell(s.tail)
         } else {
-            let idx = FINALS.chars().position(|c| c == s.tail).unwrap_or(0);
+            let idx = FINALS.iter().position(|&c| c == s.tail).unwrap_or(0);
             match units
                 .get(i + 1)
                 .filter(|n| n.start == s.end && n.head == 'ㅇ')
@@ -281,24 +293,33 @@ pub fn align(text: &str, spans: &[Reading], value: &str) -> Option<Vec<Annotatio
     }
     let spelled = analyze(text, false);
     for options in [spans, spelled.as_slice()] {
-        if options
-            .iter()
-            .map(|r| normalize(&r.roman))
-            .collect::<String>()
-            != source
-        {
+        let mut combined = String::with_capacity(source.len());
+        let mut span_lens = Vec::with_capacity(options.len());
+        for r in options {
+            let norm = normalize(&r.roman);
+            span_lens.push(norm.len());
+            combined.push_str(&norm);
+        }
+        if combined != source {
             continue;
         }
-        let offsets = value
-            .char_indices()
-            .flat_map(|(i, c)| {
-                std::iter::repeat_n(i..i + c.len_utf8(), normalize(&c.to_string()).len())
-            })
-            .collect::<Vec<_>>();
+        let mut offsets = Vec::with_capacity(source.len());
+        let mut buf = [0u8; 4];
+        for (i, c) in value.char_indices() {
+            let range = i..i + c.len_utf8();
+            let count = if c.is_ascii() {
+                usize::from(c.is_ascii_alphanumeric())
+            } else {
+                normalize(c.encode_utf8(&mut buf)).len()
+            };
+            for _ in 0..count {
+                offsets.push(range.clone());
+            }
+        }
         let mut cursor = 0;
         let mut result = vec![];
-        for span in options {
-            let end = cursor + normalize(&span.roman).len();
+        for (span, norm_len) in options.iter().zip(span_lens) {
+            let end = cursor + norm_len;
             if end == cursor || (end < offsets.len() && offsets[end - 1] == offsets[end]) {
                 return None;
             }

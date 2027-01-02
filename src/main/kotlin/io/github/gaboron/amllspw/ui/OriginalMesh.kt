@@ -149,40 +149,62 @@ internal fun originalTexture(art: ImageBitmap): ImageBitmap {
                 SamplingMode.LINEAR, null, true)
         }
         val pixels = FloatArray(edge * edge * 3)
-        surface.makeImageSnapshot().use { snapshot ->
-            Bitmap.makeFromImage(snapshot).use { image ->
-                for (i in 0 until edge * edge) {
-                    val pixel = image.getColor(i % edge, i / edge)
-                    fun channel(shift: Int) = (((pixel ushr shift) and 255) - 128) * .4f + 128
-                    val gray = channel(16) * .3f + channel(8) * .59f + channel(0) * .11f
-                    for (c in 0..2) {
-                        val saturated = channel(16 - 8 * c) * 3 - gray * 2
-                        pixels[i * 3 + c] = (((saturated - 128) * 1.7f + 128) * .75f).roundToInt().coerceIn(0, 255).toFloat()
-                    }
-                }
-            }
+        val readInfo = ImageInfo(edge, edge, ColorType.BGRA_8888, ColorAlphaType.UNPREMUL)
+        val raw = Bitmap().use { bmp ->
+            check(bmp.allocPixels(readInfo))
+            check(surface.readPixels(bmp, 0, 0))
+            checkNotNull(bmp.readPixels(readInfo, edge * 4, 0, 0))
+        }
+        for (i in 0 until edge * edge) {
+            val off = i * 4
+            val b0 = ((raw[off].toInt() and 255) - 128) * .4f + 128
+            val g0 = ((raw[off + 1].toInt() and 255) - 128) * .4f + 128
+            val r0 = ((raw[off + 2].toInt() and 255) - 128) * .4f + 128
+            val gray = r0 * .3f + g0 * .59f + b0 * .11f
+            pixels[i * 3] = (((r0 * 3 - gray * 2 - 128) * 1.7f + 128) * .75f).roundToInt().coerceIn(0, 255).toFloat()
+            pixels[i * 3 + 1] = (((g0 * 3 - gray * 2 - 128) * 1.7f + 128) * .75f).roundToInt().coerceIn(0, 255).toFloat()
+            pixels[i * 3 + 2] = (((b0 * 3 - gray * 2 - 128) * 1.7f + 128) * .75f).roundToInt().coerceIn(0, 255).toFloat()
         }
         val temp = FloatArray(pixels.size)
         repeat(4) {
-            for (i in pixels.indices) {
-                val x = (i / 3) % edge
-                var sum = 0f
-                for (j in -2..2) sum += pixels[i + ((x + j).coerceIn(0, edge - 1) - x) * 3]
-                temp[i] = sum
+            for (y in 0 until edge) {
+                val rowBase = y * edge * 3
+                for (x in 0 until edge) {
+                    val dst = rowBase + x * 3
+                    var sr = 0f; var sg = 0f; var sb = 0f
+                    for (j in -2..2) {
+                        val sx = (x + j).coerceIn(0, edge - 1)
+                        val src = rowBase + sx * 3
+                        sr += pixels[src]; sg += pixels[src + 1]; sb += pixels[src + 2]
+                    }
+                    temp[dst] = sr; temp[dst + 1] = sg; temp[dst + 2] = sb
+                }
             }
-            for (i in pixels.indices) {
-                val y = i / (edge * 3)
-                var sum = 0f
-                for (j in -2..2) sum += temp[i + ((y + j).coerceIn(0, edge - 1) - y) * edge * 3]
-                pixels[i] = (sum / 25).roundToInt().toFloat()
+            for (y in 0 until edge) {
+                val rowBase = y * edge * 3
+                for (x in 0 until edge) {
+                    val dst = rowBase + x * 3
+                    var sr = 0f; var sg = 0f; var sb = 0f
+                    for (j in -2..2) {
+                        val sy = (y + j).coerceIn(0, edge - 1)
+                        val src = (sy * edge + x) * 3
+                        sr += temp[src]; sg += temp[src + 1]; sb += temp[src + 2]
+                    }
+                    pixels[dst] = (sr / 25).roundToInt().toFloat()
+                    pixels[dst + 1] = (sg / 25).roundToInt().toFloat()
+                    pixels[dst + 2] = (sb / 25).roundToInt().toFloat()
+                }
             }
         }
-        Paint().use { paint ->
-            for (i in 0 until edge * edge) {
-                paint.color = Color.makeRGB(pixels[i * 3].toInt(), pixels[i * 3 + 1].toInt(), pixels[i * 3 + 2].toInt())
-                surface.canvas.drawRect(Rect.makeXYWH((i % edge).toFloat(), (i / edge).toFloat(), 1f, 1f), paint)
-            }
+        val outBytes = ByteArray(edge * edge * 4)
+        for (i in 0 until edge * edge) {
+            val off = i * 4
+            outBytes[off] = pixels[i * 3 + 2].toInt().toByte()
+            outBytes[off + 1] = pixels[i * 3 + 1].toInt().toByte()
+            outBytes[off + 2] = pixels[i * 3].toInt().toByte()
+            outBytes[off + 3] = 0xff.toByte()
         }
-        surface.makeImageSnapshot().use { it.toComposeImageBitmap() }
+        val outInfo = ImageInfo(edge, edge, ColorType.BGRA_8888, ColorAlphaType.OPAQUE)
+        Image.makeRaster(outInfo, outBytes, edge * 4).use { it.toComposeImageBitmap() }
     }
 }

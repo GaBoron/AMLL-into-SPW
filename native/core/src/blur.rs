@@ -33,19 +33,46 @@ impl Kernel {
     }
 
     fn horizontal(&self, src: &[f32], dst: &mut [f32], width: usize) {
+        let r = self.radius;
+        let tail = self.tail;
+        let norm = self.normalization;
         for (row, out) in src.chunks_exact(width).zip(dst.chunks_exact_mut(width)) {
-            let mut sum = row.iter().take(self.radius + 1).sum::<f32>();
-            for (x, pixel) in out.iter_mut().enumerate() {
-                let left = if x > self.radius {
-                    row[x - self.radius - 1]
-                } else {
-                    0.
-                };
-                let right = row.get(x + self.radius + 1).copied().unwrap_or(0.);
-                *pixel = (sum + self.tail * (left + right)) * self.normalization;
-                sum += right;
-                if x >= self.radius {
-                    sum -= row[x - self.radius];
+            let mut sum = row.iter().take(r + 1).sum::<f32>();
+            let left_end = (r + 1).min(width);
+            let right_start = width.saturating_sub(r + 1);
+            if left_end <= right_start {
+                // Left ramp: x <= r, so left tap is 0 and right tap is in-bounds.
+                for x in 0..left_end {
+                    let right = row[x + r + 1];
+                    out[x] = (sum + tail * right) * norm;
+                    sum += right;
+                    if x >= r {
+                        sum -= row[x - r];
+                    }
+                }
+                // Interior: both left and right taps are guaranteed in-bounds.
+                for x in left_end..right_start {
+                    let left = row[x - r - 1];
+                    let right = row[x + r + 1];
+                    out[x] = (sum + tail * (left + right)) * norm;
+                    sum += right;
+                    sum -= row[x - r];
+                }
+                // Right ramp: right tap is 0, left tap is in-bounds.
+                for x in right_start..width {
+                    let left = row[x - r - 1];
+                    out[x] = (sum + tail * left) * norm;
+                    sum -= row[x - r];
+                }
+            } else {
+                for (x, pixel) in out.iter_mut().enumerate() {
+                    let left = if x > r { row[x - r - 1] } else { 0. };
+                    let right = row.get(x + r + 1).copied().unwrap_or(0.);
+                    *pixel = (sum + tail * (left + right)) * norm;
+                    sum += right;
+                    if x >= r {
+                        sum -= row[x - r];
+                    }
                 }
             }
         }
@@ -56,19 +83,33 @@ impl Kernel {
     fn vertical(&self, src: &[f32], dst: &mut [f32], width: usize, scratch: &mut [f32]) {
         scratch.fill(0.);
         let (sums, zero) = scratch.split_at_mut(width);
-        let rows = src.chunks_exact(width);
-        for row in rows.clone().take(self.radius + 1) {
-            for (sum, value) in sums.iter_mut().zip(row) {
+        let sums = &mut sums[..width];
+        let zero = &zero[..width];
+        let height = src.len() / width;
+        for y in 0..(self.radius + 1).min(height) {
+            let row = &src[y * width..(y + 1) * width];
+            for (sum, &value) in sums.iter_mut().zip(row) {
                 *sum += value;
             }
         }
-        let row_at = |y: Option<usize>| y.and_then(|i| rows.clone().nth(i)).unwrap_or(zero);
+        let tail = self.tail;
+        let norm = self.normalization;
         for (y, out) in dst.chunks_exact_mut(width).enumerate() {
-            let top = row_at(y.checked_sub(self.radius + 1));
-            let bottom = row_at(Some(y + self.radius + 1));
-            let leaving = row_at(y.checked_sub(self.radius));
+            let top = y
+                .checked_sub(self.radius + 1)
+                .map_or(zero, |i| &src[i * width..(i + 1) * width]);
+            let bottom = if y + self.radius + 1 < height {
+                let i = y + self.radius + 1;
+                &src[i * width..(i + 1) * width]
+            } else {
+                zero
+            };
+            let leaving = y
+                .checked_sub(self.radius)
+                .map_or(zero, |i| &src[i * width..(i + 1) * width]);
+            let out = &mut out[..width];
             for x in 0..width {
-                out[x] = (sums[x] + self.tail * (top[x] + bottom[x])) * self.normalization;
+                out[x] = (sums[x] + tail * (top[x] + bottom[x])) * norm;
                 sums[x] += bottom[x];
                 sums[x] -= leaving[x];
             }
@@ -121,8 +162,8 @@ impl Buffers {
         self.output.resize(w * h * 8, 0);
         let (pixels, _) = self.output.as_chunks_mut::<8>();
         for (pixel, &value) in pixels.iter_mut().zip(&self.first) {
-            let [a, b] = f16::from_f32((value / 255.).clamp(0., 1.)).to_ne_bytes();
-            *pixel = [a, b, a, b, a, b, a, b];
+            let bits = u64::from(f16::from_f32((value / 255.).clamp(0., 1.)).to_bits());
+            *pixel = (bits * 0x0001_0001_0001_0001u64).to_ne_bytes();
         }
         Ok(&self.output)
     }
@@ -131,6 +172,7 @@ impl Buffers {
 // Each footprint sums at most 16 bytes, exactly representable in f32.
 // Partial footprints retain the full divisor for transparent padding.
 fn downsample<const SCALE: usize>(input: &[i8], dst: &mut [f32], width: usize) {
+    let inv_area = 1. / (SCALE * SCALE) as f32;
     for (rows, out) in input
         .chunks(width * SCALE)
         .zip(dst.chunks_mut(width.div_ceil(SCALE)))
@@ -146,7 +188,7 @@ fn downsample<const SCALE: usize>(input: &[i8], dst: &mut [f32], width: usize) {
             }
         }
         for pixel in out {
-            *pixel /= (SCALE * SCALE) as f32;
+            *pixel *= inv_area;
         }
     }
 }

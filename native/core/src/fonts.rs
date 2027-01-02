@@ -184,10 +184,10 @@ impl Cache {
             .extension()
             .and_then(|v| v.to_str())
             .unwrap_or_default();
-        if !matches!(
-            extension.to_ascii_lowercase().as_str(),
-            "ttf" | "ttc" | "otf" | "otc"
-        ) {
+        if !["ttf", "ttc", "otf", "otc"]
+            .iter()
+            .any(|ext| extension.eq_ignore_ascii_case(ext))
+        {
             return Err("请选择 TTF、OTF、TTC 或 OTC 字体文件".into());
         }
         let stamp = Stamp::read(path, fs::metadata(path)?)?;

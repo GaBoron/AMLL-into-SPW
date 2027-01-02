@@ -21,20 +21,23 @@ internal data class ImmersiveBackdropTone(val darken: Boolean, val knee: Double,
 
 internal data class ImmersiveToneMask(val regions: List<Rect>, val next: List<Rect> = emptyList(), val fraction: Float = 0f)
 
+private val INK_REGION_UNIFORMS = arrayOf("inkRegion0", "inkRegion1", "inkRegion2")
+private val NEXT_INK_REGION_UNIFORMS = arrayOf("nextInkRegion0", "nextInkRegion1", "nextInkRegion2")
+
 internal fun RuntimeShaderBuilder.setImmersiveTone(tone: ImmersiveBackdropTone?, regions: List<Rect>?, height: Float,
     next: List<Rect> = emptyList(), fraction: Float = 0f) {
     uniform("inkTone", if (tone?.darken == true) 1f else 0f, tone?.knee?.toFloat() ?: 0f,
         tone?.compression?.toFloat() ?: 0f)
     uniform("inkFeather", if (regions == null) 0f else maxOf(16f, height * .32f))
     uniform("inkRegionBlend", fraction)
-    fun installRegions(prefix: String, bounds: List<Rect>?) {
-        for (index in 0..2) {
-            val region = bounds?.getOrNull(index)
-            uniform("$prefix$index", region?.left ?: 0f, region?.top ?: 0f, region?.right ?: -1f, region?.bottom ?: -1f)
-        }
+    for (index in 0..2) {
+        val region = regions?.getOrNull(index)
+        uniform(INK_REGION_UNIFORMS[index], region?.left ?: 0f, region?.top ?: 0f, region?.right ?: -1f, region?.bottom ?: -1f)
     }
-    installRegions("inkRegion", regions)
-    installRegions("nextInkRegion", next)
+    for (index in 0..2) {
+        val region = next.getOrNull(index)
+        uniform(NEXT_INK_REGION_UNIFORMS[index], region?.left ?: 0f, region?.top ?: 0f, region?.right ?: -1f, region?.bottom ?: -1f)
+    }
 }
 
 /** The cover and its mix reveal run the same tone transform in linear sRGB. */

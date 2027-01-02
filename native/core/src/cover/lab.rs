@@ -2,16 +2,33 @@
 // Oklab conversion matrices: Copyright (c) 2020 Björn Ottosson.
 // https://bottosson.github.io/posts/oklab/ (2021-01-25 matrices).
 use super::*;
+use std::sync::LazyLock;
 
 #[derive(Clone, Copy, Default)]
 pub(super) struct Lab(pub f64, pub f64, pub f64);
 
+pub(super) static LINEAR_F64: LazyLock<[f64; 256]> = LazyLock::new(|| {
+    std::array::from_fn(|i| {
+        let v = i as f64 / 255.;
+        if v <= 0.04045 {
+            v / 12.92
+        } else {
+            ((v + 0.055) / 1.055).powf(2.4)
+        }
+    })
+});
+
+#[inline]
 pub(super) fn linear(c: i32) -> f64 {
-    let v = c as f64 / 255.;
-    if v <= 0.04045 {
-        v / 12.92
+    if (0..256).contains(&c) {
+        LINEAR_F64[c as usize]
     } else {
-        ((v + 0.055) / 1.055).powf(2.4)
+        let v = c as f64 / 255.;
+        if v <= 0.04045 {
+            v / 12.92
+        } else {
+            ((v + 0.055) / 1.055).powf(2.4)
+        }
     }
 }
 pub(super) fn encode(v: f64) -> i32 {

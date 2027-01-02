@@ -64,7 +64,8 @@ internal class LyricBlurLevels(originalStep: Float? = null, scale: Float = 1f) {
 
     fun blend(radius: Float): Blend {
         val amount = radius.coerceIn(0f, radii.last())
-        val upper = radii.indexOfFirst { it >= amount }
+        var upper = 0
+        while (upper < radii.size && radii[upper] < amount) upper++
         if (upper == 0 || amount == radii[upper]) return Blend(upper, 0f)
         val lower = upper - 1
         return Blend(lower, (amount - radii[lower]) / (radii[upper] - radii[lower]))

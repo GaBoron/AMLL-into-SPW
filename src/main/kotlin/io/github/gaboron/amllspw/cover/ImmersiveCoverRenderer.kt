@@ -110,6 +110,12 @@ internal class ImmersiveCoverRenderer(effect: RuntimeEffect, private val cover: 
         val fit = immersiveCoverFit(anchor, width, cover.crop)
         builder.uniform("anchor", (anchor.left + anchor.right) / 2f, (anchor.top + anchor.bottom) / 2f,
             fit.width, fit.height)
+        val roughness = ((cover.profile.textureGain - 0.42f) / (0.90f - 0.42f)).coerceIn(0f, 1f)
+            .let { it * it * (3f - 2f * it) }
+        val farTexture = 0.20f + (0.78f - 0.20f) * roughness
+        val cellSize = (maxOf(fit.width, fit.height) * (MATERIAL_SWATCH.toFloat() / (2f * COVER_SAMPLE_SIZE)))
+            .coerceIn(2.5f, 4.5f + (7.0f - 4.5f) * roughness)
+        builder.uniform("detailMetrics", farTexture, 1f / cellSize)
         builder.uniform("fullWidth", fit.fullWidth)
         builder.uniform("sourceHeight", fit.sourceHeight)
         builder.uniform("compactPage", 1f / width.coerceAtLeast(1f), 1f / height.coerceAtLeast(1f), frame.compactWeight)
@@ -136,6 +142,7 @@ internal class ImmersiveCoverRenderer(effect: RuntimeEffect, private val cover: 
             uniform shader material;
             uniform float4 crop;
             uniform float4 anchor;
+            uniform float2 detailMetrics;
             uniform float sourceHeight;
             uniform float fullWidth;
             uniform float3 profile;
@@ -241,10 +248,7 @@ internal class ImmersiveCoverRenderer(effect: RuntimeEffect, private val cover: 
 
             half3 surfaceDetail(float2 pixel, float sector) {
                 // Each tile spans two cells. Overlap neighbors at a fixed aspect to hide the grid.
-                float roughness = smoothstep(0.42, 0.90, profile.y);
-                float cellSize = clamp(max(anchor.z, anchor.w) * (${MATERIAL_SWATCH}.0 / (2.0 * ${COVER_SAMPLE_SIZE}.0)),
-                    2.5, mix(4.5, 7.0, roughness));
-                float2 grid = pixel / cellSize;
+                float2 grid = pixel * detailMetrics.y;
                 float2 cell = floor(grid);
                 float2 weight = smoothstep(float2(0.0), float2(1.0), fract(grid));
                 half3 upper = mix(swatch(cell, grid, sector),
@@ -260,7 +264,10 @@ internal class ImmersiveCoverRenderer(effect: RuntimeEffect, private val cover: 
                 float2 p = (pixel - anchor.xy) / anchor.zw;
                 float radius = max(abs(p.x), abs(p.y));
                 float2 uv = float2(p.x, p.y * sourceHeight) + 0.5;
-                half2 matte = detailMask.eval(clamp(uv, 0.0, 1.0) * ${COVER_SAMPLE_SIZE}.0).rg;
+                half2 matte = half2(1.0, 1.0);
+                if (radius < 0.76) {
+                    matte = detailMask.eval(clamp(uv, 0.0, 1.0) * ${COVER_SAMPLE_SIZE}.0).rg;
+                }
                 half weight = 0.0;
                 half3 coverColor = half3(0.0);
                 if (radius < 0.5) {
@@ -278,10 +285,11 @@ internal class ImmersiveCoverRenderer(effect: RuntimeEffect, private val cover: 
                     if (weight >= 1.0) return half4(coverColor, 1.0);
                 }
                 // Smooth scenes use only a trace. Actual grain can stay visible across the page.
-                float farTexture = mix(0.20, 0.78, smoothstep(0.42, 0.90, profile.y));
-                float textureEnvelope = mix(1.0, farTexture, smoothstep(0.52, 1.30, radius));
-                float joinTexture = mix(0.22, 1.0, matte.g);
-                textureEnvelope *= mix(joinTexture, 1.0, smoothstep(0.50, 0.76, radius));
+                float textureEnvelope = mix(1.0, detailMetrics.x, smoothstep(0.52, 1.30, radius));
+                if (radius < 0.76) {
+                    float joinTexture = mix(0.22, 1.0, matte.g);
+                    textureEnvelope *= mix(joinTexture, 1.0, smoothstep(0.50, 0.76, radius));
+                }
                 float distance = length(max(abs(p) - 0.5, 0.0));
                 half3 background = backdrop(pixel, p);
                 float2 localGrain = float2(0.0);
@@ -298,7 +306,7 @@ internal class ImmersiveCoverRenderer(effect: RuntimeEffect, private val cover: 
                     float strength = (1.0 - falloff) * (1.0 - 0.56 * halo) * mix(0.91, 0.60, profile.x);
                     background = mix(background, continuation, strength * seam);
                 }
-                half3 detail = surfaceDetail(pixel, -1.0) * (profile.y * textureEnvelope);
+                half3 detail = profile.y > 0.0 ? surfaceDetail(pixel, -1.0) * (profile.y * textureEnvelope) : half3(0.0);
                 if (localGrain.y > 0.0) {
                     float sector = mod(atan(p.y, p.x) * (4.0 / 3.14159265) + 8.0, 8.0);
                     float regionalGain = mix(profile.y * 0.26, max(0.53, profile.y * 1.25), localGrain.x);

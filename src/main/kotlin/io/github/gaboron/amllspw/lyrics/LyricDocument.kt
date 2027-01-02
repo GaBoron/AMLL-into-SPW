@@ -48,6 +48,7 @@ data class LyricDocument(
     // Presentation copies can change artwork without changing the document.
     @delegate:Transient private val encoded by lazy { originalTtml ?: LyricEngine.write(this) }
     @delegate:Transient internal val instrumental by lazy { LyricEngine.instrumental(lines) }
+    @delegate:Transient internal val japanese by lazy { computeIsJapanese(this) }
     internal fun ttml(): String = encoded
 
     // Layout, sharing and font changes consume the same batch. Never cross JNI in a row painter.

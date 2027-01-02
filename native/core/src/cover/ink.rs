@@ -1,12 +1,11 @@
 //! Choose a common foreground for multiple regions and preserve hues when
 //! local tone compression is required to keep controls readable.
-use super::lab::{encode, linear, Lab};
+use super::lab::{encode, Lab, LINEAR_F64};
 use super::*;
 use jni::{
     objects::{JDoubleArray, JFloatArray, JObjectArray},
     sys::jdoubleArray,
 };
-use std::sync::LazyLock;
 
 const WHITE: i32 = -1;
 const READABLE: f64 = 4.5;
@@ -14,10 +13,9 @@ const SAFE: f64 = 4.58;
 const DISTINCT: f64 = 0.024;
 const SOFT: f64 = 0.012;
 
-static LEVELS: LazyLock<[f64; 256]> = LazyLock::new(|| std::array::from_fn(|i| linear(i as i32)));
-
+#[inline]
 fn luminance(c: i32) -> f64 {
-    let [r, g, b] = rgb(c).map(|v| LEVELS[v as usize]);
+    let [r, g, b] = rgb(c).map(|v| LINEAR_F64[v as usize]);
     0.2126 * r + 0.7152 * g + 0.0722 * b
 }
 fn contrast(a: f64, b: f64) -> f64 {
@@ -62,7 +60,7 @@ impl Tone {
         if (mapped - value).abs() < 1e-8 {
             return c;
         }
-        let channels = rgb(c).map(|c| LEVELS[c as usize]);
+        let channels = rgb(c).map(|c| LINEAR_F64[c as usize]);
         let peak = channels.into_iter().fold(0., f64::max);
         let scale = if self.darken {
             mapped / value
@@ -71,15 +69,15 @@ impl Tone {
         };
         pack(channels.map(|x| encode(mapped + (x - value) * scale)))
     }
-    fn cost(self, regions: &[Vec<f64>], guide: &[i32]) -> f64 {
-        let difference = |v: f64| (self.level(v).cbrt() - v.cbrt()).abs();
+    fn cost(self, regions: &[Vec<(f64, f64)>], guide: &[(f64, f64)]) -> f64 {
+        let difference = |(v, cbrt_v): (f64, f64)| (self.level(v).cbrt() - cbrt_v).abs();
         let reading = regions
             .iter()
             .map(|region| region.iter().copied().map(difference).sum::<f64>() / region.len() as f64)
             .sum::<f64>()
             / regions.len() as f64;
-        let surround = guide.iter().map(|&c| difference(luminance(c))).sum::<f64>()
-            / guide.len().max(1) as f64;
+        let surround =
+            guide.iter().copied().map(difference).sum::<f64>() / guide.len().max(1) as f64;
         reading + surround * 0.85
     }
 }
@@ -230,11 +228,24 @@ fn palette(
     let tone = if adjust && raw.against(raw.foreground(&[])) < READABLE {
         let shade = raw.correction(true, hues);
         let lift = raw.correction(false, hues);
-        Some(if shade.cost(&levels, guide) <= lift.cost(&levels, guide) {
-            shade
-        } else {
-            lift
-        })
+        let region_cbrts: Vec<Vec<(f64, f64)>> = levels
+            .iter()
+            .map(|r| r.iter().map(|&v| (v, v.cbrt())).collect())
+            .collect();
+        let guide_cbrts: Vec<(f64, f64)> = guide
+            .iter()
+            .map(|&c| {
+                let l = luminance(c);
+                (l, l.cbrt())
+            })
+            .collect();
+        Some(
+            if shade.cost(&region_cbrts, &guide_cbrts) <= lift.cost(&region_cbrts, &guide_cbrts) {
+                shade
+            } else {
+                lift
+            },
+        )
     } else {
         None
     };
@@ -292,12 +303,15 @@ fn families(accent: i32, bg: &[i32]) -> Vec<Lab> {
     }
     add_hue(&mut out, a);
     add_hue(&mut out, b);
-    if let Some(c) = bg
+    if let Some((c, _)) = bg
         .iter()
         .rev()
         .copied()
-        .map(Lab::from)
-        .max_by(|a, b| a.chroma().total_cmp(&b.chroma()))
+        .map(|px| {
+            let lab = Lab::from(px);
+            (lab, lab.chroma())
+        })
+        .max_by(|a, b| a.1.total_cmp(&b.1))
     {
         add_hue(&mut out, c);
     }

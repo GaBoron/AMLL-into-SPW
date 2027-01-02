@@ -7,10 +7,8 @@ import com.xuncorp.spw.workshop.api.config.ConfigHelper
 import com.xuncorp.spw.workshop.api.config.ConfigManager
 import io.github.gaboron.amllspw.ui.LyricFontWeight
 import io.github.gaboron.amllspw.ui.LyricTypography
-import io.github.gaboron.amllspw.ui.OriginalSettings
 import io.github.gaboron.amllspw.ui.RenderOptions
 import io.github.gaboron.amllspw.ui.PlayerStage
-import io.github.gaboron.amllspw.ui.forSession
 import io.github.gaboron.amllspw.lyrics.JapaneseRubyMode
 import io.github.gaboron.amllspw.lyrics.TranslationSelection
 import io.github.gaboron.amllspw.ui.CustomLyricFontLoader
@@ -22,9 +20,9 @@ import java.util.function.Consumer
 
 internal class AmllPreferences(private val manager: ConfigManager) : AutoCloseable {
     private val fontSettings = LyricFontSettings(manager)
-    private val mutable = MutableStateFlow(decode(manager.getConfig(FILE)))
+    private val mutable = MutableStateFlow(RenderOptions())
     val options = mutable.asStateFlow()
-    private val mutableOriginalPlayer = MutableStateFlow(isOriginalStage(manager.getConfig(FILE)))
+    private val mutableOriginalPlayer = MutableStateFlow(false)
     val originalPlayer = mutableOriginalPlayer.asStateFlow()
     private val mutableQueueActualOrder = MutableStateFlow(false)
     val queueActualOrder = mutableQueueActualOrder.asStateFlow()
@@ -63,7 +61,6 @@ internal class AmllPreferences(private val manager: ConfigManager) : AutoCloseab
     fun setJapaneseRubyMode(mode: JapaneseRubyMode) =
         saveString(JAPANESE_RUBY_MODE, mode.key, JapaneseRubyMode.DEFAULT.key)
     fun setFooterVisible(visible: Boolean) = saveBoolean("hide_footer", !visible, false)
-    fun setRebuildPlayerPage(enabled: Boolean) = saveBoolean("rebuild_player_page", enabled, false)
     fun setImmersivePlayer(enabled: Boolean) = saveBoolean("immersive_player", enabled, false)
     fun setQueueActualOrder(actual: Boolean) = saveBoolean(QUEUE_ACTUAL_ORDER, actual, false)
     fun setPlayerStage(value: String) = saveString(PLAYER_STAGE, value, PlayerStage.DEFAULT.key)

@@ -57,13 +57,14 @@ impl Writer {
                         }
                         Ok(Command::Record(now, message, key)) => {
                             if !key.is_empty() {
+                                let tick = Instant::now();
                                 failures.retain(|_, time: &mut Instant| {
-                                    time.elapsed() < Duration::from_secs(10)
+                                    tick.saturating_duration_since(*time) < Duration::from_secs(10)
                                 });
                                 if failures.contains_key(&key) {
                                     continue;
                                 }
-                                failures.insert(key, Instant::now());
+                                failures.insert(key, tick);
                             }
                             logs.append(now, message);
                         }

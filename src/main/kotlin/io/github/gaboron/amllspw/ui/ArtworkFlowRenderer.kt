@@ -20,6 +20,9 @@ import org.jetbrains.skia.RuntimeShaderBuilder
 import org.jetbrains.skia.SamplingMode
 import org.jetbrains.skia.Shader
 import org.jetbrains.skia.Surface
+import kotlin.math.cos
+import kotlin.math.max
+import kotlin.math.sin
 
 /** Mix preblurred artwork at several scales; only texture sampling runs on each animation frame. */
 internal class ArtworkFlowRenderer(effect: RuntimeEffect) : AutoCloseable {
@@ -39,6 +42,8 @@ internal class ArtworkFlowRenderer(effect: RuntimeEffect) : AutoCloseable {
     private var fluidRevision = -1L
     private var incoming: Texture? = null
     private var outgoing: Texture? = null
+    private var boundNext: Texture? = null
+    private var boundPrevious: Texture? = null
     private var artwork: ImageBitmap? = null
     private var palette: List<Int> = emptyList()
     private var transitionStart = 0f
@@ -53,24 +58,43 @@ internal class ArtworkFlowRenderer(effect: RuntimeEffect) : AutoCloseable {
         artwork: ImageBitmap?, palette: List<Int>, enhancement: Float, reducedMotion: Boolean,
         pointer: ArtworkFlowFluid?, expansion: Float, badApple: Boolean = false,
     ) {
-        val progress = if (reducedMotion) 1f else transition(time)
+        var blend = if (reducedMotion) 1f else transition(time)
         if (incoming == null || this.artwork !== artwork || (artwork == null && this.palette != palette)) {
-            retarget(artwork, palette, time, progress)
+            retarget(artwork, palette, time, blend)
+            blend = if (reducedMotion) 1f else transition(time)
         }
-        val blend = if (reducedMotion) 1f else transition(time)
-        if (blend >= 1f) {
+        if (blend >= 1f && outgoing != null) {
             outgoing?.close()
             outgoing = null
         }
         val next = checkNotNull(incoming)
         val previous = outgoing ?: next
-        builder.child("previousArt", previous.shader)
-        builder.child("nextArt", next.shader)
-        builder.uniform("previousSize", previous.image.width.toFloat(), previous.image.height.toFloat())
-        builder.uniform("nextSize", next.image.width.toFloat(), next.image.height.toFloat())
-        builder.uniform("resolution", width.coerceAtLeast(1f), height.coerceAtLeast(1f))
+        if (boundPrevious !== previous) {
+            builder.child("previousArt", previous.shader)
+            builder.uniform("previousSize", previous.image.width.toFloat(), previous.image.height.toFloat())
+            boundPrevious = previous
+        }
+        if (boundNext !== next) {
+            builder.child("nextArt", next.shader)
+            builder.uniform("nextSize", next.image.width.toFloat(), next.image.height.toFloat())
+            boundNext = next
+        }
+        val w = width.coerceAtLeast(1f)
+        val h = height.coerceAtLeast(1f)
+        val extent = max(w, h)
+        builder.uniform("resolution", w, h)
+        builder.uniform("invLayout", 1f / w, 1f / h, 1f / extent)
+        builder.uniform("corner", w / (2f * extent), h / (2f * extent))
         // All rates repeat after 28π flow seconds. Track fades use the unscaled clock.
-        builder.uniform("phase", ((flowSeconds.toDouble() / 3.5) % (Math.PI * 8)).toFloat())
+        val phase = ((flowSeconds.toDouble() / 3.5) % (Math.PI * 8)).toFloat()
+        builder.uniform("phase", phase)
+        builder.uniform("drift", cos(phase * 0.5f) * enhancement, sin(phase * 0.75f) * enhancement)
+        val a0 = -phase * 0.25f
+        val a1 = phase * 0.5f
+        val a2 = phase
+        val a3 = -phase * 0.75f
+        builder.uniform("rotCS01", cos(a0), sin(a0), cos(a1), sin(a1))
+        builder.uniform("rotCS23", cos(a2), sin(a2), cos(a3), sin(a3))
         builder.uniform("blend", blend)
         builder.uniform("enhancement", enhancement)
         builder.uniform("expansion", expansion)
@@ -184,7 +208,12 @@ internal class ArtworkFlowRenderer(effect: RuntimeEffect) : AutoCloseable {
             uniform float2 previousSize;
             uniform float2 nextSize;
             uniform float2 resolution;
+            uniform float3 invLayout;
+            uniform float2 corner;
             uniform float phase;
+            uniform float2 drift;
+            uniform float4 rotCS01;
+            uniform float4 rotCS23;
             uniform float blend;
             uniform float enhancement;
             uniform float expansion;
@@ -192,10 +221,8 @@ internal class ArtworkFlowRenderer(effect: RuntimeEffect) : AutoCloseable {
             uniform shader fluidField;
             uniform float4 fluidBounds;
 
-            float2 rotate(float2 p, float angle) {
-                float s = sin(angle);
-                float c = cos(angle);
-                return float2(c * p.x - s * p.y, s * p.x + c * p.y);
+            float2 rotateCS(float2 p, float2 cs) {
+                return float2(cs.x * p.x - cs.y * p.y, cs.y * p.x + cs.x * p.y);
             }
 
             half4 artwork(float2 uv) {
@@ -205,18 +232,16 @@ internal class ArtworkFlowRenderer(effect: RuntimeEffect) : AutoCloseable {
                 return mix(previousArt.eval(uv * previousSize), nextArt.eval(uv * nextSize), blend);
             }
 
-            half3 layer(half3 base, float2 p, float2 center, float radius, float angle, float opacity) {
+            half3 layer(half3 base, float2 p, float2 center, float radius, float2 cs, float opacity) {
                 float2 q = (p - center) / radius;
-                half4 sample = artwork(rotate(q * 0.5, angle) + 0.5);
+                half4 sample = artwork(rotateCS(q * 0.5, cs) + 0.5);
                 // The preblurred alpha supplies the feather; another radial fade would flatten it.
                 return base * (1.0 - sample.a * opacity) + sample.rgb * opacity;
             }
 
             half4 main(float2 pixel) {
-                float2 uv = pixel / resolution;
-                float extent = max(resolution.x, resolution.y);
-                float2 p = (pixel - resolution * 0.5) / extent;
-                float2 corner = resolution / (2.0 * extent);
+                float2 uv = pixel * invLayout.xy;
+                float2 p = (pixel - resolution * 0.5) * invLayout.z;
                 bool wide = resolution.x > resolution.y;
                 if (p.x >= fluidBounds.x && p.x <= fluidBounds.z && p.y >= fluidBounds.y && p.y <= fluidBounds.w) {
                     // Refract the existing local artwork layers through the moving field.
@@ -224,20 +249,19 @@ internal class ArtworkFlowRenderer(effect: RuntimeEffect) : AutoCloseable {
                     p -= (field - 128.0 / 255.0) * 0.37;
                 }
                 // Bitmap coordinates run downward: the corner pair is upper-left and lower-right.
-                float2 drift = float2(0.0);
                 if (enhancement > 0.0) {
-                    drift = float2(cos(phase * 0.5), sin(phase * 0.75)) * enhancement;
                     // Offset across each axis in turn to bend the boundaries between color regions.
                     p.x += sin(5.0 * p.y + phase) * 0.085 * enhancement;
                     p.y += sin(4.0 * p.x - phase * 0.75) * 0.070 * enhancement;
                 }
-                half4 base = artwork(rotate(p / 3.0, -phase * 0.25) + 0.5);
+                half4 base = artwork(rotateCS(p / 3.0, rotCS01.xy) + 0.5);
                 half3 color = base.rgb + half3(0.025, 0.025, 0.03) * (1.0 - base.a);
                 float spread = 1.0 + expansion;
-                color = layer(color, p, drift * 0.12, (wide ? 1.0 : 0.75) * spread, phase * 0.5, 0.75);
-                color = layer(color, p, -corner + drift * 0.29, 0.75 * spread, phase, 0.5 + 0.09 * enhancement);
+                float cornerOp = 0.5 + 0.09 * enhancement;
+                color = layer(color, p, drift * 0.12, (wide ? 1.0 : 0.75) * spread, rotCS01.zw, 0.75);
+                color = layer(color, p, -corner + drift * 0.29, 0.75 * spread, rotCS23.xy, cornerOp);
                 color = layer(color, p, corner - drift * 0.29, (wide ? 0.65 : 0.5) * spread,
-                    -phase * 0.75, 0.5 + 0.09 * enhancement);
+                    rotCS23.zw, cornerOp);
                 // Preserve colorful midtones and compress bright areas to keep white lyrics readable.
                 float luminance = dot(color, half3(0.2126, 0.7152, 0.0722));
                 // Take the silhouette before grain and the white-ink brightness cap.

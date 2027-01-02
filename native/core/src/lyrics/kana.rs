@@ -28,14 +28,19 @@ fn hiragana(text: &str) -> String {
         .collect()
 }
 fn syllable(chars: &[char]) -> Option<(String, usize)> {
-    let first = chars.first()?.to_string();
-    let base = MAP.get(first.as_str())?;
+    let mut first_buf = [0u8; 4];
+    let first = chars.first()?.encode_utf8(&mut first_buf);
+    let base = MAP.get(first)?;
     if let Some(&second) = chars.get(1) {
-        let pair = format!("{first}{second}");
-        if let Some(roman) = MAP.get(pair.as_str()) {
-            return Some((roman.to_string(), 2));
+        let mut pair_buf = [0u8; 8];
+        let first_len = first.len();
+        pair_buf[..first_len].copy_from_slice(first.as_bytes());
+        let second_len = second.encode_utf8(&mut pair_buf[first_len..]).len();
+        let pair = std::str::from_utf8(&pair_buf[..first_len + second_len]).ok()?;
+        if let Some(roman) = MAP.get(pair) {
+            return Some(((*roman).to_owned(), 2));
         }
-        if base.ends_with('i') && "ゃゅょ".contains(second) {
+        if base.ends_with('i') && matches!(second, 'ゃ' | 'ゅ' | 'ょ') {
             let onset = match *base {
                 "shi" => "sh".into(),
                 "chi" => "ch".into(),
@@ -50,7 +55,7 @@ fn syllable(chars: &[char]) -> Option<(String, usize)> {
             return Some((onset + vowel, 2));
         }
     }
-    Some((base.to_string(), 1))
+    Some(((*base).to_owned(), 1))
 }
 
 fn units(start: usize, text: &str, following: &str) -> Option<Vec<Reading>> {
@@ -201,22 +206,25 @@ pub fn analyze_japanese(
     let tokens = tokenize(text);
     let mut kana_ruby = vec![];
     let mut cursor = 0;
+    let mut cursor_utf16 = 0;
     let mut consumed = 0;
     let mut out = vec![];
     for (i, (surface, reading, particle)) in tokens.iter().enumerate() {
         if surface.is_empty() {
             continue;
         }
-        let Some(offset) = text[cursor..].find(surface) else {
+        let Some(rel_offset) = text[cursor..].find(surface) else {
             continue;
         };
-        let offset = cursor + offset;
+        let offset = cursor + rel_offset;
+        let start = cursor_utf16 + text[cursor..offset].encode_utf16().count();
+        let surface_utf16 = surface.encode_utf16().count();
+        let end = start + surface_utf16;
         cursor = offset + surface.len();
+        cursor_utf16 = end;
         if offset < consumed {
             continue;
         }
-        let start = text[..offset].encode_utf16().count();
-        let end = start + surface.encode_utf16().count();
         let following = tokens[i + 1..]
             .iter()
             .find(|v| !v.0.trim().is_empty())
@@ -274,7 +282,16 @@ pub fn analyze_japanese(
         };
         if let Some(roman) = function {
             out.push(Reading::new(start, end, roman));
-        } else if hiragana(surface).chars().all(|c| kana(c) || c == 'ー') {
+        } else if !is_kanji
+            && surface.nfkc().all(|c| {
+                let h = if ('ァ'..='ヶ').contains(&c) {
+                    char::from_u32(c as u32 - 0x60).unwrap()
+                } else {
+                    c
+                };
+                kana(h) || h == 'ー'
+            })
+        {
             if let Some(spans) = units(start, surface, following) {
                 out.extend(spans)
             }

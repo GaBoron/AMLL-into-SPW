@@ -104,9 +104,15 @@ bridge!(installDecoder, |env,
     Ok(env.new_string(path.to_string_lossy())?.into_raw())
 });
 
+struct PipeState {
+    reader: BufReader<ChildStdout>,
+    line: String,
+    rgba: Vec<u8>,
+}
+
 struct Decoder {
     child: Child,
-    pipe: Arc<Mutex<BufReader<ChildStdout>>>,
+    pipe: Arc<Mutex<PipeState>>,
 }
 
 impl Drop for Decoder {
@@ -187,51 +193,56 @@ bridge!(startVideo, |env,
         .stderr(Stdio::null())
         .stdout(Stdio::piped())
         .spawn()?;
-    let pipe = Arc::new(Mutex::new(BufReader::with_capacity(
-        65536,
-        child.stdout.take().unwrap(),
-    )));
+    let pipe = Arc::new(Mutex::new(PipeState {
+        reader: BufReader::with_capacity(65536, child.stdout.take().unwrap()),
+        line: String::with_capacity(96),
+        rgba: Vec::new(),
+    }));
     DECODERS.insert(Decoder { child, pipe })
 });
 
-fn header(input: &mut impl BufRead) -> Result<String> {
-    let mut value = String::new();
-    let n = input.take(96).read_line(&mut value)?;
-    if n != 0 && value.pop() != Some('\n') {
+fn read_header_line<'a>(input: &mut impl BufRead, line: &'a mut String) -> Result<&'a str> {
+    line.clear();
+    let n = input.take(96).read_line(line)?;
+    if n != 0 && line.pop() != Some('\n') {
         return Err("invalid video header".into());
     }
-    Ok(value)
+    Ok(line.as_str())
 }
 
-struct Frame {
-    info: [i32; 3],
-    rgba: Vec<u8>,
-}
-
-fn frame(input: &mut impl BufRead, poster: bool) -> Result<Option<Frame>> {
+fn read_frame_into(
+    input: &mut impl BufRead,
+    poster: bool,
+    line: &mut String,
+    rgba: &mut Vec<u8>,
+) -> Result<Option<[i32; 3]>> {
     if input.fill_buf()?.is_empty() {
         return Ok(None);
     }
-    if header(input)? != "P7" {
+    if read_header_line(input, line)? != "P7" {
         return Err("invalid video stream".into());
     }
-    let mut fields = std::collections::HashMap::new();
+    let mut width: Option<u32> = None;
+    let mut height: Option<u32> = None;
+    let mut depth_ok = false;
+    let mut maxval_ok = false;
+    let mut tupl_ok = false;
     for _ in 0..8 {
-        let field = header(input)?;
+        let field = read_header_line(input, line)?;
         if field == "ENDHDR" {
-            let attr = |k: &str| fields.get(k).map(String::as_str).unwrap_or("");
-            let w = attr("WIDTH").parse::<u32>()?;
-            let h = attr("HEIGHT").parse::<u32>()?;
+            let w = width.ok_or("invalid RGBA video frame")?;
+            let h = height.ok_or("invalid RGBA video frame")?;
             if !(1..=512).contains(&w)
                 || !(1..=512).contains(&h)
-                || attr("DEPTH") != "4"
-                || attr("MAXVAL") != "255"
-                || attr("TUPLTYPE") != "RGB_ALPHA"
+                || !depth_ok
+                || !maxval_ok
+                || !tupl_ok
             {
                 return Err("invalid RGBA video frame".into());
             }
-            let mut rgba = vec![0; (w * h * 4) as usize];
-            input.read_exact(&mut rgba)?;
+            let size = (w * h * 4) as usize;
+            rgba.resize(size, 0);
+            input.read_exact(rgba)?;
             let glow = if poster {
                 accent::accent(w, h, |x, y| {
                     let i = ((y * w + x) * 4) as usize;
@@ -240,16 +251,33 @@ fn frame(input: &mut impl BufRead, poster: bool) -> Result<Option<Frame>> {
             } else {
                 -1
             };
-            return Ok(Some(Frame {
-                info: [w as i32, h as i32, glow],
-                rgba,
-            }));
+            return Ok(Some([w as i32, h as i32, glow]));
         }
         if let Some((k, v)) = field.split_once(' ') {
-            fields.insert(k.to_owned(), v.to_owned());
+            match k {
+                "WIDTH" => width = Some(v.parse::<u32>()?),
+                "HEIGHT" => height = Some(v.parse::<u32>()?),
+                "DEPTH" => depth_ok = v == "4",
+                "MAXVAL" => maxval_ok = v == "255",
+                "TUPLTYPE" => tupl_ok = v == "RGB_ALPHA",
+                _ => {}
+            }
         }
     }
     Err("invalid PAM header".into())
+}
+
+#[cfg(test)]
+struct Frame {
+    info: [i32; 3],
+    rgba: Vec<u8>,
+}
+
+#[cfg(test)]
+fn frame(input: &mut impl BufRead, poster: bool) -> Result<Option<Frame>> {
+    let mut line = String::with_capacity(96);
+    let mut rgba = Vec::new();
+    Ok(read_frame_into(input, poster, &mut line, &mut rgba)?.map(|info| Frame { info, rgba }))
 }
 
 bridge!(readRgba, |env,
@@ -258,11 +286,12 @@ bridge!(readRgba, |env,
                    info: JIntArray|
  -> jbyteArray {
     let pipe = DECODERS.with(id, |d| Ok(d.pipe.clone()))?;
-    let mut stream = pipe.lock().map_err(|_| "invalid decoder pipe")?;
-    match frame(&mut *stream, poster != 0)? {
-        Some(frame) => {
-            env.set_int_array_region(&info, 0, &frame.info)?;
-            Ok(env.byte_array_from_slice(&frame.rgba)?.into_raw())
+    let mut state = pipe.lock().map_err(|_| "invalid decoder pipe")?;
+    let PipeState { reader, line, rgba } = &mut *state;
+    match read_frame_into(reader, poster != 0, line, rgba)? {
+        Some(frame_info) => {
+            env.set_int_array_region(&info, 0, &frame_info)?;
+            Ok(env.byte_array_from_slice(rgba)?.into_raw())
         }
         None => Ok(std::ptr::null_mut()),
     }

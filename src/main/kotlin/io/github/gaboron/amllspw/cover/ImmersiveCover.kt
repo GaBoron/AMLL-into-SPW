@@ -4,11 +4,13 @@ import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.asSkiaBitmap
 import androidx.compose.ui.graphics.toComposeImageBitmap
 import org.jetbrains.skia.Bitmap
+import org.jetbrains.skia.ColorAlphaType
+import org.jetbrains.skia.ColorType
 import org.jetbrains.skia.Image
+import org.jetbrains.skia.ImageInfo
 import org.jetbrains.skia.Rect
 import org.jetbrains.skia.SamplingMode
 import org.jetbrains.skia.Surface
-import java.awt.image.BufferedImage
 import kotlin.coroutines.cancellation.CancellationException
 
 internal class ImmersiveCover(
@@ -63,10 +65,20 @@ internal fun prepareImmersiveCover(artwork: ImageBitmap, moving: Boolean = false
         ambient, adaptiveEdges, material, surroundings, field.compactCorners(profile), profile, moving)
 }
 
-private fun coverBitmap(width: Int, height: Int, pixels: IntArray): ImageBitmap =
-    BufferedImage(width, height, BufferedImage.TYPE_INT_RGB).apply {
-        setRGB(0, 0, width, height, pixels, 0, width)
-    }.toComposeImageBitmap()
+private fun coverBitmap(width: Int, height: Int, pixels: IntArray): ImageBitmap {
+    val bytes = ByteArray(pixels.size * 4)
+    var dst = 0
+    for (i in pixels.indices) {
+        val c = pixels[i]
+        bytes[dst] = c.toByte()
+        bytes[dst + 1] = (c ushr 8).toByte()
+        bytes[dst + 2] = (c ushr 16).toByte()
+        bytes[dst + 3] = 0xff.toByte()
+        dst += 4
+    }
+    val info = ImageInfo(width, height, ColorType.BGRA_8888, ColorAlphaType.OPAQUE)
+    return Image.makeRaster(info, bytes, width * 4).use { it.toComposeImageBitmap() }
+}
 
 private fun sampleCover(artwork: ImageBitmap, crop: Rect): IntArray {
     val size = COVER_SAMPLE_SIZE
@@ -77,10 +89,18 @@ private fun sampleCover(artwork: ImageBitmap, crop: Rect): IntArray {
             surface.canvas.drawImageRect(image, crop,
                 Rect.makeWH(size.toFloat(), size.toFloat()), SamplingMode.LINEAR, null, true)
         }
-        Bitmap().use { bitmap ->
-            check(bitmap.allocPixels(surface.imageInfo))
+        val info = ImageInfo(size, size, ColorType.BGRA_8888, ColorAlphaType.UNPREMUL)
+        val bytes = Bitmap().use { bitmap ->
+            check(bitmap.allocPixels(info))
             check(surface.readPixels(bitmap, 0, 0))
-            IntArray(size * size) { bitmap.getColor(it % size, it / size) }
+            checkNotNull(bitmap.readPixels(info, size * 4, 0, 0))
+        }
+        IntArray(size * size) { i ->
+            val off = i * 4
+            ((bytes[off + 3].toInt() and 0xff) shl 24) or
+                ((bytes[off + 2].toInt() and 0xff) shl 16) or
+                ((bytes[off + 1].toInt() and 0xff) shl 8) or
+                (bytes[off].toInt() and 0xff)
         }
     }
 }

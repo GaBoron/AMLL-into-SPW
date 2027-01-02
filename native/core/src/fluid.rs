@@ -50,10 +50,6 @@ impl Region {
         }
     }
 
-    fn cells(self) -> impl Iterator<Item = usize> {
-        (self.top..self.bottom).flat_map(move |y| y * SIZE + self.left..y * SIZE + self.right)
-    }
-
     fn bounds(&self) -> [f32; 4] {
         let scale = |cell: f32| cell / SIZE as f32 - 0.5;
         [
@@ -66,17 +62,17 @@ impl Region {
 }
 
 struct Field {
-    x: Vec<f32>,
-    y: Vec<f32>,
-    wake: Vec<f32>,
+    x: Box<[f32; CELLS]>,
+    y: Box<[f32; CELLS]>,
+    wake: Box<[f32; CELLS]>,
 }
 
 impl Field {
     fn new() -> Self {
         Self {
-            x: vec![0.; CELLS],
-            y: vec![0.; CELLS],
-            wake: vec![0.; CELLS],
+            x: Box::new([0.; CELLS]),
+            y: Box::new([0.; CELLS]),
+            wake: Box::new([0.; CELLS]),
         }
     }
 
@@ -90,19 +86,29 @@ impl Field {
         self.clear();
         let velocity = (-seconds / 0.64).exp();
         let wake = (-seconds / 0.80).exp();
-        for at in area.cells() {
-            let x = ((at % SIZE) as f32 - source.x[at] * seconds).clamp(0.5, SIZE as f32 - 1.5);
-            let y = ((at / SIZE) as f32 - source.y[at] * seconds).clamp(0.5, SIZE as f32 - 1.5);
-            let start = y as usize * SIZE + x as usize;
-            let sample = |values: &[f32]| {
-                let row =
-                    |index: usize| values[index] + (values[index + 1] - values[index]) * x.fract();
-                let top = row(start);
-                top + (row(start + SIZE) - top) * y.fract()
-            };
-            self.x[at] = sample(&source.x) * velocity;
-            self.y[at] = sample(&source.y) * velocity;
-            self.wake[at] = sample(&source.wake) * wake;
+        let max_coord = SIZE as f32 - 1.5;
+        for gy in area.top..area.bottom {
+            let row = gy * SIZE;
+            let fy_cell = gy as f32;
+            for gx in area.left..area.right {
+                let at = row + gx;
+                let x = (gx as f32 - source.x[at] * seconds).clamp(0.5, max_coord);
+                let y = (fy_cell - source.y[at] * seconds).clamp(0.5, max_coord);
+                let ix = x as usize;
+                let iy = y as usize;
+                let fx = x - ix as f32;
+                let fy = y - iy as f32;
+                let start = iy * SIZE + ix;
+                let sample = |values: &[f32; CELLS]| {
+                    let top = values[start] + (values[start + 1] - values[start]) * fx;
+                    let bot =
+                        values[start + SIZE] + (values[start + SIZE + 1] - values[start + SIZE]) * fx;
+                    top + (bot - top) * fy
+                };
+                self.x[at] = sample(&source.x) * velocity;
+                self.y[at] = sample(&source.y) * velocity;
+                self.wake[at] = sample(&source.wake) * wake;
+            }
         }
     }
 
@@ -112,72 +118,97 @@ impl Field {
         let dy = (stroke[3] - stroke[1]) * side;
         let distance = (dx * dx + dy * dy).sqrt();
         let stamps = (distance / 1.25).ceil().clamp(1., 24.);
-        let kick = |v: f32| (v * 17. / stamps).clamp(-24., 24.);
+        let kx = (dx * 17. / stamps).clamp(-24., 24.);
+        let ky = (dy * 17. / stamps).clamp(-24., 24.);
         let wake = (distance * 0.19 / stamps).min(0.29);
+        let base_x = (stroke[0] + 0.5) * side - 0.5;
+        let base_y = (stroke[1] + 0.5) * side - 0.5;
+        let inv_brush = 1. / BRUSH;
         for piece in 0..stamps as usize {
             let t = (piece as f32 + 0.5) / stamps;
-            let cx = (stroke[0] + 0.5) * side - 0.5 + dx * t;
-            let cy = (stroke[1] + 0.5) * side - 0.5 + dy * t;
-            let range = |v: f32| {
-                ((v - BRUSH) as usize).max(1)..=((v + BRUSH).ceil() as usize).min(SIZE - 2)
-            };
-            for y in range(cy) {
-                for x in range(cx) {
-                    let rx = (x as f32 - cx) / BRUSH;
-                    let ry = (y as f32 - cy) / BRUSH;
-                    let falloff = 1. - rx * rx - ry * ry;
+            let cx = base_x + dx * t;
+            let cy = base_y + dy * t;
+            let y0 = ((cy - BRUSH) as usize).max(1);
+            let y1 = ((cy + BRUSH).ceil() as usize).min(SIZE - 2);
+            let x0 = ((cx - BRUSH) as usize).max(1);
+            let x1 = ((cx + BRUSH).ceil() as usize).min(SIZE - 2);
+            for y in y0..=y1 {
+                let ry = (y as f32 - cy) * inv_brush;
+                let base_falloff = 1. - ry * ry;
+                let row = y * SIZE;
+                for x in x0..=x1 {
+                    let rx = (x as f32 - cx) * inv_brush;
+                    let falloff = base_falloff - rx * rx;
                     if falloff <= 0. {
                         continue;
                     }
                     let weight = falloff * falloff;
-                    let at = y * SIZE + x;
-                    self.x[at] = (self.x[at] + kick(dx) * weight).clamp(-45., 45.);
-                    self.y[at] = (self.y[at] + kick(dy) * weight).clamp(-45., 45.);
+                    let at = row + x;
+                    self.x[at] = (self.x[at] + kx * weight).clamp(-45., 45.);
+                    self.y[at] = (self.y[at] + ky * weight).clamp(-45., 45.);
                     self.wake[at] += (1. - self.wake[at]) * wake * weight;
                 }
             }
         }
     }
 
-    fn project(&mut self, area: Region, pressure: &mut [f32], divergence: &mut [f32]) {
-        for i in area.cells() {
-            divergence[i] =
-                0.5 * (self.x[i + 1] - self.x[i - 1] + self.y[i + SIZE] - self.y[i - SIZE]);
+    fn project(&mut self, area: Region, pressure: &mut [f32; CELLS], divergence: &mut [f32; CELLS]) {
+        for y in area.top..area.bottom {
+            let row = y * SIZE;
+            for x in area.left..area.right {
+                let i = row + x;
+                divergence[i] =
+                    0.5 * (self.x[i + 1] - self.x[i - 1] + self.y[i + SIZE] - self.y[i - SIZE]);
+            }
         }
         pressure.fill(0.);
         // Five over-relaxed Gauss-Seidel iterations bend flow around the stroke.
         for _ in 0..5 {
-            for i in area.cells() {
-                let p = 0.25 * (neighbors(pressure, i) - divergence[i]);
-                pressure[i] += 1.45 * (p - pressure[i]);
+            for y in area.top..area.bottom {
+                let row = y * SIZE;
+                for x in area.left..area.right {
+                    let i = row + x;
+                    let p = 0.25 * (neighbors(pressure, i) - divergence[i]);
+                    pressure[i] += 1.45 * (p - pressure[i]);
+                }
             }
         }
-        for i in area.cells() {
-            self.x[i] -= 0.5 * (pressure[i + 1] - pressure[i - 1]);
-            self.y[i] -= 0.5 * (pressure[i + SIZE] - pressure[i - SIZE]);
+        for y in area.top..area.bottom {
+            let row = y * SIZE;
+            for x in area.left..area.right {
+                let i = row + x;
+                self.x[i] -= 0.5 * (pressure[i + 1] - pressure[i - 1]);
+                self.y[i] -= 0.5 * (pressure[i + SIZE] - pressure[i - SIZE]);
+            }
         }
     }
 
-    fn diffuse(&mut self, area: Region, seconds: f32, next: &mut Vec<f32>) {
+    fn diffuse(&mut self, area: Region, seconds: f32, next: &mut Box<[f32; CELLS]>) {
         next.fill(0.);
         let factor = (seconds * 9.).min(0.24);
-        for i in area.cells() {
-            next[i] = self.wake[i] * (1. - 4. * factor) + neighbors(&self.wake, i) * factor;
+        let center = 1. - 4. * factor;
+        for y in area.top..area.bottom {
+            let row = y * SIZE;
+            for x in area.left..area.right {
+                let i = row + x;
+                next[i] = self.wake[i] * center + neighbors(&self.wake, i) * factor;
+            }
         }
         swap(&mut self.wake, next);
     }
 }
 
-fn neighbors(values: &[f32], i: usize) -> f32 {
+#[inline(always)]
+fn neighbors(values: &[f32; CELLS], i: usize) -> f32 {
     values[i - 1] + values[i + 1] + values[i - SIZE] + values[i + SIZE]
 }
 
 struct Fluid {
     field: Field,
     staging: Field,
-    pressure: Vec<f32>,
-    divergence: Vec<f32>,
-    pixels: Vec<i8>,
+    pressure: Box<[f32; CELLS]>,
+    divergence: Box<[f32; CELLS]>,
+    pixels: Box<[i8; CELLS * 4]>,
     area: Region,
     idle: f32,
     elapsed: f32,
@@ -185,12 +216,14 @@ struct Fluid {
 
 impl Fluid {
     fn new() -> Self {
+        let mut pixels = Box::new([0i8; CELLS * 4]);
+        pixels.as_chunks_mut::<4>().0.fill([-128, -128, 0, -1]);
         Self {
             field: Field::new(),
             staging: Field::new(),
-            pressure: vec![0.; CELLS],
-            divergence: vec![0.; CELLS],
-            pixels: [-128, -128, 0, -1].repeat(CELLS),
+            pressure: Box::new([0.; CELLS]),
+            divergence: Box::new([0.; CELLS]),
+            pixels,
             area: Region::EMPTY,
             idle: 0.,
             elapsed: 0.,
@@ -238,24 +271,31 @@ impl Fluid {
         let wake = &self.field.wake;
         // Reinitialize the complete small texture to avoid stale velocities when a stroke moves.
         self.pixels.as_chunks_mut::<4>().0.fill([-128, -128, 0, -1]);
-        for i in area.cells() {
-            let outward = |d: usize| {
-                if wake[i] > 0. {
-                    (wake[i - d] - wake[i + d]) * 27.
+        for y in area.top..area.bottom {
+            let row = y * SIZE;
+            for x in area.left..area.right {
+                let i = row + x;
+                let w = wake[i];
+                let (out_x, out_y) = if w > 0. {
+                    (
+                        (wake[i - 1] - wake[i + 1]) * 27.,
+                        (wake[i - SIZE] - wake[i + SIZE]) * 27.,
+                    )
                 } else {
-                    0.
+                    (0., 0.)
+                };
+                let dx = (self.field.x[i] + out_x) * fade;
+                let dy = (self.field.y[i] + out_y) * fade;
+                let coverage = w * fade;
+                if dx.abs() > 0.30 || dy.abs() > 0.30 || coverage > 0.004 {
+                    active.include(x, y);
                 }
-            };
-            let dx = (self.field.x[i] + outward(1)) * fade;
-            let dy = (self.field.y[i] + outward(SIZE)) * fade;
-            let coverage = wake[i] * fade;
-            if dx.abs() > 0.30 || dy.abs() > 0.30 || coverage > 0.004 {
-                active.include(i % SIZE, i / SIZE);
+                let byte = |v: f32| (128 + (v * 2.5).clamp(-126., 126.) as i32) as i8;
+                let base = i * 4;
+                self.pixels[base] = byte(dx);
+                self.pixels[base + 1] = byte(dy);
+                self.pixels[base + 2] = (coverage * 255.) as u8 as i8;
             }
-            let byte = |v: f32| (128 + (v * 2.5).clamp(-126., 126.) as i32) as i8;
-            self.pixels[i * 4] = byte(dx);
-            self.pixels[i * 4 + 1] = byte(dy);
-            self.pixels[i * 4 + 2] = (coverage * 255.) as u8 as i8;
         }
         if active.right == 0 {
             return self.hide();
@@ -317,7 +357,7 @@ pub extern "system" fn Java_io_github_gaboron_amllspw_ui_NativeFluid_advance(
             Frame::Hidden => Ok(0),
             Frame::Pending => Ok(1),
             Frame::Published => {
-                env.set_byte_array_region(&pixels, 0, &fluid.pixels)?;
+                env.set_byte_array_region(&pixels, 0, &fluid.pixels[..])?;
                 env.set_float_array_region(&bounds, 0, &fluid.area.bounds())?;
                 Ok(2)
             }

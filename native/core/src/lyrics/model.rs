@@ -100,33 +100,38 @@ impl Line {
         }
     }
     pub fn ruby(&self) -> Vec<Annotation> {
-        let mut out = Vec::new();
+        let mut out = Vec::with_capacity(self.words.len() + self.annotations.len());
         let mut pos = 0;
         for word in &self.words {
             let end = pos + word.text.encode_utf16().count();
             if !word.ruby.trim().is_empty() && pos < end {
-                let mut a = Annotation::new(pos, end, &word.ruby);
-                if !word.ruby_syllables.is_empty() {
-                    a.syllables.clone_from(&word.ruby_syllables);
-                }
+                let a = if word.ruby_syllables.is_empty() {
+                    Annotation::new(pos, end, &word.ruby)
+                } else {
+                    Annotation {
+                        start: pos,
+                        end,
+                        distribute: false,
+                        generated: false,
+                        syllables: word.ruby_syllables.clone(),
+                    }
+                };
                 out.push(a);
             }
             pos = end;
         }
-        out.extend(
-            self.annotations
-                .iter()
-                .filter(|a| {
-                    a.start < a.end
-                        && a.end <= pos
-                        && a.syllables.iter().any(|s| !s.text.trim().is_empty())
-                        && !out
-                            .get(out.partition_point(|b| b.end <= a.start))
-                            .is_some_and(|b| b.overlaps(a))
-                })
-                .cloned()
-                .collect::<Vec<_>>(),
-        );
+        let authored_len = out.len();
+        for a in &self.annotations {
+            if a.start < a.end
+                && a.end <= pos
+                && a.syllables.iter().any(|s| !s.text.trim().is_empty())
+                && !out[..authored_len]
+                    .get(out[..authored_len].partition_point(|b| b.end <= a.start))
+                    .is_some_and(|b| b.overlaps(a))
+            {
+                out.push(a.clone());
+            }
+        }
         out.sort_by_key(|a| a.start);
         out
     }

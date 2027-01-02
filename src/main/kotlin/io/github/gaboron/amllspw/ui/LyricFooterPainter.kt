@@ -8,9 +8,12 @@ import androidx.compose.ui.graphics.drawscope.translate
 import org.jetbrains.skia.Rect as SkiaRect
 
 /** Ordinary informational text: no lyric hit boxes, scaling, word masks or seek action. */
-internal class LyricFooterPainter : AutoCloseable {
+internal class LyricFooterPainter(
+    private val sharedBlur: LyricTextBlur? = null,
+) : AutoCloseable {
     private var closed = false
-    private val textBlur = LyricTextBlur()
+    private val ownedBlur: LyricTextBlur? = if (sharedBlur == null) LyricTextBlur() else null
+    private val textBlur: LyricTextBlur get() = sharedBlur ?: checkNotNull(ownedBlur)
 
     fun DrawScope.paintFooter(layout: LyricFooterLayout?, motion: LyricFooterMotion, left: Float, color: Color,
         visibility: Float = 1f) {
@@ -35,6 +38,6 @@ internal class LyricFooterPainter : AutoCloseable {
     override fun close() {
         if (closed) return
         closed = true
-        textBlur.close()
+        ownedBlur?.close()
     }
 }

@@ -145,17 +145,22 @@ impl Clock {
                 },
             )
         };
-        let start = if attr(n, "begin").is_empty() {
+        let begin_attr = attr(n, "begin");
+        let start = if begin_attr.is_empty() {
             parent.start
         } else {
-            absolute(attr(n, "begin"))?
+            absolute(begin_attr)?
         };
-        let end = if !attr(n, "end").is_empty() {
-            absolute(attr(n, "end"))?
-        } else if !attr(n, "dur").is_empty() {
-            start + self.millis(attr(n, "dur"))?
+        let end_attr = attr(n, "end");
+        let end = if !end_attr.is_empty() {
+            absolute(end_attr)?
         } else {
-            parent.end
+            let dur_attr = attr(n, "dur");
+            if !dur_attr.is_empty() {
+                start + self.millis(dur_attr)?
+            } else {
+                parent.end
+            }
         };
         let end = if self.absolute {
             end

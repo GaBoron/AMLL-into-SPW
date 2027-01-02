@@ -9,12 +9,19 @@ fn depth(i: usize) -> usize {
 }
 
 fn trim_edge(p: &[i32], s: usize) -> Option<(i32, i32)> {
+    const LEN: usize = SIZE - 20;
     let row = |d| (10..SIZE - 10).map(move |i| p[side(s, d, i)]);
-    let count = (SIZE - 20) as f32;
+    let count = LEN as f32;
+    let mut vals = [[0i32; LEN]; 3];
+    for (idx, pixel) in row(0).enumerate() {
+        let c = rgb(pixel);
+        vals[0][idx] = c[0];
+        vals[1][idx] = c[1];
+        vals[2][idx] = c[2];
+    }
     let median = std::array::from_fn(|k| {
-        let mut values: Vec<_> = row(0).map(|p| rgb(p)[k]).collect();
-        values.sort_unstable();
-        values[values.len() / 2]
+        vals[k].sort_unstable();
+        vals[k][LEN / 2]
     });
     let spread = |[r, g, b]: [i32; 3]| r.max(g).max(b) - r.min(g).min(b);
     if spread(median) > 18 {
@@ -36,12 +43,17 @@ fn trim_edge(p: &[i32], s: usize) -> Option<(i32, i32)> {
         if (row(d + 1).filter(|&p| delta(color, p) > jump).count() as f32) < count * 0.72 {
             return None;
         }
-        let mut bins = std::collections::HashMap::new();
+        let mut bins = [0u16; 512];
+        let mut neutral_count = 0usize;
         for v in row(d + 1) {
-            *bins.entry(v & 0x00e0e0e0).or_insert(0) += 1;
+            let idx = (((v >> 15) & 0x1c0) | ((v >> 10) & 0x38) | ((v >> 5) & 0x07)) as usize;
+            bins[idx] += 1;
+            if spread(rgb(v)) <= 22 {
+                neutral_count += 1;
+            }
         }
-        let varied = bins.values().filter(|&&n| n >= 3).count() >= 5;
-        let neutral = row(d + 1).filter(|&v| spread(rgb(v)) <= 22).count() as f32 >= count * 0.85;
+        let varied = bins.iter().filter(|&&n| n >= 3).count() >= 5;
+        let neutral = neutral_count as f32 >= count * 0.85;
         return (varied || neutral).then_some((color, d as i32));
     }
     None
@@ -231,31 +243,66 @@ fn grow(
     }
     mask
 }
-fn support(p: &[i32], bg: &[u8], fg: &[u8], i: usize) -> f32 {
+fn build_boundary_grid(p: &[i32], bg: &[u8], fg: &[u8]) -> Vec<i32> {
+    let mut grid = vec![0i32; p.len()];
+    for a in 0..p.len() {
+        let ba = bg[a];
+        let fa = fg[a];
+        if ba == 0 && fa == 0 {
+            continue;
+        }
+        let mut best = 0;
+        for b in neighbors(a) {
+            if ba * fg[b] + fa * bg[b] > 0 {
+                best = best.max(delta(p[a], p[b]));
+            }
+        }
+        grid[a] = best;
+    }
+    grid
+}
+
+fn support_from_grid(bg: &[u8], edge_grid: &[i32], i: usize) -> f32 {
     let (x, y) = (i % SIZE, i / SIZE);
     let (mut hits, mut count, mut boundary) = (0, 0, 0);
     for r in (y.saturating_sub(7)..=(y + 7).min(SIZE - 1)).step_by(2) {
+        let row = r * SIZE;
         for c in (x.saturating_sub(7)..=(x + 7).min(SIZE - 1)).step_by(2) {
-            let a = r * SIZE + c;
+            let a = row + c;
             hits += bg[a] as usize;
             count += 1;
-            for b in neighbors(a) {
-                if bg[a] * fg[b] + fg[a] * bg[b] > 0 {
-                    boundary = boundary.max(delta(p[a], p[b]));
-                }
+            let edge = edge_grid[a];
+            if edge > boundary {
+                boundary = edge;
             }
         }
     }
     ramp(0.12, 0.48, hits as f32 / count as f32) * ramp(30., 58., boundary as f32)
 }
-fn material(p: &[i32], bg: &[u8], i: usize) -> i32 {
+
+fn build_material_grid(p: &[i32], bg: &[u8]) -> Vec<i32> {
+    let mut grid = vec![-1i32; p.len()];
+    for y in 0..SIZE - 1 {
+        let row = y * SIZE;
+        for x in 0..SIZE - 1 {
+            let a = row + x;
+            if bg[a] * bg[a + 1] * bg[a + SIZE] != 0 {
+                grid[a] = delta(p[a], p[a + 1]).min(delta(p[a], p[a + SIZE]));
+            }
+        }
+    }
+    grid
+}
+
+fn material_from_grid(mat_grid: &[i32], i: usize) -> i32 {
     let (x, y) = (i % SIZE, i / SIZE);
     let (mut sum, mut count) = (0, 0);
     for r in y.saturating_sub(3)..=(y + 3).min(SIZE - 2) {
+        let row = r * SIZE;
         for c in x.saturating_sub(3)..=(x + 3).min(SIZE - 2) {
-            let a = r * SIZE + c;
-            if bg[a] * bg[a + 1] * bg[a + SIZE] != 0 {
-                sum += delta(p[a], p[a + 1]).min(delta(p[a], p[a + SIZE]));
+            let v = mat_grid[row + c];
+            if v >= 0 {
+                sum += v;
                 count += 1;
             }
         }
@@ -286,16 +333,21 @@ fn refine(p: &[i32], field: &Field, profile: &Profile, prior: &[i32]) -> Vec<i32
         |i| depth(i) >= EDGE - 1 && residual[i] >= 31,
         |i| (1..=EDGE).contains(&depth(i)) && residual[i] >= 25,
     );
+    let edge_grid = if profile.weight < 1. {
+        Some(build_boundary_grid(p, &bg, &fg))
+    } else {
+        None
+    };
     let mut target: Vec<_> = prior.iter().map(|v| (v & 255) as f32 / 255.).collect();
     let mut strength = vec![0.; p.len()];
-    let mut links = Vec::new();
+    let mut links = Vec::with_capacity(band.len());
     for &i in &band {
         let d = depth(i) as f32;
         if d == 0. || d >= EDGE as f32 {
             continue;
         }
-        let s = if profile.weight < 1. {
-            profile.weight.max(support(p, &bg, &fg, i))
+        let s = if let Some(grid) = &edge_grid {
+            profile.weight.max(support_from_grid(&bg, grid, i))
         } else {
             1.
         };
@@ -331,14 +383,16 @@ fn refine(p: &[i32], field: &Field, profile: &Profile, prior: &[i32]) -> Vec<i32
         }
         std::mem::swap(&mut alpha, &mut pending);
     }
-    let mut mask = vec![pack([255, 255, 0]); p.len()];
+    let mat_grid = build_material_grid(p, &bg);
+    let mut mask = Vec::with_capacity(p.len() * 2);
+    mask.resize(p.len(), pack([255, 255, 0]));
     for &i in &band {
         let feather = (prior[i] & 255) as f32 / 255.;
         let range = 0.52 * feather * (1. - feather);
         let correction = ((alpha[i] - feather) * strength[i]).clamp(-range, range);
         mask[i] = pack([
             ((feather + correction) * 255.).round() as i32,
-            material(p, &bg, i),
+            material_from_grid(&mat_grid, i),
             0,
         ]);
     }

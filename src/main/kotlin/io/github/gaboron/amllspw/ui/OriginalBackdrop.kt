@@ -23,6 +23,10 @@ import kotlinx.coroutines.withContext
 import org.jetbrains.skia.*
 import kotlin.math.PI
 import kotlin.math.cos
+import kotlin.math.hypot
+import kotlin.math.max
+import kotlin.math.sin
+import kotlin.math.sqrt
 import kotlin.random.Random
 
 internal fun originalEffect(mode: OriginalBackground): RuntimeEffect {
@@ -53,6 +57,9 @@ internal class OriginalScene(val mode: OriginalBackground, val seed: Int, palett
 internal class OriginalRenderer(private val scene: OriginalScene, effect: RuntimeEffect) : AutoCloseable {
     private val builder = RuntimeShaderBuilder(effect)
     private val paint = Paint()
+    private val pixiAngles = FloatArray(4)
+    private var titaniumTangentX = 0f
+    private var titaniumTangentY = 0f
 
     init {
         val random = Random(scene.seed)
@@ -67,21 +74,39 @@ internal class OriginalRenderer(private val scene: OriginalScene, effect: Runtim
         when (scene.mode) {
             OriginalBackground.ISOLATION -> {
                 builder.uniform("u_colors", scene.colors)
-                builder.uniform("u_random", angle(), angle(), angle())
-                builder.uniform("u_flowParams", 4.5f + random.nextFloat(), 22f + random.nextFloat() * 7,
-                    (.65f + random.nextFloat() * .2f) * if (random.nextBoolean()) 1 else -1,
-                    (-11 + random.nextFloat() * 12) * .017453293f)
+                val rx = angle()
+                val ry = angle()
+                val rz = angle()
+                builder.uniform("u_random", rx, ry, rz)
+                builder.uniform("u_ditherOffset", rx * 97f, ry * 97f)
+                val freq = 4.5f + random.nextFloat()
+                val amp = 22f + random.nextFloat() * 7
+                val speed = (.65f + random.nextFloat() * .2f) * if (random.nextBoolean()) 1 else -1
+                val tilt = (-11 + random.nextFloat() * 12) * .017453293f
+                builder.uniform("u_flowParams", freq, 1f / amp, speed, 2f / amp)
+                builder.uniform("u_tiltAxis", cos(tilt), -sin(tilt))
                 builder.uniform("u_angleJitter", random.nextFloat() * .3f - .15f)
             }
             OriginalBackground.TITANIUM -> {
                 builder.uniform("u_colors", scene.colors)
-                builder.uniform("u_seed", angle(), angle(), angle())
-                builder.uniform("u_crestMotion", angle(), angle(), random.nextFloat() * .3f - .15f)
+                val sx = angle()
+                val sy = angle()
+                val sz = angle()
+                val cx = angle()
+                val cy = angle()
+                val cz = random.nextFloat() * .3f - .15f
+                builder.uniform("u_seed", sx, sy, sz)
+                builder.uniform("u_crestPhase", sx + cx, sy + cy)
+                builder.uniform("u_crestOffset", cz)
                 builder.uniform("u_grainOffset", random.nextFloat(), random.nextFloat())
-                builder.uniform("u_flowSpeed", .01f)
-                builder.uniform("u_lyricScrim", 0f)
+                val centerSlope = -0.45f * 1.6f * cos(sx) - 0.10f * 3.4f * cos(sy)
+                val invLen = 1f / hypot(1f, -centerSlope)
+                titaniumTangentX = invLen
+                titaniumTangentY = -centerSlope * invLen
             }
-            OriginalBackground.PIXI -> builder.uniform("angles", angle(), angle(), angle(), angle())
+            OriginalBackground.PIXI -> {
+                for (i in 0..3) pixiAngles[i] = angle()
+            }
             else -> Unit
         }
     }
@@ -92,11 +117,14 @@ internal class OriginalRenderer(private val scene: OriginalScene, effect: Runtim
         builder.uniform("u_resolution", width, height)
         when (scene.mode) {
             OriginalBackground.MESH -> {
-                builder.uniform("angle", time * .2f + bass * .2f)
-                builder.uniform("volume", bass * .1f)
+                val a = time * .2f + bass * .2f
+                val vol = bass * .1f
+                builder.uniform("u_rot", cos(a), sin(a))
+                builder.uniform("u_scaleGain", max(0.001f, 1f - vol * 2f), max(0.5f, 1f - vol * 0.5f))
             }
             OriginalBackground.ISOLATION -> {
                 builder.uniform("u_time", time)
+                builder.uniform("u_timeWarp", (cos(sin(time * 0.2) * 2.0) * 0.1).toFloat())
                 builder.uniform("u_enableLightWave", if (effects.lightWave) 1 else 0)
                 builder.uniform("u_enableDithering", if (effects.isolationDither) 1 else 0)
             }
@@ -104,12 +132,40 @@ internal class OriginalRenderer(private val scene: OriginalScene, effect: Runtim
                 builder.uniform("u_metal", effects.grain / 100f, effects.sparkle / 100f,
                     effects.sheen / 100f, effects.metalness / 100f)
                 builder.uniform("u_enableDithering", if (effects.titaniumDither) 1 else 0)
-                builder.uniform("u_colorTime", time / 8f % 1f)
-                builder.uniform("u_flowTime", flowTime)
+                val colorPhase = ((time / 8f) % 1f) * 6.28318530718f
+                builder.uniform("u_colorPhase", colorPhase)
+                val lx = 0.18f + 0.3f * sin(colorPhase)
+                val ly = 0.8f
+                val lz = 0.55f
+                val invL = 1f / sqrt(lx * lx + ly * ly + lz * lz)
+                val ldx = lx * invL
+                val ldy = ly * invL
+                val ldz = lz * invL
+                builder.uniform("u_lightDir", ldx, ldy, ldz)
+                val hz = ldz + 1f
+                val invH = 1f / sqrt(ldx * ldx + ldy * ldy + hz * hz)
+                builder.uniform("u_halfDir", ldx * invH, ldy * invH, hz * invH)
+                val flowScale = flowTime * 0.01f
+                builder.uniform("u_flowVec", titaniumTangentX * flowScale, titaniumTangentY * flowScale)
+                builder.uniform("u_pixelsPerCell", height / (0.9f * 256f), height / (2.9f * 256f))
                 builder.uniform("u_lowFreq", bass)
                 builder.uniform("u_aspect", width / height)
             }
-            OriginalBackground.PIXI -> builder.uniform("time", time)
+            OriginalBackground.PIXI -> {
+                val scale = max(width, height)
+                val invScale = 1f / scale
+                val a0 = pixiAngles[0] + time * 0.06f
+                val a1 = pixiAngles[1] - time * 0.12f
+                val a2 = pixiAngles[2] + time * 0.06f
+                val a3 = pixiAngles[3] - time * 0.08f
+                builder.uniform("u_cos", cos(a0), cos(a1), cos(a2), cos(a3))
+                builder.uniform("u_sin", sin(a0), sin(a1), sin(a2), sin(a3))
+                builder.uniform("u_invScale", invScale)
+                builder.uniform("u_shift", 0.1f * width * invScale, 0.1f * height * invScale)
+                builder.uniform("u_offsets",
+                    width * invScale * 0.25f * cos(time * 0.045f),
+                    (width * 0.025f + cos(time * 0.27f)) * invScale)
+            }
             else -> return
         }
         builder.makeShader().use { shader ->

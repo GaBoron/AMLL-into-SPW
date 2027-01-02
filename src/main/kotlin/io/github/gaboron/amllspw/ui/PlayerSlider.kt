@@ -95,6 +95,7 @@ internal fun PlayerSlider(value: Float, enabled: Boolean, label: String, reduced
     val color = LocalPlayerColor.current
     val ink = LocalImmersiveControlInk.current
     val badApple = LocalBadApple.current
+    val railPath = remember { Path() }
     Box(modifier.fillMaxWidth().height(if (spectrum != null) PLAYER_SPECTRUM_HEIGHT_DP.dp else 24.dp)
         .zIndex(if (dragging) 1f else 0f)) {
         Canvas(Modifier.fillMaxSize().graphicsLayer { translationX = bounce.dp.toPx() }
@@ -178,7 +179,6 @@ internal fun PlayerSlider(value: Float, enabled: Boolean, label: String, reduced
             val railHeight = height.dp.toPx()
             val top = (size.height - railHeight) / 2
             val bounds = androidx.compose.ui.geometry.Rect(0f, top, size.width, top + railHeight)
-            val path = Path().apply { addRoundRect(androidx.compose.ui.geometry.RoundRect(bounds, CornerRadius(railHeight / 2))) }
             val railProgress = if (returnFrom != null && playbackBlend != null) {
                 displayedValue + (returnFrom - displayedValue) * (1f - playbackBlend.value)
             } else motion?.value ?: displayedValue
@@ -186,8 +186,10 @@ internal fun PlayerSlider(value: Float, enabled: Boolean, label: String, reduced
                 drawStageProgress(stage, railProgress.coerceIn(0f, 1f), railHeight)
                 return@Canvas
             }
-            clipPath(path) {
-                if (badApple) drawPath(path, color, style = Stroke(2.dp.toPx()))
+            railPath.reset()
+            railPath.addRoundRect(androidx.compose.ui.geometry.RoundRect(bounds, CornerRadius(railHeight / 2)))
+            clipPath(railPath) {
+                if (badApple) drawPath(railPath, color, style = Stroke(2.dp.toPx()))
                 else drawRect(if (ink != null && enabled) Color(ink.rail) else color.copy(alpha = if (enabled) .27f else .08f))
                 drawRect(if (ink != null && enabled) color else color.copy(alpha = if (enabled) .82f else .1f),
                     size = Size(size.width * railProgress.coerceIn(0f, 1f), size.height))

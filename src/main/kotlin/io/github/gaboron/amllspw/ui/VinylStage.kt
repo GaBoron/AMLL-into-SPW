@@ -32,36 +32,49 @@ internal fun VinylBackdrop() {
     }
 }
 
+private val vinylShadowBrush = Brush.radialGradient(
+    listOf(Color.Black, Color(0xb8000000), Color.Transparent), Offset(500f, 530f), 565f)
+private val vinylDiscBrush = Brush.sweepGradient(
+    listOf(Color(0xff16151b), Color(0xff373038), Color(0xff09090b),
+        Color(0xff26252c), Color(0xff09090e), Color(0xff16151b)), stageCenter)
+private val vinylSheenBrush = Brush.sweepGradient(
+    0f to Color.Transparent, .08f to Color.Transparent, .13f to Color(0x42fff4df),
+    .18f to Color.Transparent, .33f to Color(0x13000000), .55f to Color.Transparent,
+    .61f to Color(0x4bfff5d7), .665f to Color.Transparent, .84f to Color(0x23dfdfff),
+    1f to Color.Transparent, center = stageCenter)
+private val tonearmMetalBrush = Brush.linearGradient(
+    listOf(Color(0xff915431), Color(0xffffedc3), Color(0xffc68947), Color(0xffffdda2)),
+    Offset(860f, 40f), Offset(947f, 130f))
+private val vinylCropPath by lazy { Path().apply { addOval(Rect(stageCenter, 250f)) } }
+private val vinylStroke3 = Stroke(3f)
+private val vinylStroke14 = Stroke(1.4f)
+private val vinylStroke7 = Stroke(7f)
+private val vinylGrooveColors = Array(61) { i ->
+    Color.White.copy(alpha = when {
+        i % 13 == 0 -> .25f
+        i % 3 == 0 -> .11f
+        else -> .055f
+    })
+}
+
 internal fun DrawScope.drawVinyl(art: ImageBitmap?, ms: Long, duration: Long) {
     val c = stageCenter
     val radius = 469f
-    val center = Offset(500f, 530f)
-    drawCircle(Brush.radialGradient(listOf(Color.Black, Color(0xb8000000), Color.Transparent),
-        center, 565f), 565f, center)
+    drawCircle(vinylShadowBrush, 565f, Offset(500f, 530f))
     drawCircle(Color(0xff170e15), 479f, c)
-    drawCircle(brass.copy(alpha = .7f), 477f, c, style = Stroke(3f))
-    drawCircle(Brush.sweepGradient(listOf(Color(0xff16151b), Color(0xff373038), Color(0xff09090b),
-        Color(0xff26252c), Color(0xff09090e), Color(0xff16151b)), c), radius, c)
+    drawCircle(brass.copy(alpha = .7f), 477f, c, style = vinylStroke3)
+    drawCircle(vinylDiscBrush, radius, c)
     for (i in 0..60) {
-        val a = when {
-            i % 13 == 0 -> .25f
-            i % 3 == 0 -> .11f
-            else -> .055f
-        }
-        drawCircle(Color.White.copy(alpha = a), radius - 10f - i * 3.1f, c, style = Stroke(1.4f))
+        drawCircle(vinylGrooveColors[i], radius - 10f - i * 3.1f, c, style = vinylStroke14)
     }
-    val clear = Color.Transparent
-    drawCircle(Brush.sweepGradient(0f to clear, .08f to clear, .13f to Color(0x42fff4df),
-        .18f to clear, .33f to Color(0x13000000), .55f to clear, .61f to Color(0x4bfff5d7),
-        .665f to clear, .84f to Color(0x23dfdfff), 1f to clear, center = c), radius, c)
+    drawCircle(vinylSheenBrush, radius, c)
     drawCircle(Color(0xff0b0b0e), 268f, c)
-    drawCircle(brass, 260f, c, style = Stroke(3f))
+    drawCircle(brass, 260f, c, style = vinylStroke3)
     rotate((ms % 18_000L) * .02f, c) {
-        val crop = Path().apply { addOval(Rect(c, 250f)) }
-        clipPath(crop) { drawJacket(art, 250, 250, 500) }
+        clipPath(vinylCropPath) { drawJacket(art, 250, 250, 500) }
         repeat(3) { i ->
             drawArc(brass.copy(alpha = .8f), 110f + i * 4f, 2f, false, Offset(49f, 49f),
-                Size(902f, 902f), style = Stroke(7f))
+                Size(902f, 902f), style = vinylStroke7)
         }
     }
     drawCircle(Color(0x88000000), 31f, c)
@@ -72,10 +85,8 @@ internal fun DrawScope.drawVinyl(art: ImageBitmap?, ms: Long, duration: Long) {
 
 private fun DrawScope.drawTonearm(progress: Float) {
     val pivot = Offset(905f, 88f)
-    val metal = Brush.linearGradient(listOf(Color(0xff915431), Color(0xffffedc3),
-        Color(0xffc68947), Color(0xffffdda2)), Offset(860f, 40f), Offset(947f, 130f))
     drawCircle(Color(0xff22171b), 74f, pivot)
-    drawCircle(metal, 66f, pivot)
+    drawCircle(tonearmMetalBrush, 66f, pivot)
     drawCircle(Color(0xff35241b), 53f, pivot)
     // The contact point travels from the outer groove toward the label on a fixed-radius arm.
     rotate(-15f + 21f * progress, pivot) {
@@ -95,7 +106,7 @@ private fun DrawScope.drawTonearm(progress: Float) {
             drawLine(Color(0xff673b1d), head - Offset(0f, 18f), head + Offset(0f, 19f), 5f)
         }
     }
-    drawCircle(metal, 39f, pivot)
+    drawCircle(tonearmMetalBrush, 39f, pivot)
     drawCircle(Color(0xff654421), 16f, pivot)
     drawCircle(brass, 10f, pivot)
 }

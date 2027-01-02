@@ -66,52 +66,52 @@ internal class ExternalPlaybackClient(private val server: MBeanServer = Manageme
             value.number("offsetMs"), value.number("revision"))
     }.onFailure { AmllLog.debug { "外部歌词读取失败 type=${it.javaClass.simpleName}" } }.getOrNull()
 
+    private fun supports(operations: Array<javax.management.MBeanOperationInfo>, name: String, signature: List<String>) =
+        operations.any { op ->
+            op.name == name && op.signature.size == signature.size &&
+                op.signature.indices.all { op.signature[it].type == signature[it] }
+        }
+
     fun seek(track: ExternalPlayback, positionMs: Long): Boolean = runCatching {
         val operations = server.getMBeanInfo(track.sourceName).operations
-        fun supports(name: String, signature: Array<String>) = operations.any {
-            it.name == name && it.signature.map { argument -> argument.type } == signature.toList()
-        }
         if (snapshot()?.identity != track.identity) return false
-        if (supports("control", CONTROL_SIGNATURE)) {
+        if (supports(operations, "control", CONTROL_SIGNATURE_LIST)) {
             server.invoke(track.sourceName, "control",
                 arrayOf<Any>(track.sessionId, track.trackRevision, track.uri, "seek", positionMs.coerceAtLeast(0)),
                 CONTROL_SIGNATURE) == true
-        } else if (supports("seekToIdentity", SEEK_IDENTITY_SIGNATURE)) {
+        } else if (supports(operations, "seekToIdentity", SEEK_IDENTITY_SIGNATURE_LIST)) {
             server.invoke(track.sourceName, "seekToIdentity",
                 arrayOf<Any>(track.sessionId, track.trackRevision, track.uri, positionMs.coerceAtLeast(0)),
                 SEEK_IDENTITY_SIGNATURE) == true
-        } else if (supports("seekTo", SEEK_SIGNATURE)) {
+        } else if (supports(operations, "seekTo", SEEK_SIGNATURE_LIST)) {
             server.invoke(track.sourceName, "seekTo", arrayOf<Any>(track.uri, positionMs.coerceAtLeast(0)), SEEK_SIGNATURE) == true
         } else false
     }.getOrDefault(false)
 
     fun supportsTransport(track: ExternalPlayback): Boolean = runCatching {
         val operations = server.getMBeanInfo(track.sourceName).operations
-        operations.any {
-            it.name == "control" && it.signature.map { argument -> argument.type } == CONTROL_SIGNATURE.toList()
-        } || setOf("play", "pause", "previous", "next").all { command ->
-            operations.any { it.name == command && it.signature.isEmpty() }
-        }
+        supports(operations, "control", CONTROL_SIGNATURE_LIST) ||
+            TRANSPORT_COMMANDS.all { command -> supports(operations, command, emptyList()) }
     }.getOrDefault(false)
 
     fun volume(track: ExternalPlayback, percent: Int): Boolean = runCatching {
         if (snapshot()?.identity != track.identity) return false
         val operations = server.getMBeanInfo(track.sourceName).operations
-        if (operations.any { it.name == "control" && it.signature.map { arg -> arg.type } == CONTROL_SIGNATURE.toList() }) {
+        if (supports(operations, "control", CONTROL_SIGNATURE_LIST)) {
             server.invoke(track.sourceName, "control",
                 arrayOf<Any>(track.sessionId, track.trackRevision, track.uri, "volume", percent.coerceIn(0, 100).toLong()), CONTROL_SIGNATURE) == true
-        } else if (operations.any { it.name == "setVolume" && it.signature.map { arg -> arg.type } == listOf("int") }) {
-            server.invoke(track.sourceName, "setVolume", arrayOf<Any>(percent.coerceIn(0, 100)), arrayOf("int")) == true
+        } else if (supports(operations, "setVolume", SET_VOLUME_SIGNATURE_LIST)) {
+            server.invoke(track.sourceName, "setVolume", arrayOf<Any>(percent.coerceIn(0, 100)), SET_VOLUME_SIGNATURE) == true
         } else false
     }.getOrDefault(false)
 
     fun transport(track: ExternalPlayback, command: String): Boolean = runCatching {
-        if (command !in setOf("play", "pause", "previous", "next") || snapshot()?.identity != track.identity) return false
+        if (command !in TRANSPORT_COMMANDS || snapshot()?.identity != track.identity) return false
         val operations = server.getMBeanInfo(track.sourceName).operations
-        if (operations.any { it.name == "control" && it.signature.map { argument -> argument.type } == CONTROL_SIGNATURE.toList() }) {
+        if (supports(operations, "control", CONTROL_SIGNATURE_LIST)) {
             server.invoke(track.sourceName, "control",
                 arrayOf<Any>(track.sessionId, track.trackRevision, track.uri, command, 0L), CONTROL_SIGNATURE) == true
-        } else if (operations.any { it.name == command && it.signature.isEmpty() }) {
+        } else if (supports(operations, command, emptyList())) {
             // Older sources expose transport without identity arguments; recheck immediately before dispatch.
             if (snapshot()?.identity != track.identity) return false
             server.invoke(track.sourceName, command, emptyArray<Any>(), emptyArray<String>())
@@ -127,7 +127,7 @@ internal class ExternalPlaybackClient(private val server: MBeanServer = Manageme
 
     private fun read(track: ExternalPlayback, name: String) = runCatching {
         server.invoke(track.sourceName, name, arrayOf<Any>(track.sessionId, track.trackRevision, track.uri),
-            arrayOf("java.lang.String", "long", "java.lang.String")) as? Array<*>
+            READ_SIGNATURE) as? Array<*>
     }.getOrNull()
 
     fun spectrum(track: ExternalPlayback): SpectrumFrame? =
@@ -143,8 +143,15 @@ internal class ExternalPlaybackClient(private val server: MBeanServer = Manageme
     private companion object {
         val SOURCES = ObjectName("dev.gaboron.spw:type=ExternalPlayback,version=1,*")
         val CONTROL_SIGNATURE = arrayOf("java.lang.String", "long", "java.lang.String", "java.lang.String", "long")
+        val CONTROL_SIGNATURE_LIST = CONTROL_SIGNATURE.toList()
         val SEEK_IDENTITY_SIGNATURE = arrayOf("java.lang.String", "long", "java.lang.String", "long")
+        val SEEK_IDENTITY_SIGNATURE_LIST = SEEK_IDENTITY_SIGNATURE.toList()
         val SEEK_SIGNATURE = arrayOf("java.lang.String", "long")
+        val SEEK_SIGNATURE_LIST = SEEK_SIGNATURE.toList()
+        val READ_SIGNATURE = arrayOf("java.lang.String", "long", "java.lang.String")
+        val SET_VOLUME_SIGNATURE = arrayOf("int")
+        val SET_VOLUME_SIGNATURE_LIST = SET_VOLUME_SIGNATURE.toList()
+        val TRANSPORT_COMMANDS = setOf("play", "pause", "previous", "next")
     }
 }
 
@@ -182,8 +189,10 @@ internal data class ExternalPlayback(
     val mode: String? = null, val queueAvailable: Boolean = false, val spectrumAvailable: Boolean = false,
 ) {
     val identity = PlaybackIdentity.External(sourceName, provider, sessionId, trackRevision, uri)
-    val trackId = "external:" + listOf(sourceName.canonicalName, provider, sessionId, trackRevision.toString(), uri)
-        .joinToString("") { "${it.length}:$it" }
+    val trackId: String by lazy {
+        "external:" + listOf(sourceName.canonicalName, provider, sessionId, trackRevision.toString(), uri)
+            .joinToString("") { "${it.length}:$it" }
+    }
     val artworkKey: String get() = "$trackId${coverUrl.length}:$coverUrl"
 
     fun currentPosition(): Long {

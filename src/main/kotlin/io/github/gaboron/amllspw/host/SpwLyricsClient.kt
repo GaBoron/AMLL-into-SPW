@@ -195,18 +195,23 @@ internal data class SpwLyricsLineMatchResult(
 internal fun applySpwLyricsLineTypes(document: LyricDocument, snapshot: SpwLyricsSnapshot): SpwLyricsLineMatchResult {
     val apiLines = snapshot.lines
     if (apiLines.isEmpty()) return SpwLyricsLineMatchResult(document, emptySet())
+    val byKey = HashMap<String, MutableList<Int>>(apiLines.size * 2)
+    for (i in apiLines.indices) {
+        val k = normalizedText(apiLines[i].text)
+        if (k.isNotEmpty()) byKey.getOrPut(k) { ArrayList(2) }.add(i)
+    }
     val used = BooleanArray(apiLines.size)
     val matched = mutableSetOf<Int>()
     var changed = false
     val updated = document.lines.mapIndexed { index, line ->
         val key = normalizedText(line.text)
         if (key.isEmpty()) return@mapIndexed line
+        val candidates = byKey[key] ?: return@mapIndexed line
         var bestIndex = -1
         var bestDelta = Long.MAX_VALUE
-        for (i in apiLines.indices) {
+        for (i in candidates) {
             if (used[i]) continue
             val candidate = apiLines[i]
-            if (normalizedText(candidate.text) != key) continue
             val delta = if (candidate.startMs < 0L) {
                 0L
             } else {

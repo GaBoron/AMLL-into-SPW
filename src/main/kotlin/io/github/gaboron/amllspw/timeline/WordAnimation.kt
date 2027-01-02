@@ -47,9 +47,17 @@ internal class WordAnimation(words: List<LyricWord>, counts: IntArray, backgroun
         check(cachedLevel == LEVEL_FULL) { "Word transforms were not requested for this frame" }
         return output[wordCount + index]
     }
-    fun transform(index: Int, glyph: Int): Transform {
+    fun transformOffset(index: Int, glyph: Int): Int {
         check(cachedLevel == LEVEL_FULL) { "Word transforms were not requested for this frame" }
-        val at = offsets[index] + glyph * 5
+        return offsets[index] + glyph * 5
+    }
+    fun liftEm(offset: Int): Float = output[offset]
+    fun scale(offset: Int): Float = output[offset + 1]
+    fun shiftXEm(offset: Int): Float = output[offset + 2]
+    fun glow(offset: Int): Float = output[offset + 3]
+    fun blurEm(offset: Int): Float = output[offset + 4]
+    fun transform(index: Int, glyph: Int): Transform {
+        val at = transformOffset(index, glyph)
         return Transform(output[at], output[at + 1], output[at + 2], output[at + 3], output[at + 4])
     }
     data class Transform(val liftEm: Float = 0f, val scale: Float = 1f, val shiftXEm: Float = 0f,

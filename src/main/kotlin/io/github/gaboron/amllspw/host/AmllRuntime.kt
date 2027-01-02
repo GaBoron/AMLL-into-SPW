@@ -155,7 +155,7 @@ internal class AmllRuntime(val pluginId: String, val preferences: AmllPreference
             }
         }.onFailure { AmllLog.warn("当前歌曲读取失败", it) }
         // The local decoder callbacks do not follow the listener's playout clock.
-        if (!closed) worker.schedule(::pollPlayback, if (listener != null) 200L else 1_000L, TimeUnit.MILLISECONDS)
+        if (!closed) schedule(if (listener != null) 200L else 1_000L, ::pollPlayback)
     }
 
     private fun updateTogether(forceLyrics: Boolean = false): Boolean {
@@ -247,9 +247,9 @@ internal class AmllRuntime(val pluginId: String, val preferences: AmllPreference
         AmllLog.detail { "混音完成" }
         mutableMix.value = current.copy(phase = MixPhase.Finished)
         mixToken = null
-        worker.schedule({
+        schedule(1_000L) {
             if (!closed && mutableMix.value?.sequence == current.sequence) clearMix()
-        }, 1_000, TimeUnit.MILLISECONDS)
+        }
     }
 
     fun onMixCancel(token: Any) = enqueue {
@@ -527,7 +527,7 @@ internal class AmllRuntime(val pluginId: String, val preferences: AmllPreference
         val artworkKey = artworkKey(media)
         val artwork = covers.load(artworkKey)
         val ready = artwork.isDone
-        val colors = if (ready) artwork.getNow(null) else null
+        val colors = if (ready && !artwork.isCompletedExceptionally) artwork.getNow(null) else null
         val previous = mutablePresentation.value
         val base = if (next == previous.trackKey) previous else {
             hostLyricsAvailability.reset()
@@ -545,7 +545,7 @@ internal class AmllRuntime(val pluginId: String, val preferences: AmllPreference
             lyricColor = colors?.lyric ?: if (ready) 0xffffffff.toInt() else previous.lyricColor,
             lyricGlowColor = colors?.glow ?: if (ready) 0xffffffff.toInt() else previous.lyricGlowColor,
             footer = footerInbox.current(playbackIdentityFor(media))))
-        artwork.thenAccept { loaded -> enqueue { applyCover(media, next, artworkKey, loaded) } }
+        if (!ready) artwork.thenAccept { loaded -> enqueue { applyCover(media, next, artworkKey, loaded) } }
         val started = System.nanoTime()
         localDocument = audio?.let { path ->
             runCatching { local.readTtml(path) }.onFailure { AmllLog.warn("本地歌词读取失败", it) }.getOrNull()
@@ -553,7 +553,9 @@ internal class AmllRuntime(val pluginId: String, val preferences: AmllPreference
         AmllLog.debug { "本地歌词 source=${localDocument?.source} elapsedMs=${(System.nanoTime() - started) / 1_000_000}" }
         if (closed) return
         // A fast cover decode can finish while local lyrics are read; publish both together.
-        if (artwork.isDone) applyCover(media, next, artworkKey, artwork.getNow(null))
+        if (!ready && artwork.isDone && !artwork.isCompletedExceptionally) {
+            applyCover(media, next, artworkKey, artwork.getNow(null))
+        }
         refreshDocument(media, hostUpdated = lyricsUpdated || externalTrack != null)
     }
 
@@ -593,21 +595,18 @@ internal class AmllRuntime(val pluginId: String, val preferences: AmllPreference
         val followsHost = externalTrack == null && native == null
         val hostLines = if (followsHost && frame == null) WorkshopApi.playback.getLyricsLines() else null
         val hasSpwLineTypes = hostLines != null && spwSnapshot != null && spwSnapshot.lines.isNotEmpty()
-        val original = when {
+        // The optional Cantonese classifier can reinterpret a host subtitle even before ruby generation.
+        val hostCantonese = hostLines != null && options.automaticCantoneseRuby && LyricEngine.isCantonese(audioLanguages)
+        val hostBase = when {
             externalTrack != null -> externalDocument(remoteLyrics, media.duration)
             native != null -> native
             frame != null -> hostLyrics.fromSpl(frame.spl.orEmpty(), media.duration)
-            else -> hostLyrics.convert(checkNotNull(hostLines), splitSecondary = !hasSpwLineTypes)
+            else -> hostLyrics.convert(checkNotNull(hostLines), cantonese = hostCantonese, splitSecondary = !hasSpwLineTypes)
         }
         val current = mutablePresentation.value
         if (followsHost) {
-            if (!hostLyricsAvailability.canPublish(original, current.isInstrumental)) return
+            if (!hostLyricsAvailability.canPublish(hostBase, current.isInstrumental)) return
         } else hostLyricsAvailability.reset()
-        // The optional Cantonese classifier can reinterpret a host subtitle even before ruby generation.
-        val hostCantonese = hostLines != null && options.automaticCantoneseRuby && LyricEngine.isCantonese(audioLanguages)
-        val hostBase = if (hostLines != null && hostCantonese) {
-            hostLyrics.convert(hostLines, cantonese = true, splitSecondary = !hasSpwLineTypes)
-        } else original
         // Prefer SPW Lyrics' structured line types before running local heuristic splitting.
         val classified = if (hasSpwLineTypes) {
             val applied = applySpwLyricsLineTypes(hostBase, checkNotNull(spwSnapshot))
@@ -721,6 +720,18 @@ internal class AmllRuntime(val pluginId: String, val preferences: AmllPreference
             if (!closed) AmllLog.error("播放任务提交失败", failure)
         }
     }
+    private fun schedule(delayMs: Long, action: () -> Unit) {
+        if (closed) return
+        try {
+            worker.schedule({
+                if (!closed) runCatching(action).onFailure {
+                    if (!closed) AmllLog.error("定时任务执行失败", it)
+                }
+            }, delayMs, TimeUnit.MILLISECONDS)
+        } catch (failure: RejectedExecutionException) {
+            if (!closed) AmllLog.error("定时任务提交失败", failure)
+        }
+    }
     @Synchronized
     override fun close() {
         if (closed) return
@@ -731,7 +742,7 @@ internal class AmllRuntime(val pluginId: String, val preferences: AmllPreference
         mutableMix.value = null
         mutablePresentation.value = LyricsPresentation()
         closePluginResources(AutoCloseable { seekWorker.shutdownNow() }, AutoCloseable { worker.shutdownNow() },
-            externalArtwork, covers, poems,
+            clock, externalArtwork, covers, poems,
             AutoCloseable { inbox.close() }, footerInbox, coverInbox, preferences)
     }
 }

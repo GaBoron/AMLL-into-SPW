@@ -5,7 +5,10 @@ import androidx.compose.animation.core.FiniteAnimationSpec
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
@@ -32,8 +35,10 @@ internal fun PeachBackdrop(art: ImageBitmap?, spectrum: PlayerSpectrumMotion?,
         drawPetals(position())
     }
     val dots = remember { halftone() }
-    Crossfade(art, Modifier.fillMaxSize(), animationSpec = fade) { frame ->
-        val blur = remember(frame) { frame?.let { blurredCoverArtwork(it, enhanced = true) } }
+    val prepared = produceState<ImageBitmap?>(null, art) {
+        value = art?.let { withContext(Dispatchers.Default) { blurredCoverArtwork(it, enhanced = true) } }
+    }.value
+    Crossfade(prepared, Modifier.fillMaxSize(), animationSpec = fade) { blur ->
         Canvas(Modifier.fillMaxSize()) {
             val w = size.width
             val h = size.height
@@ -117,9 +122,11 @@ private fun DrawScope.drawBands(spectrum: PlayerSpectrumMotion) {
     }
 }
 
+private val peachCoverClip by lazy { Path().apply { addOval(Rect(stageCenter, 467f)) } }
+
 internal fun DrawScope.drawPeachCover(art: ImageBitmap?) {
     drawCircle(peachCream, 500f, stageCenter)
-    clipPath(Path().apply { addOval(Rect(stageCenter, 467f)) }) {
+    clipPath(peachCoverClip) {
         drawJacket(art, 33, 33, 934)
     }
 }

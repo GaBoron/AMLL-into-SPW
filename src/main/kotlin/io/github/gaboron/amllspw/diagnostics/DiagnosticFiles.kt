@@ -25,7 +25,7 @@ internal class DiagnosticFiles(private val root: Path) : AutoCloseable {
     @Synchronized fun maintain(now: Instant = Instant.now()) =
         writer().access { NativeLog.maintain(it, now.toEpochMilli()) }
 
-    fun export(): Path = synchronized(this) { writer() }.access {
+    @Synchronized fun export(): Path = writer().access {
         Path.of(NativeLog.export(it) ?: throw NoLogsException())
     }
 

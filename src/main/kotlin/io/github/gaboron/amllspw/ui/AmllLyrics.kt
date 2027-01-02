@@ -53,9 +53,9 @@ internal fun NativeLyricsSurface(presentation: LyricsPresentation, options: Rend
     val measurer = rememberTextMeasurer(cacheSize = 1_024)
     val painter = remember(measurer) { LyricLinePainter(measurer) }
     DisposableEffect(painter) { onDispose { painter.close() } }
-    val footerPainter = remember { LyricFooterPainter() }
-    // The footer survives TextMeasurer changes, so it must own a separate disposal effect.
-    DisposableEffect(footerPainter) { onDispose { footerPainter.close() } }
+    val footerPainter = remember(painter) { LyricFooterPainter(painter.textBlur) }
+    val viewportFade = remember { LyricViewportFadeState() }
+    DisposableEffect(viewportFade) { onDispose { viewportFade.close() } }
     val footerContent = remember(presentation.document, presentation.footer, bottomContent) {
         bottomContent ?: LyricFooterContent.from(presentation.document, presentation.footer)
     }
@@ -65,6 +65,7 @@ internal fun NativeLyricsSurface(presentation: LyricsPresentation, options: Rend
     val pointer = remember(viewport) { LyricPointerState() }
     val camera = remember(viewport, options.orbitLyrics) { if (options.orbitLyrics) LyricOrbit() else null }
     val timeHint = remember(measurer) { LyricTimeHintPainter(measurer) }
+    DisposableEffect(timeHint) { onDispose { timeHint.close() } }
     val idleIcon = LocalPlayerIdlePointerIcon.current
     val timeline = remember(presentation.document, original) { LyricTimeline(presentation.document, original) }
     val interlude = remember(presentation.trackKey, presentation.document, presentation.offsetMs) { InterludeAnimation() }
@@ -259,7 +260,7 @@ internal fun NativeLyricsSurface(presentation: LyricsPresentation, options: Rend
         val blurFocus = if (viewport.footer.focused) groups.size else frame.focus
         painter.beginFrame(options.rainbowLyrics, if (playing == false) 0f else dt, blurLevels)
         val latestActive = frame.highlightedGroups?.lastOrNull() ?: blurFocus
-        withLyricViewportFade(original, alignAnchor == 0f) {
+        withLyricViewportFade(original, alignAnchor == 0f, viewportFade) {
             for (index in viewport.drawRange) {
                 val group = groups[index]
                 val motion = motions[index]

@@ -64,34 +64,58 @@ impl Gain {
         {
             return Err("invalid PCM packet length".into());
         }
-        for (input, output) in samples
-            .chunks_exact(self.channels)
-            .zip(pcm.chunks_exact_mut(self.channels * 2))
-        {
-            if self
-                .cursor
-                .due(grid, self.origin.saturating_add(self.frame), self.rate)
-            {
+        let total_frames = samples.len() / self.channels;
+        self.cursor
+            .sync_grid(grid, self.origin.saturating_add(self.frame), self.rate);
+        let mut processed = 0usize;
+        while processed < total_frames {
+            let abs_frame = self.origin.saturating_add(self.frame);
+            if self.cursor.due_synced(abs_frame, self.rate) {
                 self.change_frame = self.frame;
                 self.ramp_to(next()?);
             }
-            if self.left > 0 {
-                self.left -= 1;
-                self.gain = if self.left == 0 {
-                    self.target
-                } else {
-                    self.gain + self.increment
-                };
+            if self.left == 0 {
+                let until_due = self
+                    .cursor
+                    .next_frame()
+                    .saturating_sub(abs_frame)
+                    .max(1) as usize;
+                let run = (total_frames - processed).min(until_due);
+                let sample_start = processed * self.channels;
+                let sample_end = (processed + run) * self.channels;
+                let gain = self.gain;
+                let (pairs, _) = pcm[sample_start * 2..sample_end * 2].as_chunks_mut::<2>();
+                for (&sample, pair) in samples[sample_start..sample_end].iter().zip(pairs) {
+                    if !sample.is_finite() {
+                        return Err("nonfinite audio sample".into());
+                    }
+                    let value = ((sample * gain * 32767.) + 0.5).floor() as i16;
+                    let [lo, hi] = value.to_le_bytes();
+                    *pair = [lo as i8, hi as i8];
+                }
+                processed += run;
+                self.frame += run as i64;
+                continue;
             }
-            let (pairs, _) = output.as_chunks_mut::<2>();
-            for (&sample, pair) in input.iter().zip(pairs) {
+            self.left -= 1;
+            self.gain = if self.left == 0 {
+                self.target
+            } else {
+                self.gain + self.increment
+            };
+            let sample_start = processed * self.channels;
+            let sample_end = sample_start + self.channels;
+            let gain = self.gain;
+            let (pairs, _) = pcm[sample_start * 2..sample_end * 2].as_chunks_mut::<2>();
+            for (&sample, pair) in samples[sample_start..sample_end].iter().zip(pairs) {
                 if !sample.is_finite() {
                     return Err("nonfinite audio sample".into());
                 }
-                let value = ((sample * self.gain * 32767.) + 0.5).floor() as i16;
+                let value = ((sample * gain * 32767.) + 0.5).floor() as i16;
                 let [lo, hi] = value.to_le_bytes();
                 *pair = [lo as i8, hi as i8];
             }
+            processed += 1;
             self.frame += 1;
         }
         Ok(self.target)

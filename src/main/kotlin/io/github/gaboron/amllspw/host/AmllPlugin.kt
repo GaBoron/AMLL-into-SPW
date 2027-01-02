@@ -216,7 +216,14 @@ class AmllPlaybackExtension : PlaybackExtensionPoint {
     override fun onIsPlayingChanged(isPlaying: Boolean) { AmllPlugin.current?.playingChanged(isPlaying) }
     override fun onSeekTo(position: Long) { AmllPlugin.current?.positionChanged(position, seek = true) }
     override fun onStateChanged(state: PlaybackExtensionPoint.State) {
-        if (state in setOf(PlaybackExtensionPoint.State.Idle, PlaybackExtensionPoint.State.Ended, PlaybackExtensionPoint.State.Buffering))
-            AmllPlugin.current?.playingChanged(false)
+        if (state in PAUSED_STATES) AmllPlugin.current?.playingChanged(false)
+    }
+
+    private companion object {
+        val PAUSED_STATES = setOf(
+            PlaybackExtensionPoint.State.Idle,
+            PlaybackExtensionPoint.State.Ended,
+            PlaybackExtensionPoint.State.Buffering,
+        )
     }
 }

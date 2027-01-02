@@ -135,6 +135,21 @@ fn stereo_ramps_follow_the_sample_clock_across_packets() {
 }
 
 #[test]
+fn stable_pcm_gain_preserves_rounding_at_sample_boundary() {
+    let mut gain = Gain::new(48000, 1);
+    let input = [f32::from_bits(0x3f002b00); 26];
+    let mut pcm = [0i8; 52];
+    gain.render(&input, &mut pcm, None, || Ok(0.1))
+        .unwrap();
+
+    // The last ramp frame and the next two steady frames use the same gain.
+    for frame in 23..26 {
+        let sample = i16::from_le_bytes([pcm[2 * frame] as u8, pcm[2 * frame + 1] as u8]);
+        assert_eq!(sample, 1641);
+    }
+}
+
+#[test]
 fn seek_rejects_stale_decoder_reads_and_restarts_scan() {
     let mut session = Session::default();
     let before = Transport {

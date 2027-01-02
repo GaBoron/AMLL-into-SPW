@@ -11,15 +11,22 @@ struct Group {
 struct Timeline {
     groups: Vec<Group>,
     lines: Vec<(i64, i64, bool)>,
+    line_group: Vec<usize>,
+    prefix_max_end: Vec<i64>,
+    out: Vec<i64>,
     original: bool,
 }
 
 impl Timeline {
     fn new(lines: &[i64], original: bool) -> Self {
         let mut lookup = HashMap::new();
+        let line_count = lines.len() / 4;
         let mut result = Self {
             groups: Vec::new(),
-            lines: Vec::new(),
+            lines: Vec::with_capacity(line_count),
+            line_group: vec![0; line_count],
+            prefix_max_end: Vec::new(),
+            out: Vec::with_capacity(7 + line_count * 2),
             original,
         };
         for (i, row) in lines.as_chunks::<4>().0.iter().enumerate() {
@@ -40,6 +47,15 @@ impl Timeline {
             result.lines.push((start, end, row[3] != 0));
         }
         result.groups.sort_by_key(|g| g.start);
+        result.prefix_max_end.reserve(result.groups.len());
+        let mut max_end = i64::MIN;
+        for (group_idx, group) in result.groups.iter().enumerate() {
+            max_end = max_end.max(group.end);
+            result.prefix_max_end.push(max_end);
+            for &line_idx in &group.indices {
+                result.line_group[line_idx] = group_idx;
+            }
+        }
         result
     }
     fn layout(&self) -> Vec<i64> {
@@ -52,28 +68,38 @@ impl Timeline {
     }
 
     // The result remains valid until the next authored line boundary.
-    fn frame(&self, now: i64) -> Vec<i64> {
+    fn frame(&mut self, now: i64) -> &[i64] {
         let mut from = i64::MIN;
         let mut until = i64::MAX;
-        let mut out = vec![0; 7];
-        let mut active = vec![false; self.lines.len()];
-        for (i, &(start, end, _)) in self.lines.iter().enumerate() {
-            for bound in [start, end] {
-                if bound <= now {
-                    from = from.max(bound)
-                } else {
-                    until = until.min(bound)
-                }
+        self.out.clear();
+        self.out.resize(7, 0);
+        let mut min_active_group = usize::MAX;
+        for (i, &(start, end, background)) in self.lines.iter().enumerate() {
+            if start <= now {
+                from = from.max(start);
+            } else {
+                until = until.min(start);
+            }
+            if end <= now {
+                from = from.max(end);
+            } else {
+                until = until.min(end);
             }
             if start <= now && now < end {
-                active[i] = true;
-                out.push(i as i64);
+                self.out.push(i as i64);
+                if !background {
+                    min_active_group = min_active_group.min(self.line_group[i]);
+                }
             }
         }
-        let count = out.len() - 7;
+        let count = self.out.len() - 7;
         let next = self.groups.partition_point(|g| g.start <= now);
         let past = next.saturating_sub(1);
-        let previous_end = self.groups[..next].iter().map(|g| g.end).max().unwrap_or(0);
+        let previous_end = if next > 0 {
+            self.prefix_max_end[next - 1]
+        } else {
+            0
+        };
         let interlude = self
             .groups
             .get(next)
@@ -91,19 +117,20 @@ impl Timeline {
                     if g.end > start {
                         focus.get_or_insert(idx);
                         if count > 0 || (interlude.is_none() && next < self.groups.len()) {
-                            out.push(idx as i64);
+                            self.out.push(idx as i64);
                         }
                     }
                 }
             }
             focus.unwrap_or(0)
+        } else if min_active_group != usize::MAX {
+            min_active_group
+        } else if interlude.is_some() {
+            next
         } else {
-            self.groups
-                .iter()
-                .position(|g| g.indices.iter().any(|&i| active[i] && !self.lines[i].2))
-                .unwrap_or(if interlude.is_some() { next } else { past })
+            past
         };
-        out[..7].copy_from_slice(&[
+        self.out[..7].copy_from_slice(&[
             from,
             until,
             focus as i64,
@@ -112,7 +139,7 @@ impl Timeline {
             interlude.map_or(-1, |_| next as i64),
             count as i64,
         ]);
-        out
+        &self.out
     }
 }
 static TIMELINES: Store<Timeline> = Store::new();
@@ -129,9 +156,11 @@ bridge!(timeline, |env,
 });
 bridge!(dropTimeline, |_env, id: i64| -> () { TIMELINES.remove(id) });
 bridge!(frame, |env, id: i64, now: i64, out: JLongArray| -> i32 {
-    let data = TIMELINES.with(id, |timeline| Ok(timeline.frame(now)))?;
-    env.set_long_array_region(&out, 0, &data)?;
-    Ok(data.len() as i32)
+    TIMELINES.with(id, |timeline| {
+        let data = timeline.frame(now);
+        env.set_long_array_region(&out, 0, data)?;
+        Ok(data.len() as i32)
+    })
 });
 bridge!(pick, |_env,
                paired: u8,

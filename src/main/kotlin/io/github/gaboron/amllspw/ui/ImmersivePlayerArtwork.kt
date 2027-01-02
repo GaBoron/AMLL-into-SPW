@@ -179,7 +179,8 @@ internal fun rememberImmersivePlayerPalette(layers: List<ImmersiveArtworkLayer>,
     val contrastProgress = reveal?.progress?.let { (it * 32f).roundToInt() / 32f }
     val usesSpatialReveal = reveal?.textures?.spatial == true
     val opacityWeights = if (contrastProgress != null && layers.size == 2)
-        listOf(1f - contrastProgress, contrastProgress) else layers.map { it.weight }
+        listOf(1f - contrastProgress, contrastProgress)
+    else layers.map { it.weight }
     return remember(samples, opacityWeights, colored, contrastProgress, usesSpatialReveal, lyricsHidden) {
         val index = if (lyricsHidden) 1 else 0
         val layout = layouts[index]
@@ -349,13 +350,26 @@ internal fun ImmersivePlayerReveal(reveal: ImmersiveArtworkReveal, anchor: Rect,
 private class ImmersiveRevealShaders(old: ImageBitmap?, new: ImageBitmap?, width: Float, height: Float) :
     AutoCloseable {
     private val shaders = mutableListOf<Shader>()
-    val oldArtwork = make(old, width, height)
-    val newArtwork = make(new, width, height)
+    val oldArtwork: Shader
+    val newArtwork: Shader
+
+    init {
+        try {
+            oldArtwork = make(old, width, height)
+            newArtwork = make(new, width, height)
+        } catch (error: Throwable) {
+            close()
+            throw error
+        }
+    }
 
     private fun make(bitmap: ImageBitmap?, width: Float, height: Float): Shader =
         (if (bitmap == null) Shader.makeColor(0) else immersiveRevealTextureShader(bitmap, width, height)).also(shaders::add)
 
-    override fun close() = shaders.forEach(Shader::close)
+    override fun close() {
+        shaders.forEach(Shader::close)
+        shaders.clear()
+    }
 }
 
 private data class PreparedArtwork(val input: MixArtwork, val artwork: ImmersiveArtwork?)

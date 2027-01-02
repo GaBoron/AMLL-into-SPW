@@ -16,7 +16,12 @@ float field(float2 p) {
                mix(hash(i + float2(0, 1)), hash(i + float2(1, 1)), f.x), f.y);
 }
 
-// Diffuse variations in transmitted light, sampled in the plane of the disc.
+float field1(float x, float y) {
+    float i = floor(x);
+    float f = fract(x);
+    f = f * f * (3.0 - 2.0 * f);
+    return mix(hash(float2(i, y)), hash(float2(i + 1.0, y)), f);
+}
 float3 resin(float2 p, float grain) {
     float light = 0.72 * field(p * 3.5) + 0.22 * field(p * 8.7) + 0.06 * field(p * 21.0);
     return mix(float3(0.936, 0.786, 0.248), float3(0.996, 0.906, 0.535), light) + grain * 0.012;
@@ -31,8 +36,8 @@ float4 optics(float2 n, float r, float grain) {
     float cuts = smoothstep(0.649, 0.653, r) * (1.0 - smoothstep(0.961, 0.965, r));
     float gap = band(r - 0.711, 0.004) + band(r - 0.807, 0.005) + band(r - 0.862, 0.0038)
               + band(r - 0.926, 0.004);
-    float density = field(float2(r * 83.0, 4.0));
-    float fine = field(float2(r * 507.0, 17.0));
+    float density = field1(r * 83.0, 4.0);
+    float fine = field1(r * 507.0, 17.0);
     float cut = sin(r * 1430.0 + 4.5 * density + 1.6 * fine);
     float ridges = cuts * (1.0 - gap);
     float roughness = (fine - 0.5) * 0.074 + cut * 0.027 + (density - 0.5) * 0.038;

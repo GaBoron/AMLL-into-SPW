@@ -27,8 +27,25 @@ import kotlin.math.roundToInt
 
 /** Capture static ink once; convolution, tint and shadows are prepared only on the worker. */
 internal class LyricTextBlur : AutoCloseable {
-    private class Mask(val key: Any?, val left: Int, val top: Int, val width: Int, val height: Int, val alpha: ByteArray) {
-        val image = Image.makeRaster(ImageInfo.makeA8(width, height), alpha, width)
+    private class MaskKey(val owner: Any, val left: Int, val top: Int, val width: Int, val height: Int) {
+        override fun equals(other: Any?): Boolean =
+            other is MaskKey && owner === other.owner && left == other.left && top == other.top &&
+                width == other.width && height == other.height
+
+        override fun hashCode(): Int {
+            var result = System.identityHashCode(owner)
+            result = 31 * result + left
+            result = 31 * result + top
+            result = 31 * result + width
+            result = 31 * result + height
+            return result
+        }
+    }
+
+    private class Mask(val key: MaskKey?, val left: Int, val top: Int, val width: Int, val height: Int, val alpha: ByteArray) {
+        private var fallbackImage: Image? = null
+        val image: Image
+            get() = fallbackImage ?: Image.makeRaster(ImageInfo.makeA8(width, height), alpha, width).also { fallbackImage = it }
         // Computed once by the blur worker before publishing the first texture.
         @Volatile var ink: SkiaRect? = null
         @Volatile var resident = true
@@ -36,9 +53,15 @@ internal class LyricTextBlur : AutoCloseable {
         var warmedLevel = -1
         var readySince = 0L
         var wasFallback = false
+
+        fun closeFallback() {
+            fallbackImage?.close()
+            fallbackImage = null
+        }
     }
     private data class EffectKey(val blur: Int, val shadow: Int, val alpha: Int, val color: Int)
-    private val masks = ArrayDeque<Mask>()
+    private val masks = LinkedHashMap<MaskKey, Mask>(32, .75f, true)
+    private val captureScope = CanvasDrawScope()
     private var maskBytes = 0
     private var capturesLeft = 3
 
@@ -70,8 +93,7 @@ internal class LyricTextBlur : AutoCloseable {
         val effect = effectPaint(radius, color.toArgb(), contrastEmPx, opacity)
         if (effect == null) { content(); return }
         val native = drawContext.canvas.skiaCanvas
-        native.saveLayer(Canvas.SaveLayerRec(bounds, effect, null, null,
-            Canvas.SaveLayerFlags(Canvas.SaveLayerFlagsSet.F16ColorType)))
+        native.saveLayer(Canvas.SaveLayerRec(bounds, effect, null, null, F16_SAVE_FLAGS))
         try { content() } finally { native.restore() }
     }
 
@@ -98,19 +120,20 @@ internal class LyricTextBlur : AutoCloseable {
         val right = left + ((cropRight - left + 3) / 4) * 4
         val bottom = top + ((cropBottom - top + 3) / 4) * 4
         if (right <= left || bottom <= top) return
-        val mask = masks.firstOrNull {
-            key != null && it.key === key && it.left == left && it.top == top && it.width == right - left && it.height == bottom - top
-        }?.also { masks.remove(it); masks.addLast(it) } ?: run {
+        val maskWidth = right - left
+        val maskHeight = bottom - top
+        val maskKey = key?.let { MaskKey(it, left, top, maskWidth, maskHeight) }
+        val mask = maskKey?.let { masks[it] } ?: run {
             if (capturesLeft == 0) {
                 paintLive(bounds, amount, color, contrastEmPx, opacity, content)
                 return
             }
             capturesLeft--
-            capture(key, left, top, right - left, bottom - top, content)
+            capture(maskKey, left, top, maskWidth, maskHeight, content)
         }
         // Source masks have a separate budget from the larger colored textures.
         // Oversized rows can keep their ink while using the bounded native fallback.
-        val cached = key != null && mask.alpha.size <= MASK_BUDGET / 4
+        val cached = maskKey != null && mask.alpha.size <= MASK_BUDGET / 4
         val argb = color.toArgb()
         if (mask.color != argb) {
             mask.color = argb
@@ -140,14 +163,14 @@ internal class LyricTextBlur : AutoCloseable {
                 val mix = if (!mask.wasFallback) 1f else ((now - mask.readySince) / 80_000_000f).coerceIn(0f, 1f)
                 if (mix < 1f) {
                     // Keep replacement of the temporary native blur continuous too.
-                    native.saveLayer(Canvas.SaveLayerRec(target, null, null, null,
-                        Canvas.SaveLayerFlags(Canvas.SaveLayerFlagsSet.F16ColorType)))
+                    native.saveLayer(Canvas.SaveLayerRec(target, null, null, null, F16_SAVE_FLAGS))
                     try {
                         drawFallback(mask, target, amount, color, contrastEmPx, opacity * (1f - mix))
                         blend.draw(native, low, high, target, levels.fraction, opacity * mix, additive = true)
                     } finally { native.restore() }
                 } else {
                     mask.wasFallback = false
+                    mask.closeFallback()
                     val sigma = blurLevels.radius(levels.upper)
                     // Allow for the kernel tails, bilinear sampling and any cast shadow.
                     val padding = ceil(3f * sigma + 2 * LyricGaussianBlur.sampleScale(sigma) + 3 * shadow)
@@ -168,7 +191,7 @@ internal class LyricTextBlur : AutoCloseable {
                     composites.getOrPrepare(request(level + 1), prefetch = true) != null
                 if (lowerReady && upperReady) mask.warmedLevel = level
             }
-        } finally { if (!cached) { mask.resident = false; mask.image.close() } }
+        } finally { if (!cached) { mask.resident = false; mask.closeFallback() } }
     }
 
     private fun DrawScope.drawFallback(mask: Mask, target: SkiaRect, radius: Float, color: Color, contrast: Float, opacity: Float) {
@@ -214,9 +237,9 @@ internal class LyricTextBlur : AutoCloseable {
         return paint.apply { setAlphaf(opacity.coerceIn(0f, 1f)) }
     }
 
-    private fun DrawScope.capture(key: Any?, left: Int, top: Int, width: Int, height: Int, content: DrawScope.() -> Unit): Mask {
+    private fun DrawScope.capture(key: MaskKey?, left: Int, top: Int, width: Int, height: Int, content: DrawScope.() -> Unit): Mask {
         val alpha = Surface.makeRasterN32Premul(width, height).use { surface ->
-            CanvasDrawScope().draw(this, layoutDirection, surface.canvas.asComposeCanvas(), Size(width.toFloat(), height.toFloat())) {
+            captureScope.draw(this, layoutDirection, surface.canvas.asComposeCanvas(), Size(width.toFloat(), height.toFloat())) {
                 translate(-left.toFloat(), -top.toFloat()) { content() }
             }
             Bitmap().use { bitmap ->
@@ -227,14 +250,16 @@ internal class LyricTextBlur : AutoCloseable {
         }
         return Mask(key, left, top, width, height, alpha).also { mask ->
             if (key != null && alpha.size <= MASK_BUDGET / 4) {
-                masks.addLast(mask)
+                masks[key] = mask
                 maskBytes += alpha.size
-                while (masks.size > 24 || maskBytes > MASK_BUDGET) {
-                    val old = masks.removeFirst()
+                val entries = masks.entries.iterator()
+                while ((masks.size > 24 || maskBytes > MASK_BUDGET) && entries.hasNext()) {
+                    val old = entries.next().value
+                    entries.remove()
                     old.resident = false
                     maskBytes -= old.alpha.size
                     composites.discard(old)
-                    old.image.close()
+                    old.closeFallback()
                 }
             }
         }
@@ -275,7 +300,7 @@ internal class LyricTextBlur : AutoCloseable {
     }
 
     fun clear() {
-        masks.forEach { it.resident = false; it.image.close() }
+        masks.values.forEach { it.resident = false; it.closeFallback() }
         masks.clear()
         maskBytes = 0
         composites.clear()
@@ -292,11 +317,13 @@ internal class LyricTextBlur : AutoCloseable {
         blend.close()
         imagePaint.close()
         effects.values.forEach { it.close() }
+        effects.clear()
     }
 
     private companion object {
         const val MASK_BUDGET = 16 * 1024 * 1024
         const val MAX_MASK_PIXELS = 24 * 1024 * 1024 / 32
+        val F16_SAVE_FLAGS = Canvas.SaveLayerFlags(Canvas.SaveLayerFlagsSet.F16ColorType)
     }
 }
 

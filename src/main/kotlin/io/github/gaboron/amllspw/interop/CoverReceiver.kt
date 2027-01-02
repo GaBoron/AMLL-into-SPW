@@ -5,7 +5,6 @@ import io.github.gaboron.amllspw.cover.CoverVideo
 import java.lang.management.ManagementFactory
 import javax.management.MBeanServer
 import javax.management.ObjectName
-import javax.management.StandardMBean
 
 /** Local video files supplied by another SPW plugin for the currently playing track. */
 interface CoverReceiverMBean {
@@ -64,11 +63,9 @@ internal class CoverReceiver(
         (isActive() && track != null && provider != null && inbox.clear(provider, track)).also { if (it) changed() }
 }
 
-internal class CoverBridge(endpoint: CoverReceiverMBean,
-    private val server: MBeanServer = ManagementFactory.getPlatformMBeanServer()) : AutoCloseable {
-    init { server.registerMBean(StandardMBean(endpoint, CoverReceiverMBean::class.java, false), NAME) }
-
-    override fun close() { server.unregisterMBean(NAME) }
-
+internal class CoverBridge(
+    endpoint: CoverReceiverMBean,
+    server: MBeanServer = ManagementFactory.getPlatformMBeanServer(),
+) : MBeanBridge<CoverReceiverMBean>(endpoint, CoverReceiverMBean::class.java, NAME, server) {
     companion object { val NAME = ObjectName("io.github.gaboron.amllspw:type=CoverReceiver,version=1") }
 }

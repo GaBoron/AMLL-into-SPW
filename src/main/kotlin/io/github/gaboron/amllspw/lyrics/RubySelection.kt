@@ -11,9 +11,6 @@ internal enum class JapaneseRubyMode(
     FURIGANA("furigana", false, true),
     BOTH("both", true, true);
 
-    fun withRoman(enabled: Boolean) = fromFlags(enabled, showFurigana)
-    fun withFurigana(enabled: Boolean) = fromFlags(showRoman, enabled)
-
     companion object {
         val DEFAULT = ROMAN
 
@@ -56,16 +53,22 @@ private fun hasKana(text: String) = text.any { c ->
     c in 'ぁ'..'ゖ' || c in 'ァ'..'ヺ' || c in 'ｦ'..'ﾝ'
 }
 
-/** Match the native lyric engine's language classification so generation and display stay aligned. */
-internal fun LyricDocument.isJapanese(): Boolean {
-    if (cantonese) return false
-    val hasTag = metadata.any { meta ->
-        meta.key == "language" && meta.values.any { value ->
-            value.lowercase().split('-', '_').firstOrNull() in setOf("ja", "jpn")
-        }
-    }
-    return hasTag || lines.any { line -> line.words.any { word -> hasKana(word.text) } }
+private fun isJapaneseLanguageTag(raw: String): Boolean {
+    val sep = raw.indexOfAny(charArrayOf('-', '_'))
+    val primary = if (sep >= 0) raw.substring(0, sep) else raw
+    return primary.equals("ja", ignoreCase = true) || primary.equals("jpn", ignoreCase = true)
 }
+
+internal fun computeIsJapanese(document: LyricDocument): Boolean {
+    if (document.cantonese) return false
+    val hasTag = document.metadata.any { meta ->
+        meta.key == "language" && meta.values.any(::isJapaneseLanguageTag)
+    }
+    return hasTag || document.lines.any { line -> line.words.any { word -> hasKana(word.text) } }
+}
+
+/** Match the native lyric engine's language classification so generation and display stay aligned. */
+internal fun LyricDocument.isJapanese(): Boolean = japanese
 
 internal fun lineRubyVisibility(
     document: LyricDocument,

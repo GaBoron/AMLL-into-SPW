@@ -1,5 +1,6 @@
 use crate::handles::Store;
 use jni::objects::{JLongArray, JString};
+use std::borrow::Cow;
 
 pub(super) fn ms(now: i64, before: i64) -> f64 {
     now.wrapping_sub(before).max(0) as f64 / 1_000_000.
@@ -150,10 +151,10 @@ impl Playback {
             0.
         }
     }
-    fn select(&mut self, key: String) {
+    fn select(&mut self, key: &str) {
         if self.key != key {
             *self = Self {
-                key,
+                key: key.to_owned(),
                 generation: self.generation.wrapping_add(1),
                 ..Self::default()
             };
@@ -249,7 +250,9 @@ bridge!(event, |env,
                 flag: i32,
                 rate: f64|
  -> () {
-    let key: String = env.get_string(&key)?.into();
+    let jstr = env.get_string(&key)?;
+    let key = Cow::from(&jstr);
+    let key = key.as_ref();
     PLAYBACK.with(id, |clock| {
         if op == 3 {
             if key == clock.key
@@ -297,7 +300,9 @@ bridge!(sample, |env,
                  now: i64,
                  out: JLongArray|
  -> () {
-    let key: String = env.get_string(&key)?.into();
+    let jstr = env.get_string(&key)?;
+    let key = Cow::from(&jstr);
+    let key = key.as_ref();
     let data = PLAYBACK.with(id, |c| {
         Ok(if key == c.key && !key.is_empty() {
             [

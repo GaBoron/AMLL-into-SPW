@@ -6,7 +6,7 @@ use jni::{
     sys::{jbyteArray, jstring},
 };
 use sha2::{Digest, Sha256};
-use std::{collections::VecDeque, io::Cursor, time::Duration};
+use std::{borrow::Cow, collections::VecDeque, io::Cursor, sync::LazyLock, time::Duration};
 
 /// Indices identify JVM-owned Skia objects. Never hold a class loader or a
 /// reference into a Java heap from this cache.
@@ -21,12 +21,14 @@ bridge!(newCache, |_env| -> i64 { CACHES.insert(Cache::default()) });
 bridge!(freeCache, |_env, id: i64| -> () { CACHES.remove(id) });
 
 bridge!(lookup, |env, id: i64, key: JString, by_digest: u8| -> i32 {
-    let key: String = env.get_string(&key)?.into();
+    let jstr = env.get_string(&key)?;
+    let key = Cow::from(&jstr);
+    let key = key.as_ref();
     CACHES.with(id, |cache| {
         let list = &mut cache.entries;
         let Some(at) = list
             .iter()
-            .position(|(k, d, _)| if by_digest != 0 { *d == key } else { *k == key })
+            .position(|(k, d, _)| if by_digest != 0 { d == key } else { k == key })
         else {
             return Ok(-1);
         };
@@ -81,18 +83,19 @@ fn decode(bytes: Vec<u8>) -> Option<Vec<i32>> {
     }
     let argb = |[r, g, b, a]: [u8; 4]| i32::from_be_bytes([a, r, g, b]);
     let [foreground, glow] = accent::accent(w, h, |x, y| argb(img.get_pixel(x, y).0));
-    let mut out = vec![0, 0, foreground, glow];
-    for (x, y) in [(20, 20), (75, 25), (25, 75), (70, 70)] {
+    let palette = [(20, 20), (75, 25), (25, 75), (70, 70)].map(|(x, y)| {
         let color = argb(img.get_pixel(w * x / 100, h * y / 100).0);
-        out.push(pack(rgb(color).map(|c| c / 2 + 12)));
-    }
+        pack(rgb(color).map(|c| c / 2 + 12))
+    });
     let thumb = if w.max(h) > 512 {
         img.resize(512, 512, FilterType::CatmullRom)
     } else {
         img
     };
-    out[0] = thumb.width() as i32;
-    out[1] = thumb.height() as i32;
+    let (tw, th) = thumb.dimensions();
+    let mut out = Vec::with_capacity(8 + (tw * th) as usize);
+    out.extend([tw as i32, th as i32, foreground, glow]);
+    out.extend(palette);
     out.extend(thumb.into_rgba8().pixels().map(|p| argb(p.0)));
     Some(out)
 }
@@ -117,8 +120,7 @@ fn artwork_uri(url: &str) -> Option<ureq::http::Uri> {
     Some(uri)
 }
 
-fn fetch(url: &str) -> Option<Vec<u8>> {
-    let uri = artwork_uri(url)?;
+static HTTP_AGENT: LazyLock<ureq::Agent> = LazyLock::new(|| {
     let config = ureq::Agent::config_builder()
         .max_redirects(0)
         .timeout_connect(Some(Duration::from_secs(3)))
@@ -126,8 +128,12 @@ fn fetch(url: &str) -> Option<Vec<u8>> {
     // Keep the loopback-only test independent of workstation HTTP proxies.
     #[cfg(test)]
     let config = config.proxy(None);
-    let agent: ureq::Agent = config.build().into();
-    let mut response = agent.get(uri).call().ok()?;
+    config.build().into()
+});
+
+fn fetch(url: &str) -> Option<Vec<u8>> {
+    let uri = artwork_uri(url)?;
+    let mut response = HTTP_AGENT.get(uri).call().ok()?;
     let size = response
         .headers()
         .get("content-length")

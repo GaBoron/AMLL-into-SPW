@@ -10,9 +10,8 @@ use unicode_normalization::{char::is_combining_mark, UnicodeNormalization};
 static SEPARATOR: LazyLock<Regex> =
     LazyLock::new(|| Regex::new(r"[\p{Zs}\t]+[·•・⋅][\p{Zs}\t]+").unwrap());
 fn latin(value: &str) -> bool {
-    static LATIN: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"\p{Latin}").unwrap());
     static OTHER: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"[\p{L}&&\P{Latin}]").unwrap());
-    LATIN.is_match(value) && !OTHER.is_match(value)
+    latin_candidate(value) && !OTHER.is_match(value)
 }
 
 fn pinyin(text: &str, value: &str, count: usize) -> bool {
@@ -203,16 +202,10 @@ fn source_groups(text: &str, korean: bool) -> Vec<usize> {
             .filter(|count| *count > 0)
             .collect()
     } else {
-        let spaced: Vec<_> = text
-            .split_whitespace()
+        text.split_whitespace()
             .map(|word| word.chars().filter(|c| han(*c) || is_kana(*c)).count())
             .filter(|count| *count > 0)
-            .collect();
-        if spaced.is_empty() {
-            vec![]
-        } else {
-            spaced
-        }
+            .collect()
     }
 }
 
@@ -248,12 +241,11 @@ fn cjk_phonetic_score(source: &[usize], candidate: &str) -> i32 {
     let mut score = 0;
     if source.len() >= 2 && cand_groups == source {
         score += 3;
-    } else if source.len() >= 2
+    } else if (source.len() >= 2
         && cand_groups.len() == source.len()
-        && cand_total.abs_diff(source_total) <= 1
+        && cand_total.abs_diff(source_total) <= 1)
+        || (has_mixed_latin_han && cand_total == source_total)
     {
-        score += 2;
-    } else if has_mixed_latin_han && cand_total == source_total {
         score += 2;
     }
     if has_mixed_latin_han {

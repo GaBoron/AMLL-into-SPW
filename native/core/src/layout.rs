@@ -26,33 +26,50 @@ fn breaks(widths: &[f64], flags: &[i32], width: f64) -> Result<Vec<i32>> {
     let mut costs = vec![f64::INFINITY; n + 1];
     let mut next = vec![n; n + 1];
     costs[n] = 0.;
-    let punctuation = ",.;:!?，。；：！？、）】》」』’”)[]}>~…";
+    let p_punct = -(width * 0.6).powi(2);
+    let p_space = -(width * 0.4).powi(2);
+    let p_cjk = (width * 0.15).powi(2);
+    let p_other = (width * 0.5).powi(2);
+    let mut penalties = Vec::with_capacity(n + 1);
+    penalties.push(0.);
+    for j in 1..=n {
+        if j == n {
+            penalties.push(0.);
+            continue;
+        }
+        let flag = flags[j - 1];
+        let mark = char::from_u32((flag & 0xffff) as u32);
+        let penalty = if mark.is_some_and(is_punctuation) {
+            p_punct
+        } else if flag & 0x10000 != 0 {
+            p_space
+        } else if flag & 0x20000 != 0 {
+            p_cjk
+        } else {
+            p_other
+        };
+        penalties.push(penalty);
+    }
     for i in (0..n).rev() {
+        let base = prefix[i];
+        let mut best_cost = f64::INFINITY;
+        let mut best_j = n;
         for j in i + 1..=n {
-            let used = prefix[j] - prefix[i];
+            let used = prefix[j] - base;
             if used > width && j > i + 1 {
                 break;
             }
-            let flag = flags[j - 1];
-            let mark = char::from_u32((flag & 0xffff) as u32);
-            let penalty = if j == n {
-                0.
-            } else if mark.is_some_and(|c| punctuation.contains(c)) {
-                -(width * 0.6).powi(2)
-            } else if flag & 0x10000 != 0 {
-                -(width * 0.4).powi(2)
-            } else if flag & 0x20000 != 0 {
-                (width * 0.15).powi(2)
-            } else {
-                (width * 0.5).powi(2)
-            };
-            let cost =
-                (width - used).powi(2) * if used > width { 1000. } else { 1. } + penalty + costs[j];
-            if cost < costs[i] {
-                costs[i] = cost;
-                next[i] = j;
+            let diff = width - used;
+            let cost = diff * diff * if used > width { 1000. } else { 1. }
+                + penalties[j]
+                + costs[j];
+            if cost < best_cost {
+                best_cost = cost;
+                best_j = j;
             }
         }
+        costs[i] = best_cost;
+        next[i] = best_j;
     }
     let mut result = vec![];
     let mut cursor = next[0];
@@ -61,6 +78,39 @@ fn breaks(widths: &[f64], flags: &[i32], width: f64) -> Result<Vec<i32>> {
         cursor = next[cursor];
     }
     Ok(result)
+}
+
+#[inline]
+fn is_punctuation(c: char) -> bool {
+    matches!(
+        c,
+        ',' | '.'
+            | ';'
+            | ':'
+            | '!'
+            | '?'
+            | '，'
+            | '。'
+            | '；'
+            | '：'
+            | '！'
+            | '？'
+            | '、'
+            | '）'
+            | '】'
+            | '》'
+            | '」'
+            | '』'
+            | '’'
+            | '”'
+            | ')'
+            | '['
+            | ']'
+            | '}'
+            | '>'
+            | '~'
+            | '…'
+    )
 }
 
 #[no_mangle]
