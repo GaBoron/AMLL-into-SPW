@@ -62,7 +62,7 @@ AMLL into SPW 是 Salt Player for Windows（SPW）的歌词与播放页插件。
 
 - [Salt Player for Windows](https://github.com/Moriafly/SPW)：目标播放器。
 - [SPW Workshop API](https://github.com/Moriafly/spw-workshop-api)：插件与原生界面接入接口。
-- [SPW Hook Helper](https://github.com/GaBoron/SPW-Hook-Helper)：宿主内部点位解析与兼容层。
+- [SPW Hook Helper](https://github.com/GaBoron/SPW-ModKit)：宿主内部点位解析与兼容层。
 - [Apple Music-like Lyrics](https://github.com/amll-dev/applemusic-like-lyrics)：歌词效果与交互设计参考。
 
 本项目是独立社区项目，主要代码采用 **AGPL-3.0-only**。上游实现、随包依赖与演示素材的许可见 [第三方声明](THIRD_PARTY_NOTICES.md)。
